@@ -3,7 +3,15 @@ from __future__ import annotations
 from fastapi import APIRouter, Request
 from pydantic import BaseModel
 
-from app.core.models import ChargeMode, LiveSnapshot, PlannerTargetType
+from app.core.log_buffer import memory_log_handler
+from app.core.models import (
+    ChargeMode,
+    ChargePlan,
+    LiveSnapshot,
+    PlannerTargetType,
+    PlanStrategy,
+    RepeatingPlan,
+)
 
 router = APIRouter(prefix="/api", tags=["status"])
 
@@ -12,13 +20,43 @@ class ModeUpdateRequest(BaseModel):
     mode: ChargeMode
 
 
+class VehicleSelectRequest(BaseModel):
+    vehicle_id: str
+
+
+class VehicleLimitsRequest(BaseModel):
+    limit_soc_pct: int | None = None
+    min_soc_pct: int | None = None
+    limit_energy_kwh: float | None = None
+    max_current_a: int | None = None
+    min_current_a: int | None = None
+
+
+class BatteryBoostRequest(BaseModel):
+    boost_active: bool | None = None
+    priority_soc_pct: int | None = None
+    buffer_soc_pct: int | None = None
+    boost_min_soc_pct: int | None = None
+    grid_charge_lock: bool | None = None
+
+
 class PlannerUpdateRequest(BaseModel):
     planner_enabled: bool | None = None
     planner_target_type: PlannerTargetType | None = None
     planner_target_value: float | None = None
     planner_departure_time: str | None = None
+    planner_strategy: PlanStrategy | None = None
+    repeating_plans: list[RepeatingPlan] | None = None
     price_threshold_enabled: bool | None = None
     price_threshold_c: float | None = None
+    solar_forecast_enabled: bool | None = None
+
+
+class PlannerPreviewRequest(BaseModel):
+    target_type: PlannerTargetType = PlannerTargetType.SOC
+    target_value: float = 80.0
+    departure_time: str = "07:00"
+    strategy: PlanStrategy = PlanStrategy.CHEAPEST
     solar_forecast_enabled: bool | None = None
 
 
@@ -50,6 +88,44 @@ async def set_mode(body: ModeUpdateRequest, request: Request) -> LiveSnapshot:
     return await controller.run_once()
 
 
+@router.post("/vehicle/select", response_model=LiveSnapshot)
+async def select_vehicle(body: VehicleSelectRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    await controller.set_active_vehicle(body.vehicle_id)
+    return await controller.run_once()
+
+
+@router.patch("/vehicle/limits", response_model=LiveSnapshot)
+async def patch_vehicle_limits(body: VehicleLimitsRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    await controller.update_vehicle_limits(
+        limit_soc_pct=body.limit_soc_pct,
+        min_soc_pct=body.min_soc_pct,
+        limit_energy_kwh=body.limit_energy_kwh,
+        max_current_a=body.max_current_a,
+        min_current_a=body.min_current_a,
+    )
+    return await controller.run_once()
+
+
+@router.post("/battery/settings", response_model=LiveSnapshot)
+async def update_battery_settings(body: BatteryBoostRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    updated = controller.settings.model_copy(deep=True)
+    if body.boost_active is not None:
+        updated.battery.boost_active = body.boost_active
+    if body.priority_soc_pct is not None:
+        updated.battery.priority_soc_pct = max(0, min(100, body.priority_soc_pct))
+    if body.buffer_soc_pct is not None:
+        updated.battery.buffer_soc_pct = max(0, min(100, body.buffer_soc_pct))
+    if body.boost_min_soc_pct is not None:
+        updated.battery.boost_min_soc_pct = max(5, min(90, body.boost_min_soc_pct))
+    if body.grid_charge_lock is not None:
+        updated.battery.grid_charge_lock = body.grid_charge_lock
+    await controller.update_settings(updated)
+    return await controller.run_once()
+
+
 @router.post("/planner", response_model=LiveSnapshot)
 async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSnapshot:
     controller = request.app.state.controller
@@ -58,6 +134,8 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
         target_type=body.planner_target_type,
         target_value=body.planner_target_value,
         departure_time=body.planner_departure_time,
+        strategy=body.planner_strategy,
+        repeating_plans=body.repeating_plans,
         price_threshold_enabled=body.price_threshold_enabled,
         price_threshold_c=body.price_threshold_c,
         solar_forecast_enabled=body.solar_forecast_enabled,
@@ -65,9 +143,20 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
     return await controller.run_once()
 
 
+@router.post("/planner/preview", response_model=ChargePlan)
+async def preview_planner(body: PlannerPreviewRequest, request: Request) -> ChargePlan:
+    controller = request.app.state.controller
+    return controller.preview_plan(
+        target_type=body.target_type,
+        target_value=body.target_value,
+        departure_time=body.departure_time,
+        strategy=body.strategy,
+        solar_forecast_enabled=body.solar_forecast_enabled,
+    )
+
+
 @router.post("/simulator", response_model=LiveSnapshot)
 async def update_simulator(body: MockSimUpdateRequest, request: Request) -> LiveSnapshot:
-    """Adjust built-in mock charger / house environment (handy for testing before Wallbox setup)."""
     controller = request.app.state.controller
     mock = controller.mock_driver
     if body.plugged is not None:
@@ -87,3 +176,8 @@ async def list_events(request: Request, limit: int = 50) -> list[dict]:
     repo = request.app.state.controller.repo
     events = await repo.list_control_events(limit=min(limit, 200))
     return [e.model_dump(mode="json") for e in events]
+
+
+@router.get("/logs")
+async def get_logs(category: str = "all", limit: int = 150) -> dict:
+    return {"entries": memory_log_handler.list_entries(category=category, limit=min(limit, 300))}

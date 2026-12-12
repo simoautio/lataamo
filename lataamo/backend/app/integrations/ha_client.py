@@ -29,11 +29,40 @@ def _parse_float(value: Any) -> float | None:
         return None
 
 
+def _categorize_entity(st: dict[str, Any]) -> list[str]:
+    eid = str(st.get("entity_id") or "").lower()
+    domain = eid.split(".")[0] if "." in eid else ""
+    attrs = st.get("attributes") or {}
+    dc = str(attrs.get("device_class") or "").lower()
+    unit = str(attrs.get("unit_of_measurement") or "").lower()
+    cats: list[str] = [domain]
+
+    if dc == "power" or unit in ("w", "kw"):
+        cats.append("power")
+    if dc == "current" or unit == "a":
+        cats.append("current")
+    if dc == "battery" or unit == "%":
+        cats.append("battery_soc")
+    if dc == "distance" or unit in ("km", "mi"):
+        cats.append("distance")
+    if dc == "energy" or unit in ("kwh", "wh"):
+        cats.append("energy")
+    if any(k in attrs for k in ("raw_today", "prices_today", "today", "prices")):
+        cats.append("price")
+    if any(k in attrs for k in ("detailedForecast", "detailedHourly", "wh_period", "watts")) or (
+        "solcast" in eid or "solar_forecast" in eid or "energy_production" in eid
+    ):
+        cats.append("solar_forecast")
+    if "co2" in eid or "carbon" in eid or "g/kwh" in unit or "gco2" in unit:
+        cats.append("co2")
+    return cats
+
+
 class HomeAssistantClient:
     """
     Async Home Assistant client combining:
     - WebSocket API (`state_changed` subscription) for real-time sub-second updates
-    - REST API for initial state bootstrap, entity validation, service calls, and fallback polling
+    - REST API for initial state bootstrap, entity picker, auto-detection, validation, and service calls
     """
 
     def __init__(
@@ -88,7 +117,6 @@ class HomeAssistantClient:
 
     def _ws_url(self, base_url: str) -> str:
         u = base_url.rstrip("/")
-        # Home Assistant Supervisor proxy exposes Core WS at /core/websocket (not /core/api/websocket)
         ws_suffix = "/websocket" if u.endswith("/core") else "/api/websocket"
         if u.startswith("https://"):
             return "wss://" + u[len("https://") :] + ws_suffix
@@ -99,6 +127,7 @@ class HomeAssistantClient:
     def _watched_entities(self, settings: AppSettings) -> set[str]:
         ha = settings.home_assistant
         ch = settings.charger
+        bat = settings.battery
         candidates = [
             ha.grid_power_entity,
             ha.phase_l1_current_entity,
@@ -109,12 +138,17 @@ class HomeAssistantClient:
             ha.vehicle_soc_entity,
             ha.solar_forecast_entity,
             ha.solar_forecast_tomorrow_entity,
+            ha.co2_entity,
+            bat.power_entity,
+            bat.soc_entity,
             ch.ha_switch_entity,
             ch.ha_current_entity,
             ch.ha_power_entity,
             ch.ha_status_entity,
             ch.ha_energy_entity,
         ]
+        for v in settings.vehicles:
+            candidates.extend([v.soc_entity, v.range_entity, v.odometer_entity])
         return {e.strip() for e in candidates if e and e.strip()}
 
     def get_entity_state(self, entity_id: str) -> dict[str, Any] | None:
@@ -131,9 +165,134 @@ class HomeAssistantClient:
             return resp.json()
         return None
 
-    async def call_service(
-        self, domain: str, service: str, data: dict[str, Any]
-    ) -> bool:
+    async def list_all_entities(
+        self, url: str | None = None, token: str | None = None
+    ) -> list[dict[str, Any]]:
+        """Fetch all HA entities for searchable Entity Picker dropdowns in Settings."""
+        ha = self._get_settings().home_assistant
+        use_url = (url or ha.url).rstrip("/")
+        use_token = token or ha.token
+        if not use_url or not use_token:
+            return []
+        try:
+            resp = await self._http.get(f"{use_url}/api/states", headers=self._headers(use_token))
+            if resp.status_code != 200:
+                return []
+            raw_states = resp.json()
+        except Exception as exc:
+            logger.warning("Failed to list HA entities: %s", exc)
+            return []
+
+        items: list[dict[str, Any]] = []
+        for st in raw_states:
+            eid = str(st.get("entity_id") or "")
+            domain = eid.split(".")[0] if "." in eid else ""
+            if domain not in ("sensor", "number", "input_number", "switch", "input_boolean"):
+                continue
+            attrs = st.get("attributes") or {}
+            items.append(
+                {
+                    "entity_id": eid,
+                    "domain": domain,
+                    "friendly_name": str(attrs.get("friendly_name") or eid),
+                    "state": str(st.get("state") or ""),
+                    "unit": str(attrs.get("unit_of_measurement") or ""),
+                    "device_class": str(attrs.get("device_class") or ""),
+                    "categories": _categorize_entity(st),
+                }
+            )
+        items.sort(key=lambda x: x["entity_id"])
+        return items
+
+    async def autodetect_entities(
+        self, url: str | None = None, token: str | None = None
+    ) -> dict[str, str]:
+        """Heuristic scan of Home Assistant entities to prefill common Nordic/EU energy sensors."""
+        entities = await self.list_all_entities(url=url, token=token)
+        if not entities:
+            return {}
+
+        suggestions: dict[str, str] = {}
+
+        def find_best(predicate) -> str | None:
+            for item in entities:
+                if predicate(item):
+                    return item["entity_id"]
+            return None
+
+        # Spot price (Nord Pool / ENTSO-E)
+        price = find_best(
+            lambda e: "price" in e["categories"]
+            and any(k in e["entity_id"] for k in ("nordpool", "entsoe", "spot", "electricity_price"))
+        ) or find_best(lambda e: "price" in e["categories"])
+        if price:
+            suggestions["price_entity"] = price
+
+        # Solar forecast today & tomorrow (Solcast / Forecast.Solar)
+        sf_today = find_best(
+            lambda e: "solar_forecast" in e["categories"] and "today" in e["entity_id"]
+        ) or find_best(lambda e: "solar_forecast" in e["categories"])
+        if sf_today:
+            suggestions["solar_forecast_entity"] = sf_today
+        sf_tom = find_best(
+            lambda e: "solar_forecast" in e["categories"] and "tomorrow" in e["entity_id"]
+        )
+        if sf_tom:
+            suggestions["solar_forecast_tomorrow_entity"] = sf_tom
+
+        # Grid power
+        grid = find_best(
+            lambda e: "power" in e["categories"]
+            and any(k in e["entity_id"] for k in ("grid_power", "grid_active", "shelly_3em_total", "em3_total", "power_import", "p1_power", "tibber_power"))
+        )
+        if grid:
+            suggestions["grid_power_entity"] = grid
+
+        # Per-phase currents
+        for idx in (1, 2, 3):
+            phase = find_best(
+                lambda e, n=idx: "current" in e["categories"]
+                and any(
+                    tok in e["entity_id"]
+                    for tok in (f"_l{n}", f"phase_{n}", f"phase{n}", f"channel_{chr(96 + n)}")
+                )
+            )
+            if phase:
+                suggestions[f"phase_l{idx}_current_entity"] = phase
+
+        # Solar PV power
+        solar = find_best(
+            lambda e: "power" in e["categories"]
+            and any(k in e["entity_id"] for k in ("solar", "pv_power", "inverter_power", "pv_active"))
+            and "forecast" not in e["entity_id"]
+        )
+        if solar:
+            suggestions["solar_power_entity"] = solar
+
+        # Home battery power & SoC
+        bat_soc = find_best(
+            lambda e: "battery_soc" in e["categories"]
+            and any(k in e["entity_id"] for k in ("battery_soc", "battery_level", "battery_capacity", "ess_soc"))
+            and not any(k in e["entity_id"] for k in ("phone", "iphone", "ipad", "watch", "pixel", "car", "ev_"))
+        )
+        if bat_soc:
+            suggestions["battery_soc_entity"] = bat_soc
+
+        bat_pwr = find_best(
+            lambda e: "power" in e["categories"]
+            and any(k in e["entity_id"] for k in ("battery_power", "battery_charge_discharge", "ess_power"))
+        )
+        if bat_pwr:
+            suggestions["battery_power_entity"] = bat_pwr
+
+        # CO2 intensity
+        co2 = find_best(lambda e: "co2" in e["categories"])
+        if co2:
+            suggestions["co2_entity"] = co2
+
+        return suggestions
+
+    async def call_service(self, domain: str, service: str, data: dict[str, Any]) -> bool:
         ha = self._get_settings().home_assistant
         if not ha.enabled or not ha.url or not ha.token:
             return False
@@ -150,7 +309,6 @@ class HomeAssistantClient:
     async def validate_connection_and_entities(
         self, url: str, token: str, entities: dict[str, str]
     ) -> dict[str, Any]:
-        """Used by the Settings UI to validate HA token & preview live sensor values."""
         base = url.rstrip("/")
         result: dict[str, Any] = {"ok": False, "ha_message": "", "entities": {}}
         try:
@@ -242,7 +400,6 @@ class HomeAssistantClient:
                 async with websockets.connect(
                     ws_url, ping_interval=30, ping_timeout=15, max_size=8 * 1024 * 1024
                 ) as ws:
-                    # 1. Auth handshake
                     hello = json.loads(await ws.recv())
                     if hello.get("type") == "auth_required":
                         await ws.send(json.dumps({"type": "auth", "access_token": ha.token}))
@@ -250,7 +407,6 @@ class HomeAssistantClient:
                         if auth_resp.get("type") != "auth_ok":
                             raise RuntimeError(f"HA auth failed: {auth_resp}")
 
-                    # 2. Subscribe to state_changed events
                     await ws.send(
                         json.dumps({"id": 1, "type": "subscribe_events", "event_type": "state_changed"})
                     )
@@ -288,7 +444,6 @@ class HomeAssistantClient:
                         elif eid == cur_settings.home_assistant.price_entity:
                             await self._maybe_emit_prices(cur_settings)
             except TimeoutError:
-                # Quiet period: refresh via REST to keep grid timestamp alive
                 try:
                     await self._bootstrap_states(self._get_settings())
                 except Exception:
@@ -305,8 +460,10 @@ class HomeAssistantClient:
     def build_telemetry(self, now_utc: datetime, ev_power_w: float) -> SiteTelemetry:
         settings = self._get_settings()
         ha = settings.home_assistant
+        bat = settings.battery
+        veh = settings.get_active_vehicle()
 
-        def read_watts(entity_id: str, unit: str) -> float:
+        def read_watts(entity_id: str, unit: str = "W") -> float:
             st = self.get_entity_state(entity_id)
             if not st:
                 return 0.0
@@ -324,7 +481,16 @@ class HomeAssistantClient:
             grid_w = -grid_w
         solar_w = max(0.0, read_watts(ha.solar_power_entity, ha.solar_power_unit))
 
-        # Per-phase currents if configured
+        battery_w = 0.0
+        battery_soc: float | None = None
+        if bat.enabled:
+            if bat.power_entity:
+                battery_w = read_watts(bat.power_entity)
+                if bat.power_inverted:
+                    battery_w = -battery_w
+            if bat.soc_entity:
+                battery_soc = _parse_float((self.get_entity_state(bat.soc_entity) or {}).get("state"))
+
         phase_currents: tuple[float, float, float] | None = None
         if ha.phase_l1_current_entity and ha.phase_l2_current_entity and ha.phase_l3_current_entity:
             i1 = _parse_float((self.get_entity_state(ha.phase_l1_current_entity) or {}).get("state"))
@@ -332,13 +498,27 @@ class HomeAssistantClient:
             i3 = _parse_float((self.get_entity_state(ha.phase_l3_current_entity) or {}).get("state"))
             if i1 is not None and i2 is not None and i3 is not None:
                 phase_currents = (i1, i2, i3)
-                # If grid_power_entity isn't configured, estimate grid_w from phases
                 if not ha.grid_power_entity:
                     grid_w = (i1 + i2 + i3) * settings.site.nominal_voltage_v
 
-        soc_pct: float | None = None
-        if ha.vehicle_soc_entity:
-            soc_pct = _parse_float((self.get_entity_state(ha.vehicle_soc_entity) or {}).get("state"))
+        # Vehicle telemetry (prefer active vehicle entity, fall back to legacy ha.vehicle_soc_entity)
+        soc_eid = veh.soc_entity or (ha.vehicle_soc_entity if veh.id != "guest" else "")
+        soc_pct = _parse_float((self.get_entity_state(soc_eid) or {}).get("state")) if soc_eid else None
+        range_km = (
+            _parse_float((self.get_entity_state(veh.range_entity) or {}).get("state"))
+            if veh.range_entity
+            else None
+        )
+        odometer_km = (
+            _parse_float((self.get_entity_state(veh.odometer_entity) or {}).get("state"))
+            if veh.odometer_entity
+            else None
+        )
+        co2_g = (
+            _parse_float((self.get_entity_state(ha.co2_entity) or {}).get("state"))
+            if ha.co2_entity
+            else None
+        )
 
         # Predicted solar output (Solcast / Forecast.Solar / Open-Meteo today + tomorrow)
         solar_forecast: dict[datetime, float] = {}
@@ -355,8 +535,8 @@ class HomeAssistantClient:
                 )
             )
 
-        # House non-EV consumption: total demand = grid_import + solar; house = total - ev
-        house_w = max(0.0, grid_w + solar_w - ev_power_w)
+        # House non-EV consumption: total supply (grid + solar + battery_discharge) - ev
+        house_w = max(0.0, grid_w + solar_w + battery_w - ev_power_w)
 
         sensor_age_s = 0.0
         if self._last_grid_update is not None:
@@ -369,8 +549,13 @@ class HomeAssistantClient:
             grid_power_w=round(grid_w, 1),
             solar_power_w=round(solar_w, 1),
             house_power_w=round(house_w, 1),
+            battery_power_w=round(battery_w, 1),
+            battery_soc_pct=battery_soc,
             grid_phase_currents_a=phase_currents,
             vehicle_soc_pct=soc_pct,
+            vehicle_range_km=range_km,
+            vehicle_odometer_km=odometer_km,
+            co2_g_kwh=co2_g,
             solar_forecast_w_by_slot=solar_forecast,
             sensor_age_s=round(sensor_age_s, 1),
             ha_connected=self._connected,

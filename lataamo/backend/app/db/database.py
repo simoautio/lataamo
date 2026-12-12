@@ -3,7 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import event
+from sqlalchemy import event, text
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -12,6 +12,14 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from app.db.models import Base
+
+_ADDITIVE_MIGRATIONS: list[tuple[str, str, str]] = [
+    ("charging_sessions", "vehicle_id", "VARCHAR(64)"),
+    ("charging_sessions", "vehicle_name", "VARCHAR(120)"),
+    ("charging_sessions", "odometer_km", "FLOAT"),
+    ("charging_sessions", "notes", "TEXT DEFAULT ''"),
+    ("price_slots", "feedin_price_c_kwh", "FLOAT DEFAULT 0.0"),
+]
 
 
 class Database:
@@ -44,6 +52,12 @@ class Database:
     async def init(self) -> None:
         async with self.engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
+            # Safe additive column migrations for existing Home Assistant SQLite DBs
+            for table, col, col_type in _ADDITIVE_MIGRATIONS:
+                res = await conn.execute(text(f"PRAGMA table_info({table})"))
+                existing = {row[1] for row in res.fetchall()}
+                if col not in existing:
+                    await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
 
     async def close(self) -> None:
         await self.engine.dispose()

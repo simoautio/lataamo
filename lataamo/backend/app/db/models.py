@@ -18,7 +18,7 @@ class SettingsRow(Base):
     __tablename__ = "app_settings"
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
-    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    schema_version: Mapped[int] = mapped_column(Integer, default=2)
     payload_json: Mapped[str] = mapped_column(Text, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
@@ -33,8 +33,12 @@ class ChargingSessionRow(Base):
     driver: Mapped[str] = mapped_column(String(24), default="mock")
     ocpp_transaction_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
     mode_at_start: Mapped[str] = mapped_column(String(24), default="smart")
+    vehicle_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    vehicle_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
     start_soc_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
     end_soc_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    odometer_km: Mapped[float | None] = mapped_column(Float, nullable=True)
+    notes: Mapped[str] = mapped_column(Text, default="")
     meter_start_wh: Mapped[float] = mapped_column(Float, default=0.0)
     meter_end_wh: Mapped[float] = mapped_column(Float, default=0.0)
     total_kwh: Mapped[float] = mapped_column(Float, default=0.0)
@@ -71,6 +75,7 @@ class PriceSlotRow(Base):
     spot_price_c_kwh: Mapped[float] = mapped_column(Float, nullable=False)
     fees_c_kwh: Mapped[float] = mapped_column(Float, nullable=False)
     total_price_c_kwh: Mapped[float] = mapped_column(Float, nullable=False)
+    feedin_price_c_kwh: Mapped[float] = mapped_column(Float, default=0.0)
     source: Mapped[str] = mapped_column(String(48), default="ha")
     fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 

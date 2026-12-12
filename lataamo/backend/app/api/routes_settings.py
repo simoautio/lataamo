@@ -14,8 +14,13 @@ class ValidateHARequest(BaseModel):
     entities: dict[str, str]
 
 
+class HaCredentialsRequest(BaseModel):
+    url: str | None = None
+    token: str | None = None
+
+
 class OcppCommandRequest(BaseModel):
-    action: str  # "test_6a" | "test_pause" | "clear_profile" | "trigger_meter" | "remote_start" | "remote_stop"
+    action: str
 
 
 @router.get("", response_model=AppSettings)
@@ -37,9 +42,22 @@ async def validate_ha(body: ValidateHARequest, request: Request) -> dict:
     )
 
 
+@router.post("/ha/entities")
+async def list_ha_entities(body: HaCredentialsRequest, request: Request) -> dict:
+    ha_client = request.app.state.controller.ha_client
+    entities = await ha_client.list_all_entities(url=body.url, token=body.token)
+    return {"entities": entities}
+
+
+@router.post("/ha/autodetect")
+async def autodetect_ha_entities(body: HaCredentialsRequest, request: Request) -> dict:
+    ha_client = request.app.state.controller.ha_client
+    suggestions = await ha_client.autodetect_entities(url=body.url, token=body.token)
+    return {"suggestions": suggestions}
+
+
 @router.post("/ocpp/command")
 async def ocpp_commissioning_command(body: OcppCommandRequest, request: Request) -> dict:
-    """Commissioning test actions for the built-in OCPP 1.6J server."""
     controller = request.app.state.controller
     ocpp_drv = controller.ocpp_driver
     if ocpp_drv is None:

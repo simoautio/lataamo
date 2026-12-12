@@ -14,6 +14,47 @@ export type ControlState =
 export type ChargerDriverType = "mock" | "ocpp" | "ha_entity";
 export type OcppPauseStrategy = "zero_amp" | "remote_stop";
 export type PlannerTargetType = "kwh" | "soc";
+export type PlanStrategy = "cheapest" | "continuous" | "late";
+export type ThemeMode = "system" | "dark" | "light";
+
+export interface VehicleProfile {
+  id: string;
+  name: string;
+  icon: string;
+  capacity_kwh: number;
+  soc_entity: string;
+  range_entity: string;
+  odometer_entity: string;
+  min_soc_pct: number;
+  limit_soc_pct: number;
+  default_mode: ChargeMode | null;
+  min_current_a: number | null;
+  max_current_a: number | null;
+}
+
+export interface RepeatingPlan {
+  id: string;
+  active: boolean;
+  weekdays: number[]; // 0=Mon..6=Sun
+  departure_time: string;
+  target_type: PlannerTargetType;
+  target_value: number;
+  strategy: PlanStrategy;
+}
+
+export interface HomeBatterySettings {
+  enabled: boolean;
+  power_entity: string;
+  power_inverted: boolean;
+  soc_entity: string;
+  capacity_kwh: number;
+  priority_soc_pct: number;
+  buffer_soc_pct: number;
+  buffer_start_soc_pct: number;
+  boost_min_soc_pct: number;
+  boost_active: boolean;
+  grid_charge_lock: boolean;
+}
 
 export interface PriceSlot {
   slot_start: string;
@@ -21,6 +62,7 @@ export interface PriceSlot {
   spot_price_c_kwh: number;
   fees_c_kwh: number;
   total_price_c_kwh: number;
+  feedin_price_c_kwh?: number;
   effective_price_c_kwh?: number;
   predicted_solar_w?: number;
   source?: string;
@@ -34,8 +76,13 @@ export interface SiteTelemetry {
   grid_power_w: number;
   solar_power_w: number;
   house_power_w: number;
+  battery_power_w: number;
+  battery_soc_pct: number | null;
   grid_phase_currents_a: [number, number, number] | null;
   vehicle_soc_pct: number | null;
+  vehicle_range_km: number | null;
+  vehicle_odometer_km: number | null;
+  co2_g_kwh: number | null;
   sensor_age_s: number;
   ha_connected: boolean;
 }
@@ -62,6 +109,10 @@ export interface ChargerState {
 export interface ChargePlan {
   generated_at: string;
   departure_at: string | null;
+  source_plan_id: string | null;
+  strategy: PlanStrategy;
+  target_type: PlannerTargetType;
+  target_value: number;
   target_kwh_total: number;
   target_kwh_remaining: number;
   expected_solar_kwh: number;
@@ -69,6 +120,7 @@ export interface ChargePlan {
   selected_slot_starts: string[];
   is_current_slot_planned: boolean;
   next_planned_start: string | null;
+  estimated_finish_at: string | null;
   estimated_cost: number;
   deadline_warning: boolean;
   awaiting_tomorrow_prices: boolean;
@@ -83,8 +135,24 @@ export interface SessionSummary {
   driver: string;
   ocpp_transaction_id: number | null;
   mode_at_start: string;
+  vehicle_id: string | null;
+  vehicle_name: string | null;
   start_soc_pct: number | null;
   end_soc_pct: number | null;
+  odometer_km: number | null;
+  notes: string;
+  total_kwh: number;
+  solar_kwh: number;
+  grid_kwh: number;
+  solar_share_pct: number;
+  total_cost: number;
+  avg_price_c_kwh: number;
+  baseline_immediate_cost: number;
+  estimated_savings: number;
+}
+
+export interface PeriodStats {
+  session_count: number;
   total_kwh: number;
   solar_kwh: number;
   grid_kwh: number;
@@ -117,7 +185,6 @@ export interface OcppDiagnostics {
   transaction_id?: number | null;
   last_seen_at?: string | null;
   logs?: OcppLogEntry[];
-  // mock fields
   plugged?: boolean;
   soc_pct?: number;
   sim_solar_w?: number;
@@ -133,14 +200,21 @@ export interface LiveSnapshot {
   fuse_limit_a: number;
   pv_surplus_a: number;
   reason: string;
+  reason_code: string;
+  reason_params: Record<string, string | number | boolean | null>;
+  countdown_s: number;
   charge_source: string;
   enable_timer_s: number;
   disable_timer_s: number;
+  estimated_remaining_s: number | null;
+  session_duration_s: number;
+  active_vehicle: VehicleProfile | null;
   current_price: PriceSlot | null;
   telemetry: SiteTelemetry;
   charger: ChargerState;
   plan: ChargePlan | null;
   active_session: SessionSummary | null;
+  savings_summary: Record<"today" | "30d" | "365d" | "total", PeriodStats>;
   mqtt_connected: boolean;
   ocpp_diagnostics: OcppDiagnostics;
 }
@@ -151,21 +225,43 @@ export interface PricesResponse {
   price_threshold_enabled: boolean;
   price_threshold_c: number;
   solar_forecast_enabled?: boolean;
+  today_solar_kwh: number;
+  tomorrow_solar_kwh: number;
   slots: PriceSlot[];
 }
 
+export interface SessionChartPoint {
+  label: string;
+  solar_kwh: number;
+  grid_kwh: number;
+  total_kwh: number;
+  total_cost: number;
+  savings: number;
+}
+
 export interface SessionsResponse {
-  stats: {
-    session_count: number;
-    total_kwh: number;
-    solar_kwh: number;
-    grid_kwh: number;
-    solar_share_pct: number;
-    total_cost: number;
-    baseline_immediate_cost: number;
-    estimated_savings: number;
-  };
+  stats: PeriodStats;
+  savings_periods: Record<"today" | "30d" | "365d" | "total", PeriodStats>;
+  chart_series: SessionChartPoint[];
   sessions: SessionSummary[];
+}
+
+export interface HaEntityItem {
+  entity_id: string;
+  domain: string;
+  friendly_name: string;
+  state: string;
+  unit: string;
+  device_class: string;
+  categories: string[];
+}
+
+export interface LogEntry {
+  timestamp: string;
+  level: string;
+  category: string;
+  logger: string;
+  message: string;
 }
 
 export interface AppSettings {
@@ -186,6 +282,7 @@ export interface AppSettings {
     vehicle_soc_entity: string;
     solar_forecast_entity: string;
     solar_forecast_tomorrow_entity: string;
+    co2_entity: string;
     poll_fallback_s: number;
   };
   tariff: {
@@ -200,9 +297,16 @@ export interface AppSettings {
     electricity_tax_c: number;
     supplier_margin_c: number;
     fallback_night_price_c: number;
+    feedin_mode: "fixed" | "spot";
+    feedin_fixed_c: number;
+    feedin_deduction_c: number;
+    smart_feedin_negative_price: boolean;
   };
   site: {
-    language?: "en" | "fi";
+    title: string;
+    loadpoint_name: string;
+    language: "en" | "fi";
+    theme: ThemeMode;
     timezone: string;
     main_fuse_a: number;
     fuse_safety_margin: number;
@@ -242,12 +346,18 @@ export interface AppSettings {
     planner_target_type: PlannerTargetType;
     planner_target_value: number;
     planner_departure_time: string;
+    planner_strategy: PlanStrategy;
+    repeating_plans: RepeatingPlan[];
+    active_vehicle_id: string;
+    limit_energy_kwh: number;
     vehicle_battery_kwh: number;
     charging_efficiency: number;
     solar_forecast_enabled: boolean;
     solar_forecast_confidence: number;
     expected_house_baseload_w: number;
   };
+  battery: HomeBatterySettings;
+  vehicles: VehicleProfile[];
   mqtt: {
     enabled: boolean;
     host: string;

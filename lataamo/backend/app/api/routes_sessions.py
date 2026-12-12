@@ -1,19 +1,157 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+import csv
+import io
+from datetime import timedelta
+
+from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
+from pydantic import BaseModel
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
 
+class SessionPatchRequest(BaseModel):
+    vehicle_id: str | None = None
+    vehicle_name: str | None = None
+    odometer_km: float | None = None
+    notes: str | None = None
+
+
 @router.get("")
-async def list_sessions(request: Request, limit: int = 50, offset: int = 0) -> dict:
-    repo = request.app.state.controller.repo
-    sessions = await repo.list_sessions(limit=min(limit, 200), offset=max(0, offset))
-    stats = await repo.get_lifetime_stats()
+async def list_sessions(
+    request: Request,
+    period: str = "all",
+    vehicle_id: str | None = None,
+    limit: int = 100,
+    offset: int = 0,
+) -> dict:
+    controller = request.app.state.controller
+    repo = controller.repo
+    now = controller.clock.now()
+
+    since = None
+    if period == "30d":
+        since = now - timedelta(days=30)
+    elif period == "365d":
+        since = now - timedelta(days=365)
+
+    veh_filter = vehicle_id if vehicle_id and vehicle_id != "all" else None
+    sessions = await repo.list_sessions(
+        limit=min(limit, 500), offset=max(0, offset), since_utc=since, vehicle_id=veh_filter
+    )
+    stats = await repo.get_lifetime_stats(since_utc=since, vehicle_id=veh_filter)
+    savings_periods = await repo.get_savings_periods(now)
+    chart_series = await repo.get_session_chart_series(
+        period=period if period in ("30d", "365d") else "all",
+        vehicle_id=veh_filter,
+        now_utc=now,
+    )
     return {
         "stats": stats,
+        "savings_periods": savings_periods,
+        "chart_series": chart_series,
         "sessions": [s.model_dump(mode="json") for s in sessions],
     }
+
+
+@router.patch("/{session_id}")
+async def patch_session(
+    session_id: int, body: SessionPatchRequest, request: Request
+) -> dict:
+    controller = request.app.state.controller
+    vehicle_name = body.vehicle_name
+    if body.vehicle_id and not vehicle_name:
+        for v in controller.settings.vehicles:
+            if v.id == body.vehicle_id:
+                vehicle_name = v.name
+                break
+    updated = await controller.repo.update_session_metadata(
+        session_id=session_id,
+        vehicle_id=body.vehicle_id,
+        vehicle_name=vehicle_name,
+        odometer_km=body.odometer_km,
+        notes=body.notes,
+    )
+    if updated is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    return updated.model_dump(mode="json")
+
+
+@router.get("/export.csv")
+async def export_sessions_csv(
+    request: Request,
+    period: str = "all",
+    vehicle_id: str | None = None,
+) -> Response:
+    controller = request.app.state.controller
+    now = controller.clock.now()
+    since = None
+    if period == "30d":
+        since = now - timedelta(days=30)
+    elif period == "365d":
+        since = now - timedelta(days=365)
+
+    veh_filter = vehicle_id if vehicle_id and vehicle_id != "all" else None
+    sessions = await controller.repo.list_sessions(
+        limit=5000, since_utc=since, vehicle_id=veh_filter
+    )
+
+    buf = io.StringIO()
+    # UTF-8 BOM for seamless Excel opening in Finland/EU
+    buf.write("\ufeff")
+    writer = csv.writer(buf)
+    writer.writerow(
+        [
+            "ID",
+            "Started (UTC)",
+            "Ended (UTC)",
+            "Status",
+            "Vehicle",
+            "Mode",
+            "Total kWh",
+            "Solar kWh",
+            "Grid kWh",
+            "Solar %",
+            "Total Cost (EUR)",
+            "Avg Price (c/kWh)",
+            "Baseline Cost (EUR)",
+            "Estimated Savings (EUR)",
+            "Start SoC %",
+            "End SoC %",
+            "Odometer km",
+            "Notes",
+        ]
+    )
+    for s in sessions:
+        writer.writerow(
+            [
+                s.id,
+                s.started_at.isoformat(),
+                s.ended_at.isoformat() if s.ended_at else "",
+                s.status,
+                s.vehicle_name or s.vehicle_id or "",
+                s.mode_at_start,
+                f"{s.total_kwh:.3f}",
+                f"{s.solar_kwh:.3f}",
+                f"{s.grid_kwh:.3f}",
+                f"{s.solar_share_pct:.1f}",
+                f"{s.total_cost:.3f}",
+                f"{s.avg_price_c_kwh:.2f}",
+                f"{s.baseline_immediate_cost:.3f}",
+                f"{s.estimated_savings:.3f}",
+                "" if s.start_soc_pct is None else f"{s.start_soc_pct:.0f}",
+                "" if s.end_soc_pct is None else f"{s.end_soc_pct:.0f}",
+                "" if s.odometer_km is None else f"{s.odometer_km:.0f}",
+                s.notes,
+            ]
+        )
+
+    return Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="lataamo-sessions-{period}.csv"'},
+    )
 
 
 @router.get("/{session_id}/samples")

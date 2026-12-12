@@ -13,6 +13,7 @@ from fastapi.staticfiles import StaticFiles
 from app.api import routes_prices, routes_sessions, routes_settings, routes_status, ws
 from app.config import runtime_config
 from app.core.controller import ChargingController
+from app.core.log_buffer import memory_log_handler
 from app.db.database import Database
 from app.db.repository import Repository
 
@@ -22,6 +23,9 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
         level=getattr(logging, runtime_config.log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
+    root_logger = logging.getLogger()
+    if memory_log_handler not in root_logger.handlers:
+        root_logger.addHandler(memory_log_handler)
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:

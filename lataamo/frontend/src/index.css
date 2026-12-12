@@ -1,20 +1,60 @@
 @import "tailwindcss";
+@custom-variant dark (&:where(.dark, .dark *));
 
-@keyframes dashFlow {
-  from {
-    stroke-dashoffset: 24;
+:root {
+  --evcc-green: #0ea94b;
+  --evcc-bg: #f3f5f8;
+  --evcc-surface: #ffffff;
+  --evcc-surface-alt: #f8fafc;
+  --evcc-border: #e2e8f0;
+  --evcc-text: #0f172a;
+  --evcc-muted: #64748b;
+}
+
+.dark {
+  --evcc-green: #0fde41;
+  --evcc-bg: #101216;
+  --evcc-surface: #181b21;
+  --evcc-surface-alt: #12151a;
+  --evcc-border: #262b35;
+  --evcc-text: #f8fafc;
+  --evcc-muted: #94a3b8;
+}
+
+body {
+  background-color: var(--evcc-bg);
+  color: var(--evcc-text);
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.evcc-card {
+  background-color: var(--evcc-surface);
+  border: 1px solid var(--evcc-border);
+}
+
+.evcc-inset {
+  background-color: var(--evcc-surface-alt);
+  border: 1px solid var(--evcc-border);
+}
+
+@keyframes chargeShimmer {
+  0% {
+    transform: translateX(-100%);
   }
-  to {
-    stroke-dashoffset: 0;
+  100% {
+    transform: translateX(200%);
   }
 }
 
-.flow-line {
-  stroke-dasharray: 6 6;
-  animation: dashFlow 1.2s linear infinite;
-}
-
-.flow-line-reverse {
-  stroke-dasharray: 6 6;
-  animation: dashFlow 1.2s linear infinite reverse;
+.charge-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.28) 50%,
+    transparent 100%
+  );
+  animation: chargeShimmer 2.2s ease-in-out infinite;
 }

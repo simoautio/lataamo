@@ -1,10 +1,11 @@
 from __future__ import annotations
 
 from datetime import timedelta
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 
-from app.core.planner import compute_effective_slot_price, floor_to_slot
+from app.core.planner import SLOT_HOURS, compute_effective_slot_price, floor_to_slot
 
 router = APIRouter(prefix="/api/prices", tags=["prices"])
 
@@ -15,6 +16,9 @@ async def get_prices(request: Request) -> dict:
     now = controller.clock.now()
     snapshot = controller.last_snapshot
     settings = controller.settings
+    tz = ZoneInfo(settings.site.timezone)
+    local_today = now.astimezone(tz).date()
+    local_tomorrow = local_today + timedelta(days=1)
 
     window_start = floor_to_slot(now) - timedelta(hours=3)
     window_end = floor_to_slot(now) + timedelta(hours=42)
@@ -32,6 +36,16 @@ async def get_prices(request: Request) -> dict:
     charge_power_kw = (
         settings.charger.max_current_a * settings.site.nominal_voltage_v * active_phases
     ) / 1000.0
+
+    # Daily predicted solar totals (kWh) for ForecastModal
+    today_solar_kwh = 0.0
+    tomorrow_solar_kwh = 0.0
+    for ts, watts in solar_map.items():
+        d = ts.astimezone(tz).date()
+        if d == local_today:
+            today_solar_kwh += (watts / 1000.0) * SLOT_HOURS
+        elif d == local_tomorrow:
+            tomorrow_solar_kwh += (watts / 1000.0) * SLOT_HOURS
 
     slots_out = []
     for s in controller.price_slots:
@@ -56,6 +70,7 @@ async def get_prices(request: Request) -> dict:
                 "spot_price_c_kwh": s.spot_price_c_kwh,
                 "fees_c_kwh": s.fees_c_kwh,
                 "total_price_c_kwh": s.total_price_c_kwh,
+                "feedin_price_c_kwh": s.feedin_price_c_kwh,
                 "effective_price_c_kwh": eff_price_c,
                 "predicted_solar_w": round(predicted_solar_w, 1),
                 "is_planned": st in planned_set,
@@ -70,5 +85,7 @@ async def get_prices(request: Request) -> dict:
         "price_threshold_enabled": settings.smart.price_threshold_enabled,
         "price_threshold_c": settings.smart.price_threshold_c,
         "solar_forecast_enabled": settings.smart.solar_forecast_enabled,
+        "today_solar_kwh": round(today_solar_kwh, 1),
+        "tomorrow_solar_kwh": round(tomorrow_solar_kwh, 1),
         "slots": slots_out,
     }

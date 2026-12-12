@@ -1,14 +1,20 @@
 import type {
   AppSettings,
   ChargeMode,
+  ChargePlan,
+  HaEntityItem,
   HaValidationResult,
   LiveSnapshot,
+  LogEntry,
   PlannerTargetType,
+  PlanStrategy,
   PricesResponse,
+  RepeatingPlan,
+  SessionSummary,
   SessionsResponse,
 } from "../types/api";
 
-function apiUrl(relativePath: string): string {
+export function apiUrl(relativePath: string): string {
   const basePath = window.location.pathname.endsWith("/")
     ? window.location.pathname
     : `${window.location.pathname}/`;
@@ -34,16 +40,56 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ mode }),
     }),
+  selectVehicle: (vehicle_id: string) =>
+    apiFetch<LiveSnapshot>("./api/vehicle/select", {
+      method: "POST",
+      body: JSON.stringify({ vehicle_id }),
+    }),
+  updateVehicleLimits: (payload: {
+    limit_soc_pct?: number;
+    min_soc_pct?: number;
+    limit_energy_kwh?: number;
+    max_current_a?: number;
+    min_current_a?: number;
+  }) =>
+    apiFetch<LiveSnapshot>("./api/vehicle/limits", {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  updateBatterySettings: (payload: {
+    boost_active?: boolean;
+    priority_soc_pct?: number;
+    buffer_soc_pct?: number;
+    boost_min_soc_pct?: number;
+    grid_charge_lock?: boolean;
+  }) =>
+    apiFetch<LiveSnapshot>("./api/battery/settings", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
   updatePlanner: (payload: {
     planner_enabled?: boolean;
     planner_target_type?: PlannerTargetType;
     planner_target_value?: number;
     planner_departure_time?: string;
+    planner_strategy?: PlanStrategy;
+    repeating_plans?: RepeatingPlan[];
     price_threshold_enabled?: boolean;
     price_threshold_c?: number;
     solar_forecast_enabled?: boolean;
   }) =>
     apiFetch<LiveSnapshot>("./api/planner", {
+      method: "POST",
+      body: JSON.stringify(payload),
+    }),
+  previewPlanner: (payload: {
+    target_type: PlannerTargetType;
+    target_value: number;
+    departure_time: string;
+    strategy: PlanStrategy;
+    solar_forecast_enabled?: boolean;
+  }) =>
+    apiFetch<ChargePlan>("./api/planner/preview", {
       method: "POST",
       body: JSON.stringify(payload),
     }),
@@ -59,7 +105,22 @@ export const api = {
       body: JSON.stringify(payload),
     }),
   getPrices: () => apiFetch<PricesResponse>("./api/prices"),
-  getSessions: () => apiFetch<SessionsResponse>("./api/sessions"),
+  getSessions: (period = "30d", vehicle_id = "all") =>
+    apiFetch<SessionsResponse>(
+      `./api/sessions?period=${encodeURIComponent(period)}&vehicle_id=${encodeURIComponent(vehicle_id)}`
+    ),
+  patchSession: (
+    id: number,
+    payload: { vehicle_id?: string; odometer_km?: number; notes?: string }
+  ) =>
+    apiFetch<SessionSummary>(`./api/sessions/${id}`, {
+      method: "PATCH",
+      body: JSON.stringify(payload),
+    }),
+  exportSessionsCsvUrl: (period = "all", vehicle_id = "all") =>
+    apiUrl(
+      `./api/sessions/export.csv?period=${encodeURIComponent(period)}&vehicle_id=${encodeURIComponent(vehicle_id)}`
+    ),
   getSettings: () => apiFetch<AppSettings>("./api/settings"),
   saveSettings: (settings: AppSettings) =>
     apiFetch<AppSettings>("./api/settings", {
@@ -71,9 +132,21 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ url, token, entities }),
     }),
+  listHaEntities: (url?: string, token?: string) =>
+    apiFetch<{ entities: HaEntityItem[] }>("./api/settings/ha/entities", {
+      method: "POST",
+      body: JSON.stringify({ url, token }),
+    }),
+  autodetectHaEntities: (url?: string, token?: string) =>
+    apiFetch<{ suggestions: Record<string, string> }>("./api/settings/ha/autodetect", {
+      method: "POST",
+      body: JSON.stringify({ url, token }),
+    }),
   ocppCommand: (action: string) =>
     apiFetch<{ ok: boolean; message: string }>("./api/settings/ocpp/command", {
       method: "POST",
       body: JSON.stringify({ action }),
     }),
+  getLogs: (category = "all") =>
+    apiFetch<{ entries: LogEntry[] }>(`./api/logs?category=${encodeURIComponent(category)}`),
 };

@@ -63,6 +63,15 @@ def _parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
     return dt.astimezone(UTC)
 
 
+def compute_feedin_c_kwh(spot_c_with_vat: float, tariff: TariffSettings) -> float:
+    if tariff.feedin_mode == "fixed":
+        return round(tariff.feedin_fixed_c, 3)
+    # Strip VAT from spot price to approximate wholesale export rate, minus export fee/commission
+    vat_factor = 1.0 + (tariff.vat_percent / 100.0)
+    spot_ex_vat = spot_c_with_vat / vat_factor if vat_factor > 0 else spot_c_with_vat
+    return round(spot_ex_vat - tariff.feedin_deduction_c, 3)
+
+
 def _expand_to_15min_slots(
     start_utc: datetime,
     end_utc: datetime,
@@ -74,9 +83,9 @@ def _expand_to_15min_slots(
     slots: list[PriceSlot] = []
     cursor = start_utc
     step = timedelta(minutes=SLOT_MINUTES)
-    # Guard against malformed huge spans
     max_steps = 8
     count = 0
+    feedin_c = compute_feedin_c_kwh(spot_c, tariff)
     while cursor < end_utc and count < max_steps:
         nxt = min(cursor + step, end_utc)
         fees = compute_fees_c_kwh(cursor, tariff, tz_name)
@@ -87,6 +96,7 @@ def _expand_to_15min_slots(
                 spot_price_c_kwh=round(spot_c, 3),
                 fees_c_kwh=round(fees, 3),
                 total_price_c_kwh=round(spot_c + fees, 3),
+                feedin_price_c_kwh=feedin_c,
                 source=source,
             )
         )
@@ -277,6 +287,7 @@ def generate_demo_price_slots(
                         spot_price_c_kwh=spot_c,
                         fees_c_kwh=round(fees, 3),
                         total_price_c_kwh=round(spot_c + fees, 3),
+                        feedin_price_c_kwh=compute_feedin_c_kwh(spot_c, tariff),
                         source="demo_nordpool",
                     )
                 )

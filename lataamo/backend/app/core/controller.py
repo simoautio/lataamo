@@ -20,11 +20,13 @@ from app.core.models import (
     ControlDecision,
     LiveSnapshot,
     PlannerTargetType,
+    PlanStrategy,
     PriceSlot,
+    RepeatingPlan,
     SessionSummary,
     SiteTelemetry,
 )
-from app.core.planner import compute_charge_plan, floor_to_slot
+from app.core.planner import compute_charge_plan, floor_to_slot, resolve_active_goal
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
@@ -39,10 +41,10 @@ logger = logging.getLogger(__name__)
 class ChargingController:
     """
     Async orchestrator connecting:
-    - Home Assistant telemetry & spot prices (or built-in demo simulator)
-    - ControlStateMachine & Departure Planner
+    - Home Assistant telemetry, spot prices, solar forecast & home battery
+    - ControlStateMachine & Departure Planner (one-time + repeating weekly plans)
     - Pluggable ChargerDriver (OCPP 1.6J / HA Entity / Mock)
-    - SQLite session accounting & audit log
+    - SQLite session accounting, savings summary & audit log
     - Live UI WebSocket & Home Assistant MQTT bridge
     """
 
@@ -73,6 +75,8 @@ class ChargingController:
         self._price_slots: list[PriceSlot] = []
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
+        self._savings_cache: dict[str, Any] = {}
+        self._savings_cached_at: datetime | None = None
         self._last_meter_wh: float | None = None
         self._last_tick_at: datetime | None = None
         self._pending_sample_kwh = 0.0
@@ -130,7 +134,6 @@ class ChargingController:
         if cached:
             self._price_slots = cached
         elif not self.settings.home_assistant.enabled:
-            # Populate demo Nord Pool curve so local simulator works immediately
             demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
             await self.repo.upsert_price_slots(demo)
             self._price_slots = demo
@@ -153,7 +156,6 @@ class ChargingController:
         if self.mqtt_bridge is not None:
             self.mqtt_bridge.start()
 
-        # Run initial tick synchronously so API has a snapshot immediately
         await self.run_once()
 
         self._stop_event.clear()
@@ -185,10 +187,16 @@ class ChargingController:
         old_ha = self.settings.home_assistant
         old_mqtt = self.settings.mqtt
         old_tariff = self.settings.tariff
+        old_bat = self.settings.battery
+        old_vehicles = self.settings.vehicles
 
         self.settings = await self.repo.save_settings(new_settings)
 
-        if new_settings.home_assistant != old_ha:
+        if (
+            new_settings.home_assistant != old_ha
+            or new_settings.battery != old_bat
+            or new_settings.vehicles != old_vehicles
+        ):
             self.ha_client.restart()
         if new_settings.mqtt != old_mqtt and self.mqtt_bridge is not None:
             self.mqtt_bridge.restart()
@@ -207,12 +215,51 @@ class ChargingController:
         updated.smart.active_mode = mode
         return await self.update_settings(updated)
 
+    async def set_active_vehicle(self, vehicle_id: str) -> AppSettings:
+        updated = self.settings.model_copy(deep=True)
+        updated.smart.active_vehicle_id = vehicle_id
+        veh = updated.get_active_vehicle()
+        if veh.default_mode is not None:
+            updated.smart.active_mode = veh.default_mode
+        if self._active_session is not None:
+            await self.repo.update_session_metadata(
+                self._active_session.id, vehicle_id=veh.id, vehicle_name=veh.name
+            )
+            self._active_session = await self.repo.get_active_session()
+        return await self.update_settings(updated)
+
+    async def update_vehicle_limits(
+        self,
+        limit_soc_pct: int | None = None,
+        min_soc_pct: int | None = None,
+        limit_energy_kwh: float | None = None,
+        max_current_a: int | None = None,
+        min_current_a: int | None = None,
+    ) -> AppSettings:
+        updated = self.settings.model_copy(deep=True)
+        for v in updated.vehicles:
+            if v.id == updated.smart.active_vehicle_id:
+                if limit_soc_pct is not None:
+                    v.limit_soc_pct = max(20, min(100, limit_soc_pct))
+                if min_soc_pct is not None:
+                    v.min_soc_pct = max(0, min(80, min_soc_pct))
+                break
+        if limit_energy_kwh is not None:
+            updated.smart.limit_energy_kwh = max(0.0, min(200.0, limit_energy_kwh))
+        if max_current_a is not None:
+            updated.charger.max_current_a = max(6, min(32, max_current_a))
+        if min_current_a is not None:
+            updated.charger.min_current_a = max(6, min(16, min_current_a))
+        return await self.update_settings(updated)
+
     async def update_planner(
         self,
         planner_enabled: bool | None = None,
         target_type: PlannerTargetType | None = None,
         target_value: float | None = None,
         departure_time: str | None = None,
+        strategy: PlanStrategy | None = None,
+        repeating_plans: list[RepeatingPlan] | None = None,
         price_threshold_enabled: bool | None = None,
         price_threshold_c: float | None = None,
         solar_forecast_enabled: bool | None = None,
@@ -226,6 +273,10 @@ class ChargingController:
             updated.smart.planner_target_value = target_value
         if departure_time is not None:
             updated.smart.planner_departure_time = departure_time
+        if strategy is not None:
+            updated.smart.planner_strategy = strategy
+        if repeating_plans is not None:
+            updated.smart.repeating_plans = repeating_plans
         if price_threshold_enabled is not None:
             updated.smart.price_threshold_enabled = price_threshold_enabled
         if price_threshold_c is not None:
@@ -233,6 +284,42 @@ class ChargingController:
         if solar_forecast_enabled is not None:
             updated.smart.solar_forecast_enabled = solar_forecast_enabled
         return await self.update_settings(updated)
+
+    def preview_plan(
+        self,
+        target_type: PlannerTargetType,
+        target_value: float,
+        departure_time: str,
+        strategy: PlanStrategy,
+        solar_forecast_enabled: bool | None = None,
+    ) -> ChargePlan:
+        """Compute a live preview without persisting settings (for the Charging Plan modal)."""
+        now = self.clock.now()
+        temp = self.settings.model_copy(deep=True)
+        temp.smart.planner_enabled = True
+        temp.smart.planner_target_type = target_type
+        temp.smart.planner_target_value = target_value
+        temp.smart.planner_departure_time = departure_time
+        temp.smart.planner_strategy = strategy
+        temp.smart.repeating_plans = []
+        if solar_forecast_enabled is not None:
+            temp.smart.solar_forecast_enabled = solar_forecast_enabled
+
+        snap = self._last_snapshot
+        session_kwh = snap.active_session.total_kwh if snap and snap.active_session else 0.0
+        soc = snap.telemetry.vehicle_soc_pct if snap else None
+        phases = snap.charger.active_phases if snap else temp.charger.default_phases
+        solar_fc = snap.telemetry.solar_forecast_w_by_slot if snap else {}
+
+        return compute_charge_plan(
+            now_utc=now,
+            settings=temp,
+            price_slots=self._price_slots,
+            session_kwh_charged=session_kwh,
+            vehicle_soc_pct=soc,
+            active_phases=phases,
+            solar_forecast_w_by_slot=solar_fc,
+        )
 
     async def _control_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -267,8 +354,8 @@ class ChargingController:
     ) -> None:
         dt_s = max(0.0, (now - self._last_tick_at).total_seconds()) if self._last_tick_at else 0.0
         self._last_tick_at = now
+        vehicle = self.settings.get_active_vehicle()
 
-        # Vehicle plugged in -> ensure an active session exists (or adopt OCPP tx across restart)
         if charger.connected and charger.vehicle_plugged:
             if self._active_session is None:
                 adopted = None
@@ -284,15 +371,16 @@ class ChargingController:
                         meter_start_wh=charger.meter_total_wh,
                         start_soc_pct=telemetry.vehicle_soc_pct,
                         ocpp_transaction_id=charger.transaction_id,
+                        vehicle_id=vehicle.id,
+                        vehicle_name=vehicle.name,
+                        odometer_km=telemetry.vehicle_odometer_km,
                     )
                 self._last_meter_wh = charger.meter_total_wh
                 self._last_flush_at = now
 
-            # Compute incremental kWh delta since last tick
             ev_kwh_delta = 0.0
             if self._last_meter_wh is not None and charger.meter_total_wh > self._last_meter_wh:
                 delta_wh = charger.meter_total_wh - self._last_meter_wh
-                # Guard against bogus meter jumps (> 1 kWh in a single 5s tick)
                 if delta_wh < 1000.0:
                     ev_kwh_delta = delta_wh / 1000.0
             elif charger.power_w > 50.0 and dt_s > 0:
@@ -326,7 +414,6 @@ class ChargingController:
             if should_flush and self._pending_sample_kwh > 0:
                 await self._flush_pending_sample(now, charger, telemetry, current_price)
         else:
-            # Vehicle unplugged -> flush & close active session
             if self._active_session is not None and charger.connected:
                 await self._flush_pending_sample(now, charger, telemetry, current_price)
                 max_kw = (
@@ -351,6 +438,7 @@ class ChargingController:
                 )
                 self._active_session = None
                 self._last_meter_wh = None
+                self._savings_cached_at = None
 
     async def _flush_pending_sample(
         self,
@@ -404,6 +492,7 @@ class ChargingController:
         self._pending_cost = 0.0
         self._pending_interval_s = 0.0
         self._last_flush_at = now
+        self._savings_cached_at = None
 
     async def run_once(self) -> LiveSnapshot:
         async with self._tick_lock:
@@ -411,7 +500,6 @@ class ChargingController:
             driver = self.active_driver
             charger = await driver.get_state()
 
-            # Read site telemetry from HA or mock simulator
             if self.settings.home_assistant.enabled:
                 telemetry = self.ha_client.build_telemetry(now, charger.power_w)
             else:
@@ -419,7 +507,6 @@ class ChargingController:
                     now, charger, self.settings.site.timezone
                 )
 
-            # Ensure demo price slots stay fresh across midnight if HA is disabled
             current_price = self._current_price_slot(now)
             if current_price is None and not self.settings.home_assistant.enabled:
                 demo = generate_demo_price_slots(
@@ -436,7 +523,7 @@ class ChargingController:
             )
 
             plan: ChargePlan | None = None
-            if self.settings.smart.planner_enabled:
+            if resolve_active_goal(now, self.settings) is not None:
                 plan = compute_charge_plan(
                     now_utc=now,
                     settings=self.settings,
@@ -454,15 +541,13 @@ class ChargingController:
                 charger=charger,
                 current_price=current_price,
                 plan=plan,
+                session_kwh=session_kwh,
             )
 
-            # Command the charger if connected
             if charger.connected:
                 await driver.set_current_limit(decision.target_current_a, urgent=decision.urgent)
-                # Refresh charger state if driver updated offered_current immediately
                 charger = await driver.get_state()
 
-            # Persist state transitions to audit log
             if decision.state != decision.previous_state:
                 await self.repo.add_control_event(
                     timestamp=now,
@@ -471,6 +556,7 @@ class ChargingController:
                     to_state=decision.state.value,
                     reason=decision.reason,
                     metadata={
+                        "reason_code": decision.reason_code,
                         "target_current_a": decision.target_current_a,
                         "fuse_limit_a": decision.fuse_limit_a,
                         "pv_surplus_a": decision.pv_surplus_a,
@@ -479,7 +565,14 @@ class ChargingController:
 
             await self._sync_session(now, charger, telemetry, current_price, decision)
 
-            # Include live un-flushed increments in the snapshot's active_session preview
+            # Refresh savings period summary every 60s
+            if (
+                self._savings_cached_at is None
+                or (now - self._savings_cached_at).total_seconds() >= 60.0
+            ):
+                self._savings_cache = await self.repo.get_savings_periods(now)
+                self._savings_cached_at = now
+
             live_session = self._active_session
             if live_session is not None and self._pending_sample_kwh > 0:
                 tot = live_session.total_kwh + self._pending_sample_kwh
@@ -498,6 +591,28 @@ class ChargingController:
                     }
                 )
 
+            vehicle = self.settings.get_active_vehicle()
+            session_duration_s = (
+                int(max(0.0, (now - live_session.started_at).total_seconds()))
+                if live_session
+                else 0
+            )
+
+            # Estimate remaining charging seconds to active vehicle limit SoC / plan target
+            est_remaining_s: int | None = None
+            if charger.power_w > 200.0:
+                rem_kwh: float | None = None
+                if telemetry.vehicle_soc_pct is not None:
+                    target_soc = vehicle.limit_soc_pct
+                    if plan and plan.target_type == PlannerTargetType.SOC and plan.departure_at:
+                        target_soc = max(target_soc, int(round(plan.target_value)))
+                    delta_soc = max(0.0, target_soc - telemetry.vehicle_soc_pct)
+                    rem_kwh = (delta_soc / 100.0) * vehicle.capacity_kwh / self.settings.smart.charging_efficiency
+                elif self.settings.smart.limit_energy_kwh > 0:
+                    rem_kwh = max(0.0, self.settings.smart.limit_energy_kwh - session_kwh)
+                if rem_kwh is not None and rem_kwh > 0:
+                    est_remaining_s = int((rem_kwh / (charger.power_w / 1000.0)) * 3600)
+
             snapshot = LiveSnapshot(
                 timestamp=now,
                 mode=self.settings.smart.active_mode,
@@ -506,14 +621,21 @@ class ChargingController:
                 fuse_limit_a=decision.fuse_limit_a,
                 pv_surplus_a=decision.pv_surplus_a,
                 reason=decision.reason,
+                reason_code=decision.reason_code,
+                reason_params=decision.reason_params,
+                countdown_s=decision.countdown_s,
                 charge_source=decision.charge_source,
                 enable_timer_s=decision.enable_timer_s,
                 disable_timer_s=decision.disable_timer_s,
+                estimated_remaining_s=est_remaining_s,
+                session_duration_s=session_duration_s,
+                active_vehicle=vehicle,
                 current_price=current_price,
                 telemetry=telemetry,
                 charger=charger,
                 plan=plan,
                 active_session=live_session,
+                savings_summary=self._savings_cache,
                 mqtt_connected=bool(self.mqtt_bridge and self.mqtt_bridge.connected),
                 ocpp_diagnostics=(
                     self.ocpp_driver.get_diagnostics()
@@ -523,7 +645,6 @@ class ChargingController:
             )
             self._last_snapshot = snapshot
 
-            # Publish to UI WebSocket subscribers & MQTT bridge
             for cb in list(self._ws_subscribers):
                 try:
                     await cb(snapshot)

@@ -55,6 +55,56 @@ class PlannerTargetType(StrEnum):
     SOC = "soc"
 
 
+class PlanStrategy(StrEnum):
+    CHEAPEST = "cheapest"
+    CONTINUOUS = "continuous"
+    LATE = "late"
+
+
+# ---------------------------------------------------------------------------
+# Vehicles, Repeating Plans & Home Battery Models
+# ---------------------------------------------------------------------------
+
+
+class VehicleProfile(BaseModel):
+    id: str
+    name: str
+    icon: str = "car"  # car | suv | van | bike
+    capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
+    soc_entity: str = ""
+    range_entity: str = ""
+    odometer_entity: str = ""
+    min_soc_pct: int = Field(default=0, ge=0, le=80)
+    limit_soc_pct: int = Field(default=80, ge=20, le=100)
+    default_mode: ChargeMode | None = None
+    min_current_a: int | None = Field(default=None, ge=6, le=16)
+    max_current_a: int | None = Field(default=None, ge=6, le=32)
+
+
+class RepeatingPlan(BaseModel):
+    id: str
+    active: bool = True
+    weekdays: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])  # 0=Mon..6=Sun
+    departure_time: str = "07:00"  # HH:MM local
+    target_type: PlannerTargetType = PlannerTargetType.SOC
+    target_value: float = Field(default=80.0, ge=1.0, le=150.0)
+    strategy: PlanStrategy = PlanStrategy.CHEAPEST
+
+
+class HomeBatterySettings(BaseModel):
+    enabled: bool = False
+    power_entity: str = ""  # >0 discharging to house, <0 charging battery
+    power_inverted: bool = False
+    soc_entity: str = ""
+    capacity_kwh: float = Field(default=10.0, ge=1.0, le=200.0)
+    priority_soc_pct: int = Field(default=50, ge=0, le=100)  # Fill house battery to X% first
+    buffer_soc_pct: int = Field(default=80, ge=0, le=100)  # Above this, discharge freely to help EV
+    buffer_start_soc_pct: int = Field(default=90, ge=0, le=100)
+    boost_min_soc_pct: int = Field(default=20, ge=5, le=90)
+    boost_active: bool = False
+    grid_charge_lock: bool = True  # Prevent battery discharge during cheap grid charging
+
+
 # ---------------------------------------------------------------------------
 # Persistent Settings Sections
 # ---------------------------------------------------------------------------
@@ -65,7 +115,7 @@ class HomeAssistantSettings(BaseModel):
     url: str = "http://homeassistant.local:8123"
     token: str = ""
     grid_power_entity: str = ""
-    grid_power_inverted: bool = False  # True if negative = import in user's HA sensor
+    grid_power_inverted: bool = False
     grid_power_unit: Literal["W", "kW"] = "W"
     phase_l1_current_entity: str = ""
     phase_l2_current_entity: str = ""
@@ -77,6 +127,7 @@ class HomeAssistantSettings(BaseModel):
     vehicle_soc_entity: str = ""
     solar_forecast_entity: str = ""
     solar_forecast_tomorrow_entity: str = ""
+    co2_entity: str = ""
     poll_fallback_s: int = Field(default=30, ge=5, le=300)
 
 
@@ -92,10 +143,18 @@ class TariffSettings(BaseModel):
     electricity_tax_c: float = Field(default=2.79, ge=0.0)
     supplier_margin_c: float = Field(default=0.45, ge=0.0)
     fallback_night_price_c: float = Field(default=6.0, ge=-50.0, le=500.0)
+    # Feed-in / Export tariff (for true solar economics & negative-price dumping)
+    feedin_mode: Literal["fixed", "spot"] = "spot"
+    feedin_fixed_c: float = Field(default=0.0, ge=-50.0, le=100.0)
+    feedin_deduction_c: float = Field(default=0.30, ge=0.0, le=20.0)  # Seller commission + export transfer
+    smart_feedin_negative_price: bool = True  # Charge EV from solar/grid if spot sell price < 0
 
 
 class SiteSettings(BaseModel):
+    title: str = "Lataamo"
+    loadpoint_name: str = "Wallbox Pulsar Plus"
     language: Literal["en", "fi"] = "en"
+    theme: Literal["system", "dark", "light"] = "system"
     timezone: str = "Europe/Helsinki"
     main_fuse_a: float = Field(default=25.0, ge=10.0, le=100.0)
     fuse_safety_margin: float = Field(default=0.95, ge=0.70, le=1.0)
@@ -137,9 +196,13 @@ class SmartSettings(BaseModel):
     price_threshold_enabled: bool = True
     price_threshold_c: float = Field(default=8.0, ge=-50.0, le=500.0)
     planner_enabled: bool = False
-    planner_target_type: PlannerTargetType = PlannerTargetType.KWH
-    planner_target_value: float = Field(default=25.0, ge=1.0, le=150.0)
-    planner_departure_time: str = "07:00"  # HH:MM local time (next occurrence) or ISO datetime
+    planner_target_type: PlannerTargetType = PlannerTargetType.SOC
+    planner_target_value: float = Field(default=80.0, ge=1.0, le=150.0)
+    planner_departure_time: str = "07:00"
+    planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    repeating_plans: list[RepeatingPlan] = Field(default_factory=list)
+    active_vehicle_id: str = "default-ev"
+    limit_energy_kwh: float = Field(default=0.0, ge=0.0, le=200.0)  # For guest / no-SoC vehicles (0 = unlimited)
     vehicle_battery_kwh: float = Field(default=64.0, ge=5.0, le=200.0)
     charging_efficiency: float = Field(default=0.90, ge=0.70, le=1.0)
     solar_forecast_enabled: bool = True
@@ -157,6 +220,27 @@ class MqttSettings(BaseModel):
     base_topic: str = "lataamo"
 
 
+def default_vehicles() -> list[VehicleProfile]:
+    return [
+        VehicleProfile(
+            id="default-ev",
+            name="My EV",
+            icon="car",
+            capacity_kwh=64.0,
+            min_soc_pct=0,
+            limit_soc_pct=80,
+        ),
+        VehicleProfile(
+            id="guest",
+            name="Guest Vehicle",
+            icon="car",
+            capacity_kwh=60.0,
+            min_soc_pct=0,
+            limit_soc_pct=100,
+        ),
+    ]
+
+
 class AppSettings(BaseModel):
     home_assistant: HomeAssistantSettings = Field(default_factory=HomeAssistantSettings)
     tariff: TariffSettings = Field(default_factory=TariffSettings)
@@ -164,7 +248,21 @@ class AppSettings(BaseModel):
     charger: ChargerSettings = Field(default_factory=ChargerSettings)
     control: ControlSettings = Field(default_factory=ControlSettings)
     smart: SmartSettings = Field(default_factory=SmartSettings)
+    battery: HomeBatterySettings = Field(default_factory=HomeBatterySettings)
+    vehicles: list[VehicleProfile] = Field(default_factory=default_vehicles)
     mqtt: MqttSettings = Field(default_factory=MqttSettings)
+
+    def get_active_vehicle(self) -> VehicleProfile:
+        for v in self.vehicles:
+            if v.id == self.smart.active_vehicle_id:
+                return v
+        if self.vehicles:
+            return self.vehicles[0]
+        return VehicleProfile(
+            id="default-ev",
+            name="My EV",
+            capacity_kwh=self.smart.vehicle_battery_kwh,
+        )
 
 
 # ---------------------------------------------------------------------------
@@ -178,6 +276,7 @@ class PriceSlot(BaseModel):
     spot_price_c_kwh: float
     fees_c_kwh: float
     total_price_c_kwh: float
+    feedin_price_c_kwh: float = 0.0
     source: str = "manual"
 
 
@@ -186,8 +285,13 @@ class SiteTelemetry(BaseModel):
     grid_power_w: float = 0.0  # > 0 import, < 0 export
     solar_power_w: float = 0.0  # >= 0
     house_power_w: float = 0.0  # non-EV house load >= 0
+    battery_power_w: float = 0.0  # > 0 discharging, < 0 charging
+    battery_soc_pct: float | None = None
     grid_phase_currents_a: tuple[float, float, float] | None = None
     vehicle_soc_pct: float | None = None
+    vehicle_range_km: float | None = None
+    vehicle_odometer_km: float | None = None
+    co2_g_kwh: float | None = None
     solar_forecast_w_by_slot: dict[datetime, float] = Field(default_factory=dict)
     sensor_age_s: float = 0.0
     ha_connected: bool = False
@@ -215,6 +319,10 @@ class ChargerState(BaseModel):
 class ChargePlan(BaseModel):
     generated_at: datetime
     departure_at: datetime | None = None
+    source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
+    strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    target_type: PlannerTargetType = PlannerTargetType.SOC
+    target_value: float = 0.0
     target_kwh_total: float = 0.0
     target_kwh_remaining: float = 0.0
     expected_solar_kwh: float = 0.0
@@ -223,6 +331,7 @@ class ChargePlan(BaseModel):
     effective_price_by_slot: dict[datetime, float] = Field(default_factory=dict)
     is_current_slot_planned: bool = False
     next_planned_start: datetime | None = None
+    estimated_finish_at: datetime | None = None
     estimated_cost: float = 0.0
     deadline_warning: bool = False
     awaiting_tomorrow_prices: bool = False
@@ -237,11 +346,14 @@ class ControlDecision(BaseModel):
     fuse_limit_a: int
     pv_surplus_a: float
     reason: str
+    reason_code: str = "standby"
+    reason_params: dict[str, Any] = Field(default_factory=dict)
     urgent: bool = False
-    charge_source: Literal["none", "pv", "price", "now", "min_pv"] = "none"
+    charge_source: Literal["none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"] = "none"
     enable_timer_s: float = 0.0
     disable_timer_s: float = 0.0
     fuse_recovery_timer_s: float = 0.0
+    countdown_s: int = 0
 
 
 class SessionSummary(BaseModel):
@@ -252,8 +364,12 @@ class SessionSummary(BaseModel):
     driver: str
     ocpp_transaction_id: int | None = None
     mode_at_start: str
+    vehicle_id: str | None = None
+    vehicle_name: str | None = None
     start_soc_pct: float | None = None
     end_soc_pct: float | None = None
+    odometer_km: float | None = None
+    notes: str = ""
     total_kwh: float = 0.0
     solar_kwh: float = 0.0
     grid_kwh: float = 0.0
@@ -282,13 +398,20 @@ class LiveSnapshot(BaseModel):
     fuse_limit_a: int
     pv_surplus_a: float
     reason: str
+    reason_code: str = "standby"
+    reason_params: dict[str, Any] = Field(default_factory=dict)
+    countdown_s: int = 0
     charge_source: str
     enable_timer_s: float
     disable_timer_s: float
+    estimated_remaining_s: int | None = None
+    session_duration_s: int = 0
+    active_vehicle: VehicleProfile | None = None
     current_price: PriceSlot | None = None
     telemetry: SiteTelemetry
     charger: ChargerState
     plan: ChargePlan | None = None
     active_session: SessionSummary | None = None
+    savings_summary: dict[str, Any] = Field(default_factory=dict)
     mqtt_connected: bool = False
     ocpp_diagnostics: dict[str, Any] = Field(default_factory=dict)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.0
+- **evcc-Style UI Overhaul:** Signature expandable twin-bar `Energyflow` header, unified `LoadpointCard`, interactive draggable `VehicleSocBar` (Limit SoC, Min SoC, Plan Goal pin, range & ETA), Light/Dark/System themes, and 100% localized Finnish & English dynamic status messages.
+- **Interactive Modals:** `ChargingPlanModal` (one-time + repeating weekly commute schedules, Cheapest/Continuous/Just-in-time strategies, live slot preview), `SmartCostModal` (live threshold slider), `ForecastModal` (48h Solar kWh + Grid/Feed-in prices + CO₂), `SavingsModal` (Today / 30d / 365d / Total + Solar Share donut), and `BatteryModal`.
+- **Multi-Vehicle Profiles & Min/Limit SoC:** Manage multiple EVs + Guest Vehicle with per-car capacity, HA SoC/range/odometer sensors, Min SoC emergency charging, and Limit SoC automatic stop.
+- **Home Battery & Feed-in Tariff:** Optional Home Battery priority/buffer/boost coordination, feed-in export pricing, and negative-price EV solar absorption.
+- **Home Assistant Live Entity Picker & Auto-Detect:** Searchable entity dropdowns showing friendly names & live values, one-click HA sensor auto-detection, and an in-app filterable Live Logs viewer.
+- **Sessions Analytics & CSV Export:** Period & vehicle filters, stacked Solar vs. Grid bar charts, inline vehicle/note editing, and Excel-compatible CSV export.
+
 ## 0.1.3
 - Added predicted solar output configuration (Solcast `today`/`tomorrow`, Forecast.Solar, Open-Meteo), forecast confidence factor, and expected daytime house baseload in Settings.
 - Upgraded Smart Departure Planner to optimize using predicted solar output (free PV energy deduction + blended effective pricing for partial-solar slots).

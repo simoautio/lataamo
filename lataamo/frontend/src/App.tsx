@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, History, Settings, Wifi, WifiOff, Zap } from "lucide-react";
+import { Activity, History, Settings, Wifi, WifiOff } from "lucide-react";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
 import { EnergyFlowCard } from "./components/EnergyFlowCard";
@@ -38,9 +38,11 @@ export default function App() {
       <header className="sticky top-0 z-20 border-b border-slate-800/80 bg-slate-950/90 backdrop-blur">
         <div className="mx-auto flex max-w-5xl items-center justify-between px-4 py-3">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-400">
-              <Zap className="h-5 w-5" />
-            </div>
+            <img
+              src="./favicon.png"
+              alt="Lataamo"
+              className="h-8 w-8 rounded-lg shadow-sm"
+            />
             <div>
               <h1 className="text-base font-bold tracking-tight text-slate-50">Lataamo</h1>
               <p className="hidden text-[11px] text-slate-500 sm:block">

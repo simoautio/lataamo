@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.1.1
+- Added custom Home Assistant add-on `icon.png`, `logo.png`, and web UI favicon/header brand icon.
+
 ## 0.1.0
 - Initial Home Assistant Add-on release with Ingress UI and sidebar support.
 - Built-in OCPP 1.6J server (`mobilityhouse/ocpp`) on port `:8887` tuned for Wallbox Pulsar Plus.

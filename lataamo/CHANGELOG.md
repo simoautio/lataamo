@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.1.2
+- Added full Finnish (`fi`) and English (`en`) UI translations with a quick `FI / EN` language switcher in the header and Settings.
+- Added Home Assistant add-on configuration translations (`translations/fi.yaml` and `translations/en.yaml`).
+
 ## 0.1.1
 - Added custom Home Assistant add-on `icon.png`, `logo.png`, and web UI favicon/header brand icon.
 

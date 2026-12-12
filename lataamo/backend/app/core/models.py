@@ -94,6 +94,7 @@ class TariffSettings(BaseModel):
 
 
 class SiteSettings(BaseModel):
+    language: Literal["en", "fi"] = "en"
     timezone: str = "Europe/Helsinki"
     main_fuse_a: float = Field(default=25.0, ge=10.0, le=100.0)
     fuse_safety_margin: float = Field(default=0.95, ge=0.70, le=1.0)

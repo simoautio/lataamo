@@ -1,5 +1,5 @@
 name: "Lataamo EV Charger"
-version: "0.1.1"
+version: "0.1.2"
 slug: "lataamo"
 description: "Smart EV charger controller (evcc-inspired) with built-in OCPP 1.6J server for Wallbox Pulsar Plus, dynamic spot pricing, solar surplus, and house fuse protection."
 url: "https://github.com/simoautio/lataamo"

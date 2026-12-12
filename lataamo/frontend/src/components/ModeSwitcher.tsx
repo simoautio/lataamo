@@ -1,26 +1,19 @@
 import { useState } from "react";
 import { Flame, Plug, Sliders, Sun } from "lucide-react";
 import { api } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
 import type { ChargeMode, ControlState, LiveSnapshot } from "../types/api";
 
-const MODES: { id: ChargeMode; label: string; hint: string }[] = [
-  { id: "off", label: "Off", hint: "Charging disabled" },
-  { id: "pv", label: "PV", hint: "Solar surplus only" },
-  { id: "min_pv", label: "Min+PV", hint: "6A min + solar boost" },
-  { id: "smart", label: "Smart", hint: "Cheapest price + solar" },
-  { id: "now", label: "Now", hint: "Immediate max safe power" },
-];
-
-const STATE_BADGE: Record<ControlState, { label: string; cls: string }> = {
-  disconnected: { label: "Offline", cls: "bg-slate-800 text-slate-400 border-slate-700" },
-  idle: { label: "Unplugged", cls: "bg-slate-800 text-slate-300 border-slate-700" },
-  connected_standby: { label: "Standby", cls: "bg-slate-800 text-sky-300 border-sky-500/30" },
-  enable_pending: { label: "Starting...", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
-  charging: { label: "Charging", cls: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40" },
-  disable_pending: { label: "Cloud Hold", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
-  vehicle_full: { label: "Vehicle Full", cls: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30" },
-  fuse_paused: { label: "Fuse Guard", cls: "bg-rose-500/20 text-rose-300 border-rose-500/40" },
-  fault: { label: "Fault / Fail-safe", cls: "bg-rose-500/20 text-rose-300 border-rose-500/40" },
+const STATE_STYLE: Record<ControlState, string> = {
+  disconnected: "bg-slate-800 text-slate-400 border-slate-700",
+  idle: "bg-slate-800 text-slate-300 border-slate-700",
+  connected_standby: "bg-slate-800 text-sky-300 border-sky-500/30",
+  enable_pending: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  charging: "bg-emerald-500/20 text-emerald-300 border-emerald-500/40",
+  disable_pending: "bg-amber-500/15 text-amber-300 border-amber-500/30",
+  vehicle_full: "bg-emerald-500/10 text-emerald-300 border-emerald-500/30",
+  fuse_paused: "bg-rose-500/20 text-rose-300 border-rose-500/40",
+  fault: "bg-rose-500/20 text-rose-300 border-rose-500/40",
 };
 
 export function ModeSwitcher({
@@ -30,10 +23,20 @@ export function ModeSwitcher({
   snapshot: LiveSnapshot;
   onUpdated: (s: LiveSnapshot) => void;
 }) {
+  const { t } = useI18n();
   const [busy, setBusy] = useState(false);
   const [showSim, setShowSim] = useState(false);
 
-  const badge = STATE_BADGE[snapshot.control_state] ?? STATE_BADGE.idle;
+  const modes: { id: ChargeMode; label: string; hint: string }[] = [
+    { id: "off", label: t.modes.off, hint: t.modes.offHint },
+    { id: "pv", label: t.modes.pv, hint: t.modes.pvHint },
+    { id: "min_pv", label: t.modes.min_pv, hint: t.modes.min_pvHint },
+    { id: "smart", label: t.modes.smart, hint: t.modes.smartHint },
+    { id: "now", label: t.modes.now, hint: t.modes.nowHint },
+  ];
+
+  const badgeCls = STATE_STYLE[snapshot.control_state] ?? STATE_STYLE.idle;
+  const badgeLabel = t.modes.states[snapshot.control_state] ?? snapshot.control_state;
   const isMock = snapshot.charger.protocol_version === "mock";
 
   const handleMode = async (mode: ChargeMode) => {
@@ -56,10 +59,10 @@ export function ModeSwitcher({
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2.5">
           <h2 className="text-sm font-medium uppercase tracking-wider text-slate-400">
-            Charging Mode
+            {t.modes.title}
           </h2>
-          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${badge.cls}`}>
-            {badge.label}
+          <span className={`rounded-full border px-2.5 py-0.5 text-xs font-medium ${badgeCls}`}>
+            {badgeLabel}
           </span>
         </div>
 
@@ -70,14 +73,14 @@ export function ModeSwitcher({
             className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-800/80 px-2.5 py-1 text-xs text-slate-300 hover:bg-slate-800"
           >
             <Sliders className="h-3.5 w-3.5" />
-            Simulator Controls
+            {t.modes.simControls}
           </button>
         )}
       </div>
 
       {/* Segmented control */}
       <div className="grid grid-cols-5 gap-1.5 rounded-xl bg-slate-950 p-1.5">
-        {MODES.map((m) => {
+        {modes.map((m) => {
           const active = snapshot.mode === m.id;
           return (
             <button
@@ -107,9 +110,7 @@ export function ModeSwitcher({
       {/* Interactive Mock Simulator Drawer */}
       {isMock && showSim && (
         <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950/80 p-3.5">
-          <div className="mb-2 text-xs font-medium text-slate-300">
-            Built-in EV & House Simulator (switch to OCPP 1.6J in Settings when connecting Wallbox)
-          </div>
+          <div className="mb-2 text-xs font-medium text-slate-300">{t.modes.simTitle}</div>
           <div className="flex flex-wrap gap-2">
             <button
               type="button"
@@ -117,7 +118,7 @@ export function ModeSwitcher({
               className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
             >
               <Plug className="h-3.5 w-3.5 text-emerald-400" />
-              {snapshot.charger.vehicle_plugged ? "Unplug EV" : "Plug In EV"}
+              {snapshot.charger.vehicle_plugged ? t.modes.unplugEv : t.modes.plugInEv}
             </button>
             <button
               type="button"
@@ -127,7 +128,7 @@ export function ModeSwitcher({
               className="flex items-center gap-1.5 rounded-lg border border-slate-700 bg-slate-900 px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-800"
             >
               <Sun className="h-3.5 w-3.5 text-amber-400" />
-              {snapshot.telemetry.solar_power_w > 1000 ? "Cloud (0 W PV)" : "Sunny (7.5 kW PV)"}
+              {snapshot.telemetry.solar_power_w > 1000 ? t.modes.cloudPv : t.modes.sunnyPv}
             </button>
             <button
               type="button"
@@ -140,8 +141,8 @@ export function ModeSwitcher({
             >
               <Flame className="h-3.5 w-3.5 text-rose-400" />
               {(snapshot.ocpp_diagnostics.sim_sauna_spike_w ?? 0) > 100
-                ? "Turn Off Sauna Spike"
-                : "Simulate 9.5 kW Sauna Spike"}
+                ? t.modes.saunaOff
+                : t.modes.saunaOn}
             </button>
           </div>
         </div>

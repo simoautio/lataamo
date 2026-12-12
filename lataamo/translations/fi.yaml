@@ -1,0 +1,13 @@
+configuration:
+  log_level:
+    name: Lokitaso
+    description: Taustapalvelun lokituksen tarkkuus (DEBUG, INFO, WARNING, ERROR).
+  auto_configure_ha:
+    name: Automaattinen Home Assistant -yhteys
+    description: Yhdistä Home Assistant Core -rajapintaan automaattisesti Supervisorin kautta.
+  auto_configure_mqtt:
+    name: Automaattinen MQTT-yhteys
+    description: Hakee Home Assistantin Mosquitto-välittäjän asetukset automaattisesti MQTT Auto-Discoveryä varten.
+network:
+  8887/tcp: Sisäänrakennettu OCPP 1.6J WebSocket -palvelin Wallbox Pulsar Plus -laturille
+  7070/tcp: Suora web-käyttöliittymän ja REST-rajapinnan portti (valinnainen Ingressin kanssa)

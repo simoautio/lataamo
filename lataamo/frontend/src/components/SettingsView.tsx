@@ -11,6 +11,8 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
+import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
   ChargerDriverType,
@@ -28,6 +30,7 @@ export function SettingsView({
   snapshot: LiveSnapshot | null;
   onSettingsSaved: (s: AppSettings) => void;
 }) {
+  const { t, lang, setLang, locale } = useI18n();
   const [tab, setTab] = useState<Tab>("charger");
   const [form, setForm] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
@@ -41,7 +44,7 @@ export function SettingsView({
   }, []);
 
   if (!form) {
-    return <div className="py-12 text-center text-sm text-slate-400">Loading settings...</div>;
+    return <div className="py-12 text-center text-sm text-slate-400">{t.settings.loading}</div>;
   }
 
   const save = async () => {
@@ -51,9 +54,9 @@ export function SettingsView({
       const updated = await api.saveSettings(form);
       setForm(updated);
       onSettingsSaved(updated);
-      setSavedMsg("Settings saved & applied to control loop");
+      setSavedMsg(t.settings.savedMsg);
     } catch (err) {
-      setSavedMsg(err instanceof Error ? err.message : "Failed to save");
+      setSavedMsg(err instanceof Error ? err.message : t.settings.saveFailed);
     } finally {
       setSaving(false);
     }
@@ -78,12 +81,12 @@ export function SettingsView({
   };
 
   const runOcppCmd = async (action: string) => {
-    setOcppMsg("Sending OCPP command...");
+    setOcppMsg(t.settings.charger.sendingCmd);
     try {
       const res = await api.ocppCommand(action);
       setOcppMsg(res.message);
     } catch (err) {
-      setOcppMsg(err instanceof Error ? err.message : "Command failed");
+      setOcppMsg(err instanceof Error ? err.message : t.settings.charger.cmdFailed);
     }
   };
 
@@ -93,11 +96,11 @@ export function SettingsView({
   const ocppUrl = `ws://${host}:${ocppPort}/${form.charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: "charger", label: "Charger & OCPP", icon: <Cpu className="h-4 w-4" /> },
-    { id: "ha", label: "Home Assistant", icon: <Home className="h-4 w-4" /> },
-    { id: "site", label: "Fuse & Hysteresis", icon: <Shield className="h-4 w-4" /> },
-    { id: "tariff", label: "Tariff & Fees", icon: <Zap className="h-4 w-4" /> },
-    { id: "mqtt", label: "MQTT Discovery", icon: <Radio className="h-4 w-4" /> },
+    { id: "charger", label: t.settings.tabs.charger, icon: <Cpu className="h-4 w-4" /> },
+    { id: "ha", label: t.settings.tabs.ha, icon: <Home className="h-4 w-4" /> },
+    { id: "site", label: t.settings.tabs.site, icon: <Shield className="h-4 w-4" /> },
+    { id: "tariff", label: t.settings.tabs.tariff, icon: <Zap className="h-4 w-4" /> },
+    { id: "mqtt", label: t.settings.tabs.mqtt, icon: <Radio className="h-4 w-4" /> },
   ];
 
   const inputCls =
@@ -108,19 +111,19 @@ export function SettingsView({
       {/* Sub-navigation + Save button */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap gap-1.5 rounded-xl border border-slate-800 bg-slate-900/70 p-1">
-          {tabs.map((t) => (
+          {tabs.map((item) => (
             <button
-              key={t.id}
+              key={item.id}
               type="button"
-              onClick={() => setTab(t.id)}
+              onClick={() => setTab(item.id)}
               className={`flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                tab === t.id
+                tab === item.id
                   ? "bg-slate-800 text-emerald-400"
                   : "text-slate-400 hover:text-slate-200"
               }`}
             >
-              {t.icon}
-              {t.label}
+              {item.icon}
+              {item.label}
             </button>
           ))}
         </div>
@@ -132,7 +135,7 @@ export function SettingsView({
           className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
-          {saving ? "Saving..." : "Save Settings"}
+          {saving ? t.settings.saving : t.settings.save}
         </button>
       </div>
 
@@ -146,10 +149,14 @@ export function SettingsView({
       {tab === "charger" && (
         <div className="space-y-5">
           <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
-            <h3 className="mb-4 text-sm font-semibold text-slate-100">Charger Driver & Limits</h3>
+            <h3 className="mb-4 text-sm font-semibold text-slate-100">
+              {t.settings.charger.sectionTitle}
+            </h3>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Active Driver</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.activeDriver}
+                </label>
                 <select
                   value={form.charger.driver}
                   onChange={(e) =>
@@ -160,13 +167,15 @@ export function SettingsView({
                   }
                   className={inputCls}
                 >
-                  <option value="ocpp">Built-in OCPP 1.6J (Wallbox Pulsar Plus)</option>
-                  <option value="ha_entity">Home Assistant Entities (Fallback)</option>
-                  <option value="mock">Built-in Simulator (Testing)</option>
+                  <option value="ocpp">{t.settings.charger.driverOcpp}</option>
+                  <option value="ha_entity">{t.settings.charger.driverHa}</option>
+                  <option value="mock">{t.settings.charger.driverMock}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Min Current (IEC 61851)</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.minCurrent}
+                </label>
                 <input
                   type="number"
                   min={6}
@@ -182,7 +191,9 @@ export function SettingsView({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Max Charger Current (A)</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.maxCurrent}
+                </label>
                 <input
                   type="number"
                   min={6}
@@ -198,7 +209,9 @@ export function SettingsView({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Default Phases</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.defaultPhases}
+                </label>
                 <select
                   value={form.charger.default_phases}
                   onChange={(e) =>
@@ -209,8 +222,8 @@ export function SettingsView({
                   }
                   className={inputCls}
                 >
-                  <option value={3}>3-Phase (auto-detects 1P cars)</option>
-                  <option value={1}>1-Phase</option>
+                  <option value={3}>{t.settings.charger.phases3}</option>
+                  <option value={1}>{t.settings.charger.phases1}</option>
                 </select>
               </div>
             </div>
@@ -221,11 +234,9 @@ export function SettingsView({
             <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
               <div>
                 <h3 className="text-sm font-semibold text-slate-100">
-                  Built-in OCPP 1.6J Server (Wallbox Pulsar Plus)
+                  {t.settings.charger.ocppTitle}
                 </h3>
-                <p className="text-xs text-slate-400">
-                  In the Wallbox App → Settings → OCPP, paste this local WebSocket URL:
-                </p>
+                <p className="text-xs text-slate-400">{t.settings.charger.ocppHelp}</p>
               </div>
               <span
                 className={`rounded-full px-3 py-1 text-xs font-medium ${
@@ -235,8 +246,8 @@ export function SettingsView({
                 }`}
               >
                 {diag?.connected
-                  ? `Connected: ${diag.vendor ?? "Charger"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
-                  : `Listening on :${ocppPort} — Waiting for Wallbox`}
+                  ? `${t.settings.charger.connectedPrefix}: ${diag.vendor ?? "Charger"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
+                  : `${t.settings.charger.waitingPrefix} :${ocppPort} — ${t.settings.charger.waitingSuffix}`}
               </span>
             </div>
 
@@ -246,7 +257,9 @@ export function SettingsView({
 
             <div className="grid gap-4 sm:grid-cols-3">
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Charge Point ID</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.chargePointId}
+                </label>
                 <input
                   value={form.charger.ocpp_charge_point_id}
                   onChange={(e) =>
@@ -259,7 +272,9 @@ export function SettingsView({
                 />
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Pause Strategy</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.pauseStrategy}
+                </label>
                 <select
                   value={form.charger.ocpp_pause_strategy}
                   onChange={(e) =>
@@ -273,12 +288,14 @@ export function SettingsView({
                   }
                   className={inputCls}
                 >
-                  <option value="zero_amp">0A SetChargingProfile (Recommended)</option>
-                  <option value="remote_stop">RemoteStopTransaction (Legacy FW)</option>
+                  <option value="zero_amp">{t.settings.charger.pauseZeroAmp}</option>
+                  <option value="remote_stop">{t.settings.charger.pauseRemoteStop}</option>
                 </select>
               </div>
               <div>
-                <label className="mb-1 block text-xs text-slate-400">Meter Interval (s)</label>
+                <label className="mb-1 block text-xs text-slate-400">
+                  {t.settings.charger.meterInterval}
+                </label>
                 <input
                   type="number"
                   min={5}
@@ -298,10 +315,10 @@ export function SettingsView({
             {/* Quick OCPP commissioning test buttons */}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {[
-                { id: "test_6a", label: "Test 6A" },
-                { id: "test_pause", label: "Test 0A Pause" },
-                { id: "trigger_meter", label: "Trigger MeterValues" },
-                { id: "clear_profile", label: "Clear Profile" },
+                { id: "test_6a", label: t.settings.charger.btnTest6a },
+                { id: "test_pause", label: t.settings.charger.btnTestPause },
+                { id: "trigger_meter", label: t.settings.charger.btnTriggerMeter },
+                { id: "clear_profile", label: t.settings.charger.btnClearProfile },
               ].map((btn) => (
                 <button
                   key={btn.id}
@@ -320,13 +337,13 @@ export function SettingsView({
               <div className="mt-4 rounded-xl border border-slate-800 bg-slate-950 p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-400">
                   <Terminal className="h-3.5 w-3.5" />
-                  Live OCPP Protocol Log
+                  {t.settings.charger.liveLog}
                 </div>
                 <div className="max-h-40 space-y-1 overflow-y-auto font-mono text-[11px]">
                   {diag.logs.slice(0, 15).map((entry, idx) => (
                     <div key={idx} className="flex gap-2 text-slate-300">
                       <span className="text-slate-500">
-                        {new Date(entry.timestamp).toLocaleTimeString()}
+                        {new Date(entry.timestamp).toLocaleTimeString(locale)}
                       </span>
                       <span
                         className={
@@ -352,15 +369,15 @@ export function SettingsView({
           {form.charger.driver === "ha_entity" && (
             <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5">
               <h3 className="mb-4 text-sm font-semibold text-slate-100">
-                Home Assistant Charger Fallback Entities
+                {t.settings.charger.haFallbackTitle}
               </h3>
               <div className="grid gap-4 sm:grid-cols-2">
                 {[
-                  ["ha_switch_entity", "Pause/Resume Switch (e.g. switch.wallbox_pause_resume)"],
-                  ["ha_current_entity", "Max Current Number (e.g. number.wallbox_max_charging_current)"],
-                  ["ha_power_entity", "Charging Power Sensor (W/kW)"],
-                  ["ha_status_entity", "Charger Status Sensor"],
-                  ["ha_energy_entity", "Added Energy Sensor (optional)"],
+                  ["ha_switch_entity", t.settings.charger.haSwitch],
+                  ["ha_current_entity", t.settings.charger.haCurrent],
+                  ["ha_power_entity", t.settings.charger.haPower],
+                  ["ha_status_entity", t.settings.charger.haStatus],
+                  ["ha_energy_entity", t.settings.charger.haEnergy],
                 ].map(([key, label]) => (
                   <div key={key}>
                     <label className="mb-1 block text-xs text-slate-400">{label}</label>
@@ -398,7 +415,7 @@ export function SettingsView({
                 }
                 className="h-4 w-4 accent-emerald-500"
               />
-              Enable Home Assistant Integration
+              {t.settings.ha.enable}
             </label>
 
             <button
@@ -407,13 +424,13 @@ export function SettingsView({
               onClick={validateHa}
               className="rounded-lg border border-sky-500/40 bg-sky-500/15 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/25"
             >
-              {validating ? "Testing..." : "Test Connection & Validate Entities"}
+              {validating ? t.settings.ha.testing : t.settings.ha.testBtn}
             </button>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Home Assistant URL</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.ha.url}</label>
               <input
                 value={form.home_assistant.url}
                 onChange={(e) =>
@@ -427,7 +444,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Long-Lived Access Token</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.ha.token}</label>
               <input
                 type="password"
                 value={form.home_assistant.token}
@@ -442,9 +459,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
-                Grid Power Entity (Import +, Export -)
-              </label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.ha.gridPower}</label>
               <input
                 value={form.home_assistant.grid_power_entity}
                 onChange={(e) =>
@@ -458,7 +473,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Solar PV Production Entity</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.ha.solarPower}</label>
               <input
                 value={form.home_assistant.solar_power_entity}
                 onChange={(e) =>
@@ -472,9 +487,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
-                Spot Price Entity (Nord Pool / ENTSO-E)
-              </label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.ha.spotPrice}</label>
               <input
                 value={form.home_assistant.price_entity}
                 onChange={(e) =>
@@ -488,9 +501,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">
-                Vehicle SoC Entity % (optional)
-              </label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.ha.vehicleSoc}</label>
               <input
                 value={form.home_assistant.vehicle_soc_entity}
                 onChange={(e) =>
@@ -505,13 +516,12 @@ export function SettingsView({
             </div>
           </div>
 
-          {/* Per-phase currents */}
           <div className="grid gap-4 sm:grid-cols-3">
             {(["phase_l1_current_entity", "phase_l2_current_entity", "phase_l3_current_entity"] as const).map(
               (field, idx) => (
                 <div key={field}>
                   <label className="mb-1 block text-xs text-slate-400">
-                    Phase L{idx + 1} Current Entity (A, optional)
+                    L{idx + 1} {t.settings.ha.phaseCurrent}
                   </label>
                   <input
                     value={form.home_assistant[field]}
@@ -541,10 +551,9 @@ export function SettingsView({
               }
               className="h-4 w-4 accent-emerald-500"
             />
-            Invert Grid Power sign (check if your grid sensor reports negative values for import)
+            {t.settings.ha.invertGrid}
           </label>
 
-          {/* Live Validation Output */}
           {validation && (
             <div className="rounded-xl border border-slate-800 bg-slate-950 p-4 text-xs">
               <div className="mb-2 flex items-center gap-2 font-medium">
@@ -578,7 +587,22 @@ export function SettingsView({
       {tab === "site" && (
         <section className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Main House Fuse (A per phase)</label>
+            <label className="mb-1 block text-xs text-slate-400">{t.settings.site.language}</label>
+            <select
+              value={form.site.language ?? lang}
+              onChange={(e) => {
+                const next = e.target.value as Lang;
+                setLang(next);
+                setForm({ ...form, site: { ...form.site, language: next } });
+              }}
+              className={inputCls}
+            >
+              <option value="fi">Suomi (Finnish)</option>
+              <option value="en">English</option>
+            </select>
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">{t.settings.site.mainFuse}</label>
             <input
               type="number"
               value={form.site.main_fuse_a}
@@ -589,7 +613,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Fuse Safety Margin (0.70–1.00)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.safetyMargin}
+            </label>
             <input
               type="number"
               step="0.01"
@@ -604,7 +630,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Stale Sensor Failsafe Current (A)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.failsafeCurrent}
+            </label>
             <input
               type="number"
               value={form.site.failsafe_current_a}
@@ -618,7 +646,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">PV Enable Delay (seconds)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.enableDelay}
+            </label>
             <input
               type="number"
               value={form.control.enable_delay_s}
@@ -632,7 +662,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">PV Cloud/Deficit Disable Delay (s)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.disableDelay}
+            </label>
             <input
               type="number"
               value={form.control.disable_delay_s}
@@ -646,7 +678,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Fuse Recovery Wait (seconds)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.fuseRecovery}
+            </label>
             <input
               type="number"
               value={form.control.fuse_recovery_delay_s}
@@ -660,7 +694,7 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Timezone (IANA)</label>
+            <label className="mb-1 block text-xs text-slate-400">{t.settings.site.timezone}</label>
             <input
               value={form.site.timezone}
               onChange={(e) => setForm({ ...form, site: { ...form.site, timezone: e.target.value } })}
@@ -668,7 +702,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Vehicle Battery Capacity (kWh)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.batteryCapacity}
+            </label>
             <input
               type="number"
               value={form.smart.vehicle_battery_kwh}
@@ -688,7 +724,9 @@ export function SettingsView({
       {tab === "tariff" && (
         <section className="grid gap-4 rounded-2xl border border-slate-800 bg-slate-900/70 p-5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Day Grid Transfer (c/kWh)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.tariff.dayTransfer}
+            </label>
             <input
               type="number"
               step="0.01"
@@ -703,7 +741,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Night Grid Transfer (c/kWh)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.tariff.nightTransfer}
+            </label>
             <input
               type="number"
               step="0.01"
@@ -718,7 +758,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Electricity Tax (c/kWh)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.tariff.electricityTax}
+            </label>
             <input
               type="number"
               step="0.01"
@@ -733,7 +775,9 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">Supplier Margin (c/kWh)</label>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.tariff.supplierMargin}
+            </label>
             <input
               type="number"
               step="0.01"
@@ -748,7 +792,7 @@ export function SettingsView({
             />
           </div>
           <div>
-            <label className="mb-1 block text-xs text-slate-400">VAT (%)</label>
+            <label className="mb-1 block text-xs text-slate-400">{t.settings.tariff.vat}</label>
             <input
               type="number"
               step="0.1"
@@ -774,7 +818,7 @@ export function SettingsView({
               }
               className="h-4 w-4 accent-emerald-500"
             />
-            HA spot price already includes VAT
+            {t.settings.tariff.includesVat}
           </label>
         </section>
       )}
@@ -792,7 +836,7 @@ export function SettingsView({
                 }
                 className="h-4 w-4 accent-emerald-500"
               />
-              Enable Home Assistant MQTT Auto-Discovery
+              {t.settings.mqtt.enable}
             </label>
             <span
               className={`rounded-full px-3 py-1 text-xs ${
@@ -801,13 +845,13 @@ export function SettingsView({
                   : "bg-slate-800 text-slate-400"
               }`}
             >
-              {snapshot?.mqtt_connected ? "MQTT Connected" : "Disconnected"}
+              {snapshot?.mqtt_connected ? t.settings.mqtt.connected : t.settings.mqtt.disconnected}
             </span>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-2">
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Broker Host</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.mqtt.host}</label>
               <input
                 value={form.mqtt.host}
                 onChange={(e) => setForm({ ...form, mqtt: { ...form.mqtt, host: e.target.value } })}
@@ -815,7 +859,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Broker Port</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.mqtt.port}</label>
               <input
                 type="number"
                 value={form.mqtt.port}
@@ -826,7 +870,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Username (optional)</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.mqtt.username}</label>
               <input
                 value={form.mqtt.username}
                 onChange={(e) =>
@@ -836,7 +880,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Password (optional)</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.mqtt.password}</label>
               <input
                 type="password"
                 value={form.mqtt.password}
@@ -847,7 +891,9 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Discovery Prefix</label>
+              <label className="mb-1 block text-xs text-slate-400">
+                {t.settings.mqtt.discoveryPrefix}
+              </label>
               <input
                 value={form.mqtt.discovery_prefix}
                 onChange={(e) =>
@@ -857,7 +903,7 @@ export function SettingsView({
               />
             </div>
             <div>
-              <label className="mb-1 block text-xs text-slate-400">Base Topic</label>
+              <label className="mb-1 block text-xs text-slate-400">{t.settings.mqtt.baseTopic}</label>
               <input
                 value={form.mqtt.base_topic}
                 onChange={(e) =>

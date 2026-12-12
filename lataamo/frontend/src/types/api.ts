@@ -197,6 +197,7 @@ export interface AppSettings {
     fallback_night_price_c: number;
   };
   site: {
+    language?: "en" | "fi";
     timezone: string;
     main_fuse_a: number;
     fuse_safety_margin: number;

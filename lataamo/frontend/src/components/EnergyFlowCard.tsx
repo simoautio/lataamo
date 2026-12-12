@@ -1,4 +1,5 @@
 import { BatteryCharging, Home, Sun, UtilityPole, Zap } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
 
 function formatPower(watts: number): string {
@@ -10,6 +11,7 @@ function formatPower(watts: number): string {
 }
 
 export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
+  const { t } = useI18n();
   const { telemetry, charger, current_price } = snapshot;
   const solarW = Math.max(0, telemetry.solar_power_w);
   const houseW = Math.max(0, telemetry.house_power_w);
@@ -23,11 +25,11 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
       <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
         <div>
           <h2 className="text-sm font-medium uppercase tracking-wider text-slate-400">
-            Live Energy Flow
+            {t.energy.title}
           </h2>
           <p className="text-xs text-slate-500">
-            {charger.vendor ? `${charger.vendor} ${charger.model ?? ""}` : "EV Charger"} •{" "}
-            {charger.active_phases}P • {snapshot.target_current_a} A target
+            {charger.vendor ? `${charger.vendor} ${charger.model ?? ""}` : t.energy.defaultCharger}{" "}
+            • {charger.active_phases}P • {snapshot.target_current_a} A {t.energy.target}
           </p>
         </div>
 
@@ -36,17 +38,17 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
             <div className="flex items-center gap-1.5 rounded-full border border-slate-700 bg-slate-800/80 px-3 py-1 text-xs">
               <Zap className="h-3.5 w-3.5 text-amber-400" />
               <span className="font-semibold text-slate-100">
-                {current_price.total_price_c_kwh.toFixed(1)} c/kWh
+                {current_price.total_price_c_kwh.toFixed(1)} {t.energy.priceUnit}
               </span>
               <span className="text-slate-400">
-                (spot {current_price.spot_price_c_kwh.toFixed(1)})
+                ({t.energy.spot} {current_price.spot_price_c_kwh.toFixed(1)})
               </span>
             </div>
           )}
           {telemetry.vehicle_soc_pct !== null && (
             <div className="flex items-center gap-1.5 rounded-full border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-medium text-emerald-300">
               <BatteryCharging className="h-3.5 w-3.5" />
-              SoC {telemetry.vehicle_soc_pct.toFixed(0)}%
+              {t.energy.soc} {telemetry.vehicle_soc_pct.toFixed(0)}%
             </div>
           )}
         </div>
@@ -57,27 +59,30 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
         {/* Solar */}
         <div className="rounded-xl border border-amber-500/20 bg-slate-950/60 p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-amber-400">Solar PV</span>
+            <span className="text-xs font-medium text-amber-400">{t.energy.solarPv}</span>
             <Sun className="h-4 w-4 text-amber-400" />
           </div>
           <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">
             {formatPower(solarW)}
           </div>
           <div className="mt-1 text-xs text-slate-400">
-            Surplus {snapshot.pv_surplus_a > 0 ? `+${snapshot.pv_surplus_a.toFixed(1)} A` : `${snapshot.pv_surplus_a.toFixed(1)} A`}
+            {t.energy.surplus}{" "}
+            {snapshot.pv_surplus_a > 0
+              ? `+${snapshot.pv_surplus_a.toFixed(1)} A`
+              : `${snapshot.pv_surplus_a.toFixed(1)} A`}
           </div>
         </div>
 
         {/* House */}
         <div className="rounded-xl border border-slate-700/70 bg-slate-950/60 p-4">
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-slate-300">House</span>
+            <span className="text-xs font-medium text-slate-300">{t.energy.house}</span>
             <Home className="h-4 w-4 text-slate-400" />
           </div>
           <div className="mt-2 text-2xl font-semibold tracking-tight text-slate-50">
             {formatPower(houseW)}
           </div>
-          <div className="mt-1 text-xs text-slate-400">Non-EV load</div>
+          <div className="mt-1 text-xs text-slate-400">{t.energy.nonEvLoad}</div>
         </div>
 
         {/* Grid */}
@@ -96,7 +101,7 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
                 exporting ? "text-emerald-400" : importing ? "text-sky-400" : "text-slate-400"
               }`}
             >
-              {exporting ? "Grid Export" : importing ? "Grid Import" : "Grid"}
+              {exporting ? t.energy.gridExport : importing ? t.energy.gridImport : t.energy.grid}
             </span>
             <UtilityPole
               className={`h-4 w-4 ${
@@ -108,7 +113,7 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
             {formatPower(Math.abs(gridW))}
           </div>
           <div className="mt-1 text-xs text-slate-400">
-            Fuse headroom {snapshot.fuse_limit_a} A
+            {t.energy.fuseHeadroom} {snapshot.fuse_limit_a} A
           </div>
         </div>
 
@@ -121,7 +126,7 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
           }`}
         >
           <div className="flex items-center justify-between">
-            <span className="text-xs font-medium text-emerald-400">EV Charger</span>
+            <span className="text-xs font-medium text-emerald-400">{t.energy.evCharger}</span>
             <BatteryCharging
               className={`h-4 w-4 ${evW > 50 ? "text-emerald-400 animate-pulse" : "text-slate-500"}`}
             />
@@ -138,7 +143,7 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
         </div>
       </div>
 
-      {/* Clean animated SVG flow bar */}
+      {/* Animated SVG flow bar */}
       <div className="mt-4 hidden sm:block">
         <svg viewBox="0 0 800 34" className="h-8 w-full">
           <line x1="100" y1="17" x2="300" y2="17" stroke="#1e293b" strokeWidth="3" strokeLinecap="round" />
@@ -146,48 +151,16 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
           <line x1="500" y1="17" x2="700" y2="17" stroke="#1e293b" strokeWidth="3" strokeLinecap="round" />
 
           {solarW > 50 && (
-            <line
-              x1="100"
-              y1="17"
-              x2="300"
-              y2="17"
-              stroke="#fbbf24"
-              strokeWidth="3"
-              className="flow-line"
-            />
+            <line x1="100" y1="17" x2="300" y2="17" stroke="#fbbf24" strokeWidth="3" className="flow-line" />
           )}
           {importing && (
-            <line
-              x1="300"
-              y1="17"
-              x2="500"
-              y2="17"
-              stroke="#38bdf8"
-              strokeWidth="3"
-              className="flow-line-reverse"
-            />
+            <line x1="300" y1="17" x2="500" y2="17" stroke="#38bdf8" strokeWidth="3" className="flow-line-reverse" />
           )}
           {exporting && (
-            <line
-              x1="300"
-              y1="17"
-              x2="500"
-              y2="17"
-              stroke="#34d399"
-              strokeWidth="3"
-              className="flow-line"
-            />
+            <line x1="300" y1="17" x2="500" y2="17" stroke="#34d399" strokeWidth="3" className="flow-line" />
           )}
           {evW > 50 && (
-            <line
-              x1="500"
-              y1="17"
-              x2="700"
-              y2="17"
-              stroke="#10b981"
-              strokeWidth="3"
-              className="flow-line"
-            />
+            <line x1="500" y1="17" x2="700" y2="17" stroke="#10b981" strokeWidth="3" className="flow-line" />
           )}
 
           <circle cx="100" cy="17" r="5" fill={solarW > 50 ? "#fbbf24" : "#334155"} />
@@ -202,32 +175,32 @@ export function EnergyFlowCard({ snapshot }: { snapshot: LiveSnapshot }) {
         <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-950/60 px-4 py-2.5 text-xs">
           <div className="flex flex-wrap items-center gap-4">
             <span className="text-slate-400">
-              Session:{" "}
+              {t.energy.session}:{" "}
               <strong className="text-slate-100">
                 {snapshot.active_session.total_kwh.toFixed(2)} kWh
               </strong>
             </span>
             <span className="text-slate-400">
-              Solar:{" "}
+              {t.energy.solar}:{" "}
               <strong className="text-emerald-400">
                 {snapshot.active_session.solar_share_pct.toFixed(0)}%
               </strong>
             </span>
             <span className="text-slate-400">
-              Cost:{" "}
+              {t.energy.cost}:{" "}
               <strong className="text-slate-100">
                 €{snapshot.active_session.total_cost.toFixed(2)}
               </strong>
             </span>
             <span className="text-slate-400">
-              Saved:{" "}
+              {t.energy.saved}:{" "}
               <strong className="text-emerald-400">
                 €{snapshot.active_session.estimated_savings.toFixed(2)}
               </strong>
             </span>
           </div>
           <span className="text-slate-500">
-            {charger.vehicle_plugged ? "Plugged in" : "Unplugged"}
+            {charger.vehicle_plugged ? t.energy.pluggedIn : t.energy.unplugged}
           </span>
         </div>
       )}

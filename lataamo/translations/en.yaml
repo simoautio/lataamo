@@ -1,0 +1,13 @@
+configuration:
+  log_level:
+    name: Log level
+    description: Backend logging verbosity (DEBUG, INFO, WARNING, ERROR).
+  auto_configure_ha:
+    name: Auto-configure Home Assistant API
+    description: Automatically connect to Home Assistant Core via Supervisor proxy.
+  auto_configure_mqtt:
+    name: Auto-discover MQTT broker
+    description: Automatically discover and connect to the Home Assistant Mosquitto broker for MQTT Auto-Discovery.
+network:
+  8887/tcp: Built-in OCPP 1.6J WebSocket server for Wallbox Pulsar Plus
+  7070/tcp: Direct Web UI & REST API port (optional when using Ingress)

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, CalendarClock, Sparkles } from "lucide-react";
 import { api } from "../api/client";
+import { useI18n } from "../i18n/I18nContext";
 import type { AppSettings, LiveSnapshot, PlannerTargetType } from "../types/api";
 
 export function PlannerCard({
@@ -12,6 +13,7 @@ export function PlannerCard({
   settings: AppSettings | null;
   onUpdated: (s: LiveSnapshot) => void;
 }) {
+  const { t, locale } = useI18n();
   const [thresholdEnabled, setThresholdEnabled] = useState(
     settings?.smart.price_threshold_enabled ?? true
   );
@@ -63,7 +65,7 @@ export function PlannerCard({
         <div className="flex items-center gap-2">
           <Sparkles className="h-4 w-4 text-emerald-400" />
           <h2 className="text-sm font-medium uppercase tracking-wider text-slate-400">
-            Smart Cost & Departure Planner
+            {t.planner.title}
           </h2>
         </div>
         <button
@@ -72,7 +74,7 @@ export function PlannerCard({
           onClick={apply}
           className="rounded-lg bg-emerald-500 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
         >
-          {saving ? "Applying..." : "Apply Plan"}
+          {saving ? t.planner.applying : t.planner.apply}
         </button>
       </div>
 
@@ -80,7 +82,7 @@ export function PlannerCard({
         {/* Strategy 1: Price Threshold */}
         <div className="rounded-xl border border-slate-800 bg-slate-950/60 p-3.5">
           <label className="flex items-center justify-between text-xs font-medium text-slate-200">
-            <span>Auto-Charge Below Price</span>
+            <span>{t.planner.autoChargeBelow}</span>
             <input
               type="checkbox"
               checked={thresholdEnabled}
@@ -97,11 +99,9 @@ export function PlannerCard({
               onChange={(e) => setThresholdC(Number(e.target.value))}
               className="w-24 rounded-lg border border-slate-700 bg-slate-900 px-2.5 py-1.5 text-sm text-slate-100 disabled:opacity-40"
             />
-            <span className="text-xs text-slate-400">c/kWh (total incl. fees)</span>
+            <span className="text-xs text-slate-400">{t.planner.priceUnitNote}</span>
           </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Charges immediately whenever total price drops at or below threshold.
-          </p>
+          <p className="mt-2 text-xs text-slate-500">{t.planner.priceHint}</p>
         </div>
 
         {/* Strategy 2: Target Departure Planner */}
@@ -109,7 +109,7 @@ export function PlannerCard({
           <label className="flex items-center justify-between text-xs font-medium text-slate-200">
             <span className="flex items-center gap-1.5">
               <CalendarClock className="h-3.5 w-3.5 text-sky-400" />
-              Target Departure Schedule
+              {t.planner.departureSchedule}
             </span>
             <input
               type="checkbox"
@@ -126,8 +126,8 @@ export function PlannerCard({
               onChange={(e) => setTargetType(e.target.value as PlannerTargetType)}
               className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100 disabled:opacity-40"
             >
-              <option value="kwh">Target kWh</option>
-              <option value="soc">Target SoC %</option>
+              <option value="kwh">{t.planner.targetKwh}</option>
+              <option value="soc">{t.planner.targetSoc}</option>
             </select>
             <input
               type="number"
@@ -146,9 +146,7 @@ export function PlannerCard({
               className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100 disabled:opacity-40"
             />
           </div>
-          <p className="mt-2 text-xs text-slate-500">
-            Picks strictly the cheapest 15-min slots before departure.
-          </p>
+          <p className="mt-2 text-xs text-slate-500">{t.planner.departureHint}</p>
         </div>
       </div>
 
@@ -168,9 +166,9 @@ export function PlannerCard({
           <div className="flex items-center gap-3 text-slate-400">
             {plan.next_planned_start && (
               <span>
-                Next:{" "}
+                {t.planner.next}:{" "}
                 <strong className="text-sky-300">
-                  {new Date(plan.next_planned_start).toLocaleTimeString([], {
+                  {new Date(plan.next_planned_start).toLocaleTimeString(locale, {
                     hour: "2-digit",
                     minute: "2-digit",
                   })}
@@ -178,7 +176,7 @@ export function PlannerCard({
               </span>
             )}
             <span>
-              Est. cost:{" "}
+              {t.planner.estCost}:{" "}
               <strong className="text-slate-100">€{plan.estimated_cost.toFixed(2)}</strong>
             </span>
           </div>

@@ -1,4 +1,5 @@
 import { ShieldAlert, ShieldCheck } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
 
 export function FuseLoadBar({
@@ -8,6 +9,7 @@ export function FuseLoadBar({
   snapshot: LiveSnapshot;
   mainFuseA?: number;
 }) {
+  const { t } = useI18n();
   const phases = snapshot.telemetry.grid_phase_currents_a;
   const isPaused = snapshot.control_state === "fuse_paused";
 
@@ -19,7 +21,7 @@ export function FuseLoadBar({
       ]
     : [
         {
-          label: "Site Avg",
+          label: t.fuse.siteAvg,
           amps: Math.max(0, snapshot.telemetry.grid_power_w / (230 * 3)),
         },
       ];
@@ -34,15 +36,15 @@ export function FuseLoadBar({
             <ShieldCheck className="h-4 w-4 text-emerald-400" />
           )}
           <h2 className="text-sm font-medium uppercase tracking-wider text-slate-400">
-            House Fuse Load Guard
+            {t.fuse.title}
           </h2>
         </div>
         <span className="text-xs text-slate-400">
-          Max EV safe:{" "}
+          {t.fuse.maxEvSafe}:{" "}
           <strong className={snapshot.fuse_limit_a < 6 ? "text-rose-400" : "text-slate-100"}>
             {snapshot.fuse_limit_a} A
           </strong>{" "}
-          / {mainFuseA} A fuse
+          / {mainFuseA} A {t.fuse.fuseUnit}
         </span>
       </div>
 
@@ -53,7 +55,7 @@ export function FuseLoadBar({
             pct >= 90 ? "bg-rose-500" : pct >= 75 ? "bg-amber-400" : "bg-emerald-500";
           return (
             <div key={b.label} className="flex items-center gap-3 text-xs">
-              <span className="w-12 font-mono text-slate-400">{b.label}</span>
+              <span className="w-16 font-mono text-slate-400">{b.label}</span>
               <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-slate-950">
                 <div
                   className={`h-full rounded-full transition-all duration-300 ${color}`}

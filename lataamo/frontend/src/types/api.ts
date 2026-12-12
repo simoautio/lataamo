@@ -21,6 +21,8 @@ export interface PriceSlot {
   spot_price_c_kwh: number;
   fees_c_kwh: number;
   total_price_c_kwh: number;
+  effective_price_c_kwh?: number;
+  predicted_solar_w?: number;
   source?: string;
   is_planned?: boolean;
   below_threshold?: boolean;
@@ -62,6 +64,7 @@ export interface ChargePlan {
   departure_at: string | null;
   target_kwh_total: number;
   target_kwh_remaining: number;
+  expected_solar_kwh: number;
   slots_required: number;
   selected_slot_starts: string[];
   is_current_slot_planned: boolean;
@@ -147,6 +150,7 @@ export interface PricesResponse {
   timezone: string;
   price_threshold_enabled: boolean;
   price_threshold_c: number;
+  solar_forecast_enabled?: boolean;
   slots: PriceSlot[];
 }
 
@@ -181,6 +185,7 @@ export interface AppSettings {
     price_format: "auto" | "nordpool" | "entsoe";
     vehicle_soc_entity: string;
     solar_forecast_entity: string;
+    solar_forecast_tomorrow_entity: string;
     poll_fallback_s: number;
   };
   tariff: {
@@ -239,6 +244,9 @@ export interface AppSettings {
     planner_departure_time: string;
     vehicle_battery_kwh: number;
     charging_efficiency: number;
+    solar_forecast_enabled: boolean;
+    solar_forecast_confidence: number;
+    expected_house_baseload_w: number;
   };
   mqtt: {
     enabled: boolean;

@@ -28,6 +28,9 @@ export function PlannerCard({
   const [departure, setDeparture] = useState(
     settings?.smart.planner_departure_time ?? "07:00"
   );
+  const [useSolarForecast, setUseSolarForecast] = useState(
+    settings?.smart.solar_forecast_enabled ?? true
+  );
   const [saving, setSaving] = useState(false);
 
   useEffect(() => {
@@ -38,6 +41,7 @@ export function PlannerCard({
     setTargetType(settings.smart.planner_target_type);
     setTargetValue(settings.smart.planner_target_value);
     setDeparture(settings.smart.planner_departure_time);
+    setUseSolarForecast(settings.smart.solar_forecast_enabled);
   }, [settings]);
 
   const apply = async () => {
@@ -50,6 +54,7 @@ export function PlannerCard({
         planner_target_type: targetType,
         planner_target_value: Number(targetValue),
         planner_departure_time: departure,
+        solar_forecast_enabled: useSolarForecast,
       });
       onUpdated(next);
     } finally {
@@ -146,7 +151,17 @@ export function PlannerCard({
               className="rounded-lg border border-slate-700 bg-slate-900 px-2 py-1.5 text-xs text-slate-100 disabled:opacity-40"
             />
           </div>
-          <p className="mt-2 text-xs text-slate-500">{t.planner.departureHint}</p>
+          <label className="mt-2.5 flex items-center gap-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={useSolarForecast}
+              disabled={!plannerEnabled}
+              onChange={(e) => setUseSolarForecast(e.target.checked)}
+              className="h-3.5 w-3.5 accent-amber-400"
+            />
+            <span>{t.planner.useSolarForecast}</span>
+          </label>
+          <p className="mt-1.5 text-xs text-slate-500">{t.planner.departureHint}</p>
         </div>
       </div>
 
@@ -163,7 +178,13 @@ export function PlannerCard({
             {plan.deadline_warning && <AlertTriangle className="h-4 w-4 text-amber-400" />}
             <span>{plan.message}</span>
           </div>
-          <div className="flex items-center gap-3 text-slate-400">
+          <div className="flex flex-wrap items-center gap-3 text-slate-400">
+            {plan.expected_solar_kwh > 0.1 && (
+              <span>
+                {t.planner.expectedSolar}:{" "}
+                <strong className="text-amber-300">+{plan.expected_solar_kwh.toFixed(1)} kWh</strong>
+              </span>
+            )}
             {plan.next_planned_start && (
               <span>
                 {t.planner.next}:{" "}

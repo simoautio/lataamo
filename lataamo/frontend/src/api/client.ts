@@ -41,6 +41,7 @@ export const api = {
     planner_departure_time?: string;
     price_threshold_enabled?: boolean;
     price_threshold_c?: number;
+    solar_forecast_enabled?: boolean;
   }) =>
     apiFetch<LiveSnapshot>("./api/planner", {
       method: "POST",

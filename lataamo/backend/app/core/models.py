@@ -76,6 +76,7 @@ class HomeAssistantSettings(BaseModel):
     price_format: Literal["auto", "nordpool", "entsoe"] = "auto"
     vehicle_soc_entity: str = ""
     solar_forecast_entity: str = ""
+    solar_forecast_tomorrow_entity: str = ""
     poll_fallback_s: int = Field(default=30, ge=5, le=300)
 
 
@@ -141,6 +142,9 @@ class SmartSettings(BaseModel):
     planner_departure_time: str = "07:00"  # HH:MM local time (next occurrence) or ISO datetime
     vehicle_battery_kwh: float = Field(default=64.0, ge=5.0, le=200.0)
     charging_efficiency: float = Field(default=0.90, ge=0.70, le=1.0)
+    solar_forecast_enabled: bool = True
+    solar_forecast_confidence: float = Field(default=0.80, ge=0.10, le=1.0)
+    expected_house_baseload_w: float = Field(default=800.0, ge=0.0, le=15000.0)
 
 
 class MqttSettings(BaseModel):
@@ -213,8 +217,10 @@ class ChargePlan(BaseModel):
     departure_at: datetime | None = None
     target_kwh_total: float = 0.0
     target_kwh_remaining: float = 0.0
+    expected_solar_kwh: float = 0.0
     slots_required: int = 0
     selected_slot_starts: list[datetime] = Field(default_factory=list)
+    effective_price_by_slot: dict[datetime, float] = Field(default_factory=dict)
     is_current_slot_planned: bool = False
     next_planned_start: datetime | None = None
     estimated_cost: float = 0.0

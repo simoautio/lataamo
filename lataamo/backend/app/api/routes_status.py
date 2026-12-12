@@ -19,6 +19,7 @@ class PlannerUpdateRequest(BaseModel):
     planner_departure_time: str | None = None
     price_threshold_enabled: bool | None = None
     price_threshold_c: float | None = None
+    solar_forecast_enabled: bool | None = None
 
 
 class MockSimUpdateRequest(BaseModel):
@@ -59,6 +60,7 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
         departure_time=body.planner_departure_time,
         price_threshold_enabled=body.price_threshold_enabled,
         price_threshold_c=body.price_threshold_c,
+        solar_forecast_enabled=body.solar_forecast_enabled,
     )
     return await controller.run_once()
 

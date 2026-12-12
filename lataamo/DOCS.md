@@ -18,6 +18,7 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP 1.
    - **Phase L1 / L2 / L3 Currents** (optional, strongly recommended for `3x25A` per-phase fuse protection)
    - **Solar PV Production**
    - **Spot Price Entity** (Nord Pool `raw_today`/`raw_tomorrow` or ENTSO-E `prices_today`/`prices_tomorrow`, 15-min or hourly)
+   - **Solar Forecast Today / Tomorrow** (optional — Solcast `detailedForecast`, Forecast.Solar `wh_period`/`watts`, or Open-Meteo; used to evaluate free solar hours and blended effective costs in the Departure Planner)
    - **Vehicle SoC %** (optional)
 3. Click **Test Connection & Validate Entities** to verify live readings, then click **Save Settings**.
 

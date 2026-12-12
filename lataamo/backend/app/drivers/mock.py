@@ -10,6 +10,7 @@ from app.core.models import (
     SiteTelemetry,
 )
 from app.drivers.base import ChargerDriver
+from app.integrations.solar_forecast_parser import generate_demo_solar_forecast
 
 
 class MockChargerDriver(ChargerDriver):
@@ -126,7 +127,9 @@ class MockChargerDriver(ChargerDriver):
         self._offered_a = 0 if amps < 6 else amps
         return True
 
-    def build_simulated_telemetry(self, now: datetime, charger: ChargerState) -> SiteTelemetry:
+    def build_simulated_telemetry(
+        self, now: datetime, charger: ChargerState, tz_name: str = "Europe/Helsinki"
+    ) -> SiteTelemetry:
         # Gentle sinusoidal solar ripple to feel alive in the UI
         ripple = 1.0 + 0.04 * math.sin(now.timestamp() / 20.0)
         solar_w = round(self.sim_solar_w * ripple, 1)
@@ -154,6 +157,9 @@ class MockChargerDriver(ChargerDriver):
             house_power_w=house_w,
             grid_phase_currents_a=grid_phases,
             vehicle_soc_pct=round(self._soc_pct, 1),
+            solar_forecast_w_by_slot=generate_demo_solar_forecast(
+                now, tz_name, peak_w=max(self.sim_solar_w, 6500.0)
+            ),
             sensor_age_s=0.0,
             ha_connected=False,
         )

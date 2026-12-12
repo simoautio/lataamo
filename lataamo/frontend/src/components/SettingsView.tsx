@@ -73,6 +73,8 @@ export function SettingsView({
         solar_power: form.home_assistant.solar_power_entity,
         spot_price: form.home_assistant.price_entity,
         vehicle_soc: form.home_assistant.vehicle_soc_entity,
+        solar_forecast_today: form.home_assistant.solar_forecast_entity,
+        solar_forecast_tomorrow: form.home_assistant.solar_forecast_tomorrow_entity,
       });
       setValidation(res);
     } finally {
@@ -514,6 +516,44 @@ export function SettingsView({
                 className={inputCls}
               />
             </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">
+                {t.settings.ha.solarForecastToday}
+              </label>
+              <input
+                value={form.home_assistant.solar_forecast_entity}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    home_assistant: {
+                      ...form.home_assistant,
+                      solar_forecast_entity: e.target.value,
+                    },
+                  })
+                }
+                placeholder="sensor.solcast_pv_forecast_forecast_today"
+                className={inputCls}
+              />
+            </div>
+            <div>
+              <label className="mb-1 block text-xs text-slate-400">
+                {t.settings.ha.solarForecastTomorrow}
+              </label>
+              <input
+                value={form.home_assistant.solar_forecast_tomorrow_entity}
+                onChange={(e) =>
+                  setForm({
+                    ...form,
+                    home_assistant: {
+                      ...form.home_assistant,
+                      solar_forecast_tomorrow_entity: e.target.value,
+                    },
+                  })
+                }
+                placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
+                className={inputCls}
+              />
+            </div>
           </div>
 
           <div className="grid gap-4 sm:grid-cols-3">
@@ -717,6 +757,57 @@ export function SettingsView({
               className={inputCls}
             />
           </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.solarConfidence}
+            </label>
+            <input
+              type="number"
+              step="0.05"
+              min={0.1}
+              max={1.0}
+              value={form.smart.solar_forecast_confidence}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  smart: { ...form.smart, solar_forecast_confidence: Number(e.target.value) },
+                })
+              }
+              className={inputCls}
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-xs text-slate-400">
+              {t.settings.site.expectedBaseload}
+            </label>
+            <input
+              type="number"
+              step="50"
+              min={0}
+              value={form.smart.expected_house_baseload_w}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  smart: { ...form.smart, expected_house_baseload_w: Number(e.target.value) },
+                })
+              }
+              className={inputCls}
+            />
+          </div>
+          <label className="flex items-center gap-2 self-end pb-2 text-xs text-slate-300">
+            <input
+              type="checkbox"
+              checked={form.smart.solar_forecast_enabled}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  smart: { ...form.smart, solar_forecast_enabled: e.target.checked },
+                })
+              }
+              className="h-4 w-4 accent-emerald-500"
+            />
+            {t.settings.site.solarForecastEnabled}
+          </label>
         </section>
       )}
 

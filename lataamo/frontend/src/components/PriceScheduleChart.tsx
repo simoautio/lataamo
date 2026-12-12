@@ -17,12 +17,19 @@ export function PriceScheduleChart({ prices }: { prices: PricesResponse | null }
       const avgSpot = chunk.reduce((a, c) => a + c.spot_price_c_kwh, 0) / chunk.length;
       const avgFees = chunk.reduce((a, c) => a + c.fees_c_kwh, 0) / chunk.length;
       const avgTot = chunk.reduce((a, c) => a + c.total_price_c_kwh, 0) / chunk.length;
+      const avgEff =
+        chunk.reduce((a, c) => a + (c.effective_price_c_kwh ?? c.total_price_c_kwh), 0) /
+        chunk.length;
+      const avgSolar =
+        chunk.reduce((a, c) => a + (c.predicted_solar_w ?? 0), 0) / chunk.length;
       grouped.push({
         slot_start: chunk[0].slot_start,
         slot_end: chunk[chunk.length - 1].slot_end,
         spot_price_c_kwh: Number(avgSpot.toFixed(2)),
         fees_c_kwh: Number(avgFees.toFixed(2)),
         total_price_c_kwh: Number(avgTot.toFixed(2)),
+        effective_price_c_kwh: Number(avgEff.toFixed(2)),
+        predicted_solar_w: Number(avgSolar.toFixed(0)),
         is_planned: chunk.some((c) => c.is_planned),
         below_threshold: chunk.some((c) => c.below_threshold),
         is_current: chunk.some((c) => c.is_current),
@@ -51,6 +58,22 @@ export function PriceScheduleChart({ prices }: { prices: PricesResponse | null }
   const span = Math.max(1, maxVal - minVal);
   const thresholdPct = ((prices.price_threshold_c - minVal) / span) * 100;
 
+  const maxSolarW = Math.max(...bars.map((b) => b.predicted_solar_w ?? 0));
+  const hasSolarForecast = maxSolarW > 100;
+
+  // Build SVG polyline & translucent area for predicted solar curve
+  const solarPoints = hasSolarForecast
+    ? bars
+        .map((b, idx) => {
+          const x = bars.length > 1 ? (idx / (bars.length - 1)) * 100 : 50;
+          const y = 100 - ((b.predicted_solar_w ?? 0) / (maxSolarW * 1.15)) * 90;
+          return `${x.toFixed(2)},${y.toFixed(2)}`;
+        })
+        .join(" ")
+    : "";
+
+  const solarAreaPath = hasSolarForecast ? `0,100 ${solarPoints} 100,100` : "";
+
   return (
     <section className="rounded-2xl border border-slate-800 bg-slate-900/70 p-5 shadow-lg">
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
@@ -74,6 +97,23 @@ export function PriceScheduleChart({ prices }: { prices: PricesResponse | null }
                 </strong>{" "}
                 ({t.chart.spot} {hovered.spot_price_c_kwh.toFixed(2)} + {t.chart.fees}{" "}
                 {hovered.fees_c_kwh.toFixed(2)})
+                {(hovered.predicted_solar_w ?? 0) > 50 && (
+                  <>
+                    {" "}
+                    •{" "}
+                    <span className="text-amber-300">
+                      {t.chart.solarPred} {((hovered.predicted_solar_w ?? 0) / 1000).toFixed(1)} kW
+                    </span>
+                    {hovered.effective_price_c_kwh !== undefined &&
+                      hovered.effective_price_c_kwh < hovered.total_price_c_kwh - 0.1 && (
+                        <span className="text-emerald-300">
+                          {" "}
+                          ({t.chart.effective} {hovered.effective_price_c_kwh.toFixed(1)}{" "}
+                          {t.energy.priceUnit})
+                        </span>
+                      )}
+                  </>
+                )}
                 {hovered.is_planned ? ` • ${t.chart.plannedTag}` : ""}
               </>
             ) : (
@@ -82,7 +122,7 @@ export function PriceScheduleChart({ prices }: { prices: PricesResponse | null }
           </p>
         </div>
 
-        <div className="flex items-center gap-3 text-[11px] text-slate-400">
+        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-400">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm bg-emerald-400" /> {t.chart.legendPlanned}
           </span>
@@ -92,14 +132,39 @@ export function PriceScheduleChart({ prices }: { prices: PricesResponse | null }
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm bg-slate-600" /> {t.chart.legendWait}
           </span>
+          {hasSolarForecast && (
+            <span className="flex items-center gap-1.5">
+              <span className="h-0.5 w-3.5 rounded-full bg-amber-400" /> {t.chart.legendSolar}
+            </span>
+          )}
         </div>
       </div>
 
-      {/* Bar chart area */}
+      {/* Bar chart + solar forecast curve area */}
       <div className="relative mt-2 h-44 w-full select-none pt-2">
+        {/* Predicted solar curve overlay */}
+        {hasSolarForecast && (
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="pointer-events-none absolute inset-0 z-10 h-full w-full"
+          >
+            <polygon points={solarAreaPath} fill="rgba(251, 191, 36, 0.12)" />
+            <polyline
+              points={solarPoints}
+              fill="none"
+              stroke="#fbbf24"
+              strokeWidth="1.2"
+              vectorEffect="non-scaling-stroke"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
+
         {prices.price_threshold_enabled && (
           <div
-            className="pointer-events-none absolute right-0 left-0 z-10 border-t border-dashed border-amber-400/70"
+            className="pointer-events-none absolute right-0 left-0 z-20 border-t border-dashed border-amber-400/70"
             style={{ bottom: `${Math.min(98, Math.max(2, thresholdPct))}%` }}
           >
             <span className="absolute -top-4 right-0 rounded bg-slate-950/90 px-1.5 text-[10px] text-amber-300">
@@ -108,16 +173,16 @@ export function PriceScheduleChart({ prices }: { prices: PricesResponse | null }
           </div>
         )}
 
-        <div className="flex h-full items-end gap-[2px]">
+        <div className="relative z-10 flex h-full items-end gap-[2px]">
           {bars.map((bar) => {
             const heightPct = Math.max(4, ((bar.total_price_c_kwh - minVal) / span) * 100);
             const barColor = bar.is_current
-              ? "bg-sky-400"
+              ? "bg-sky-400/90"
               : bar.is_planned
-                ? "bg-emerald-400"
+                ? "bg-emerald-400/90"
                 : bar.below_threshold
-                  ? "bg-emerald-500/60"
-                  : "bg-slate-700 hover:bg-slate-600";
+                  ? "bg-emerald-500/55"
+                  : "bg-slate-700/80 hover:bg-slate-600";
 
             return (
               <div

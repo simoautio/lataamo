@@ -215,6 +215,7 @@ class ChargingController:
         departure_time: str | None = None,
         price_threshold_enabled: bool | None = None,
         price_threshold_c: float | None = None,
+        solar_forecast_enabled: bool | None = None,
     ) -> AppSettings:
         updated = self.settings.model_copy(deep=True)
         if planner_enabled is not None:
@@ -229,6 +230,8 @@ class ChargingController:
             updated.smart.price_threshold_enabled = price_threshold_enabled
         if price_threshold_c is not None:
             updated.smart.price_threshold_c = price_threshold_c
+        if solar_forecast_enabled is not None:
+            updated.smart.solar_forecast_enabled = solar_forecast_enabled
         return await self.update_settings(updated)
 
     async def _control_loop(self) -> None:
@@ -412,7 +415,9 @@ class ChargingController:
             if self.settings.home_assistant.enabled:
                 telemetry = self.ha_client.build_telemetry(now, charger.power_w)
             else:
-                telemetry = self.mock_driver.build_simulated_telemetry(now, charger)
+                telemetry = self.mock_driver.build_simulated_telemetry(
+                    now, charger, self.settings.site.timezone
+                )
 
             # Ensure demo price slots stay fresh across midnight if HA is disabled
             current_price = self._current_price_slot(now)

@@ -12,6 +12,7 @@ import websockets
 
 from app.core.models import AppSettings, PriceSlot, SiteTelemetry
 from app.integrations.price_parser import parse_ha_price_entity
+from app.integrations.solar_forecast_parser import parse_ha_solar_forecast_entity
 
 logger = logging.getLogger(__name__)
 
@@ -107,6 +108,7 @@ class HomeAssistantClient:
             ha.price_entity,
             ha.vehicle_soc_entity,
             ha.solar_forecast_entity,
+            ha.solar_forecast_tomorrow_entity,
             ch.ha_switch_entity,
             ch.ha_current_entity,
             ch.ha_power_entity,
@@ -338,6 +340,21 @@ class HomeAssistantClient:
         if ha.vehicle_soc_entity:
             soc_pct = _parse_float((self.get_entity_state(ha.vehicle_soc_entity) or {}).get("state"))
 
+        # Predicted solar output (Solcast / Forecast.Solar / Open-Meteo today + tomorrow)
+        solar_forecast: dict[datetime, float] = {}
+        if ha.solar_forecast_entity:
+            solar_forecast.update(
+                parse_ha_solar_forecast_entity(
+                    self.get_entity_state(ha.solar_forecast_entity), settings.site.timezone
+                )
+            )
+        if ha.solar_forecast_tomorrow_entity:
+            solar_forecast.update(
+                parse_ha_solar_forecast_entity(
+                    self.get_entity_state(ha.solar_forecast_tomorrow_entity), settings.site.timezone
+                )
+            )
+
         # House non-EV consumption: total demand = grid_import + solar; house = total - ev
         house_w = max(0.0, grid_w + solar_w - ev_power_w)
 
@@ -354,6 +371,7 @@ class HomeAssistantClient:
             house_power_w=round(house_w, 1),
             grid_phase_currents_a=phase_currents,
             vehicle_soc_pct=soc_pct,
+            solar_forecast_w_by_slot=solar_forecast,
             sensor_age_s=round(sensor_age_s, 1),
             ha_connected=self._connected,
         )

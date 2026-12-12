@@ -1,7 +1,7 @@
 services:
   lataamo:
     build:
-      context: .
+      context: ./lataamo
       dockerfile: Dockerfile
     container_name: lataamo
     restart: unless-stopped

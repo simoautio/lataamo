@@ -8,8 +8,15 @@ import type {
   SessionsResponse,
 } from "../types/api";
 
+function apiUrl(relativePath: string): string {
+  const basePath = window.location.pathname.endsWith("/")
+    ? window.location.pathname
+    : `${window.location.pathname}/`;
+  return `${basePath}${relativePath.replace(/^\.?\//, "")}`;
+}
+
 async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     headers: { "Content-Type": "application/json", ...(init?.headers || {}) },
     ...init,
   });

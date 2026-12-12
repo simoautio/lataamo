@@ -87,11 +87,13 @@ class HomeAssistantClient:
 
     def _ws_url(self, base_url: str) -> str:
         u = base_url.rstrip("/")
+        # Home Assistant Supervisor proxy exposes Core WS at /core/websocket (not /core/api/websocket)
+        ws_suffix = "/websocket" if u.endswith("/core") else "/api/websocket"
         if u.startswith("https://"):
-            return "wss://" + u[len("https://") :] + "/api/websocket"
+            return "wss://" + u[len("https://") :] + ws_suffix
         if u.startswith("http://"):
-            return "ws://" + u[len("http://") :] + "/api/websocket"
-        return f"ws://{u}/api/websocket"
+            return "ws://" + u[len("http://") :] + ws_suffix
+        return f"ws://{u}{ws_suffix}"
 
     def _watched_entities(self, settings: AppSettings) -> set[str]:
         ha = settings.home_assistant

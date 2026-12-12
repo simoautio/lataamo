@@ -31,6 +31,7 @@ from app.drivers.base import ChargerDriver
 from app.drivers.mock import MockChargerDriver
 from app.integrations.ha_client import HomeAssistantClient
 from app.integrations.price_parser import generate_demo_price_slots
+from app.integrations.supervisor import apply_supervisor_autoconfig
 
 logger = logging.getLogger(__name__)
 
@@ -136,6 +137,9 @@ class ChargingController:
 
     async def start(self) -> None:
         self.settings = await self.repo.load_settings()
+        self.settings, auto_changed = await apply_supervisor_autoconfig(self.settings)
+        if auto_changed:
+            await self.repo.save_settings(self.settings)
         await self._reload_price_cache()
         self._active_session = await self.repo.get_active_session()
 

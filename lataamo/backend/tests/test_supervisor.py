@@ -1,0 +1,71 @@
+from __future__ import annotations
+
+import httpx
+import pytest
+from app.core.models import AppSettings
+from app.integrations.ha_client import HomeAssistantClient
+from app.integrations.supervisor import SUPERVISOR_CORE_URL, apply_supervisor_autoconfig
+
+
+def test_ha_client_ws_url_handles_supervisor_and_standard_urls() -> None:
+    client = HomeAssistantClient(get_settings=AppSettings)
+    assert client._ws_url("http://supervisor/core") == "ws://supervisor/core/websocket"
+    assert client._ws_url("http://supervisor/core/") == "ws://supervisor/core/websocket"
+    assert client._ws_url("http://homeassistant.local:8123") == "ws://homeassistant.local:8123/api/websocket"
+    assert client._ws_url("https://my-ha.duckdns.org/") == "wss://my-ha.duckdns.org/api/websocket"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_autoconfig_enables_ha_and_discovers_mqtt() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers.get("Authorization") == "Bearer test-sup-token"
+        if str(request.url) == "http://supervisor/services/mqtt":
+            return httpx.Response(
+                200,
+                json={
+                    "result": "ok",
+                    "data": {
+                        "host": "core-mosquitto",
+                        "port": 1883,
+                        "username": "addons",
+                        "password": "secret",
+                    },
+                },
+            )
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    async with httpx.AsyncClient(transport=transport) as mock_http:
+        settings = AppSettings()
+        updated, changed = await apply_supervisor_autoconfig(
+            settings=settings,
+            supervisor_token="test-sup-token",
+            options={"auto_configure_ha": True, "auto_configure_mqtt": True},
+            http_client=mock_http,
+        )
+
+    assert changed is True
+    assert updated.home_assistant.enabled is True
+    assert updated.home_assistant.url == SUPERVISOR_CORE_URL
+    assert updated.home_assistant.token == "test-sup-token"
+    assert updated.mqtt.enabled is True
+    assert updated.mqtt.host == "core-mosquitto"
+    assert updated.mqtt.port == 1883
+    assert updated.mqtt.username == "addons"
+    assert updated.mqtt.password == "secret"
+
+
+@pytest.mark.asyncio
+async def test_supervisor_autoconfig_refreshes_rotated_token() -> None:
+    settings = AppSettings()
+    settings.home_assistant.enabled = True
+    settings.home_assistant.url = SUPERVISOR_CORE_URL
+    settings.home_assistant.token = "old-token"
+
+    updated, changed = await apply_supervisor_autoconfig(
+        settings=settings,
+        supervisor_token="fresh-rotated-token",
+        options={"auto_configure_ha": True, "auto_configure_mqtt": False},
+    )
+    assert changed is True
+    assert updated.home_assistant.token == "fresh-rotated-token"

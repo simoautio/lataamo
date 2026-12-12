@@ -24,11 +24,13 @@ COPY backend/app ./backend/app
 RUN pip install --no-cache-dir ./backend
 
 COPY --from=frontend-build /frontend/dist /app/static
+COPY run.sh /app/run.sh
+RUN chmod +x /app/run.sh
 
 VOLUME ["/data"]
 EXPOSE 7070 8887
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7070/api/health', timeout=3)"
+    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:7070/api/health', timeout=3)"
 
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "7070"]
+CMD ["/app/run.sh"]

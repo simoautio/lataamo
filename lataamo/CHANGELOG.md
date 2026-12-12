@@ -1,0 +1,7 @@
+# Changelog
+
+## 0.1.0
+- Initial Home Assistant Add-on release with Ingress UI and sidebar support.
+- Built-in OCPP 1.6J server (`mobilityhouse/ocpp`) on port `:8887` tuned for Wallbox Pulsar Plus.
+- Automatic Home Assistant Core API (`SUPERVISOR_TOKEN`) and Mosquitto MQTT Auto-Discovery setup.
+- 5 evcc-style charging modes (`Off`, `PV`, `Min+PV`, `Smart`, `Now`), 15-min Departure Planner, per-phase house fuse guard, PV anti-flapping hysteresis, and SQLite session & savings logging.

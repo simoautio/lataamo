@@ -1,0 +1,373 @@
+from __future__ import annotations
+
+import json
+from datetime import UTC, datetime, timedelta
+from typing import Any
+
+from sqlalchemy import delete, desc, select
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
+
+from app.core.models import (
+    AppSettings,
+    ControlEventRecord,
+    PriceSlot,
+    SessionSummary,
+)
+from app.db.database import Database
+from app.db.models import (
+    ChargingSessionRow,
+    ControlEventRow,
+    PriceSlotRow,
+    SessionSampleRow,
+    SettingsRow,
+)
+
+
+def _ensure_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC)
+    return dt.astimezone(UTC)
+
+
+def _row_to_session_summary(row: ChargingSessionRow) -> SessionSummary:
+    solar_share = (row.solar_kwh / row.total_kwh * 100.0) if row.total_kwh > 1e-6 else 0.0
+    avg_price = (row.total_cost * 100.0 / row.total_kwh) if row.total_kwh > 1e-6 else 0.0
+    savings = row.baseline_immediate_cost - row.total_cost
+    return SessionSummary(
+        id=row.id,
+        started_at=_ensure_utc(row.started_at) or datetime.now(UTC),
+        ended_at=_ensure_utc(row.ended_at),
+        status=row.status,
+        driver=row.driver,
+        ocpp_transaction_id=row.ocpp_transaction_id,
+        mode_at_start=row.mode_at_start,
+        start_soc_pct=row.start_soc_pct,
+        end_soc_pct=row.end_soc_pct,
+        total_kwh=round(row.total_kwh, 3),
+        solar_kwh=round(row.solar_kwh, 3),
+        grid_kwh=round(row.grid_kwh, 3),
+        solar_share_pct=round(solar_share, 1),
+        total_cost=round(row.total_cost, 3),
+        avg_price_c_kwh=round(avg_price, 2),
+        baseline_immediate_cost=round(row.baseline_immediate_cost, 3),
+        estimated_savings=round(savings, 3),
+    )
+
+
+class Repository:
+    def __init__(self, db: Database) -> None:
+        self.db = db
+
+    # ------------------------------------------------------------------
+    # Settings
+    # ------------------------------------------------------------------
+    async def load_settings(self) -> AppSettings:
+        async with self.db.session_factory() as session:
+            row = await session.get(SettingsRow, 1)
+            if row is None:
+                settings = AppSettings()
+                await self.save_settings(settings)
+                return settings
+            return AppSettings.model_validate_json(row.payload_json)
+
+    async def save_settings(self, settings: AppSettings) -> AppSettings:
+        payload = settings.model_dump_json()
+        now = datetime.now(UTC)
+        async with self.db.session_factory() as session:
+            row = await session.get(SettingsRow, 1)
+            if row is None:
+                session.add(SettingsRow(id=1, schema_version=1, payload_json=payload, updated_at=now))
+            else:
+                row.payload_json = payload
+                row.updated_at = now
+            await session.commit()
+        return settings
+
+    # ------------------------------------------------------------------
+    # Price Slots
+    # ------------------------------------------------------------------
+    async def upsert_price_slots(self, slots: list[PriceSlot]) -> None:
+        if not slots:
+            return
+        now = datetime.now(UTC)
+        values = [
+            {
+                "slot_start": _ensure_utc(s.slot_start),
+                "slot_end": _ensure_utc(s.slot_end),
+                "spot_price_c_kwh": s.spot_price_c_kwh,
+                "fees_c_kwh": s.fees_c_kwh,
+                "total_price_c_kwh": s.total_price_c_kwh,
+                "source": s.source,
+                "fetched_at": now,
+            }
+            for s in slots
+        ]
+        stmt = sqlite_insert(PriceSlotRow).values(values)
+        stmt = stmt.on_conflict_do_update(
+            index_elements=[PriceSlotRow.slot_start],
+            set_={
+                "slot_end": stmt.excluded.slot_end,
+                "spot_price_c_kwh": stmt.excluded.spot_price_c_kwh,
+                "fees_c_kwh": stmt.excluded.fees_c_kwh,
+                "total_price_c_kwh": stmt.excluded.total_price_c_kwh,
+                "source": stmt.excluded.source,
+                "fetched_at": stmt.excluded.fetched_at,
+            },
+        )
+        async with self.db.session_factory() as session:
+            await session.execute(stmt)
+            # Prune price history older than 14 days
+            cutoff = now - timedelta(days=14)
+            await session.execute(delete(PriceSlotRow).where(PriceSlotRow.slot_start < cutoff))
+            await session.commit()
+
+    async def get_price_slots(
+        self, start_utc: datetime, end_utc: datetime
+    ) -> list[PriceSlot]:
+        async with self.db.session_factory() as session:
+            result = await session.execute(
+                select(PriceSlotRow)
+                .where(
+                    PriceSlotRow.slot_start >= _ensure_utc(start_utc),
+                    PriceSlotRow.slot_start < _ensure_utc(end_utc),
+                )
+                .order_by(PriceSlotRow.slot_start)
+            )
+            rows = result.scalars().all()
+            return [
+                PriceSlot(
+                    slot_start=_ensure_utc(r.slot_start) or start_utc,
+                    slot_end=_ensure_utc(r.slot_end) or end_utc,
+                    spot_price_c_kwh=r.spot_price_c_kwh,
+                    fees_c_kwh=r.fees_c_kwh,
+                    total_price_c_kwh=r.total_price_c_kwh,
+                    source=r.source,
+                )
+                for r in rows
+            ]
+
+    # ------------------------------------------------------------------
+    # Charging Sessions
+    # ------------------------------------------------------------------
+    async def get_active_session(self) -> SessionSummary | None:
+        async with self.db.session_factory() as session:
+            result = await session.execute(
+                select(ChargingSessionRow)
+                .where(ChargingSessionRow.status == "active")
+                .order_by(desc(ChargingSessionRow.started_at))
+                .limit(1)
+            )
+            row = result.scalar_one_or_none()
+            return _row_to_session_summary(row) if row else None
+
+    async def find_session_by_ocpp_tx(self, tx_id: int) -> SessionSummary | None:
+        async with self.db.session_factory() as session:
+            result = await session.execute(
+                select(ChargingSessionRow)
+                .where(ChargingSessionRow.ocpp_transaction_id == tx_id)
+                .order_by(desc(ChargingSessionRow.started_at))
+                .limit(1)
+            )
+            row = result.scalar_one_or_none()
+            return _row_to_session_summary(row) if row else None
+
+    async def create_session(
+        self,
+        started_at: datetime,
+        driver: str,
+        mode_at_start: str,
+        meter_start_wh: float = 0.0,
+        start_soc_pct: float | None = None,
+        ocpp_transaction_id: int | None = None,
+    ) -> SessionSummary:
+        row = ChargingSessionRow(
+            started_at=_ensure_utc(started_at),
+            status="active",
+            driver=driver,
+            mode_at_start=mode_at_start,
+            meter_start_wh=meter_start_wh,
+            meter_end_wh=meter_start_wh,
+            start_soc_pct=start_soc_pct,
+            end_soc_pct=start_soc_pct,
+            ocpp_transaction_id=ocpp_transaction_id,
+        )
+        async with self.db.session_factory() as session:
+            session.add(row)
+            await session.commit()
+            await session.refresh(row)
+            return _row_to_session_summary(row)
+
+    async def record_session_sample(
+        self,
+        session_id: int,
+        timestamp: datetime,
+        interval_s: float,
+        ev_kwh_delta: float,
+        solar_kwh_delta: float,
+        grid_kwh_delta: float,
+        spot_price_c_kwh: float,
+        total_price_c_kwh: float,
+        cost_delta: float,
+        offered_current_a: int,
+        mode: str,
+        meter_wh: float,
+        baseline_immediate_cost: float,
+        end_soc_pct: float | None = None,
+        ocpp_transaction_id: int | None = None,
+    ) -> SessionSummary | None:
+        async with self.db.session_factory() as session:
+            row = await session.get(ChargingSessionRow, session_id)
+            if row is None:
+                return None
+
+            row.total_kwh += ev_kwh_delta
+            row.solar_kwh += solar_kwh_delta
+            row.grid_kwh += grid_kwh_delta
+            row.total_cost += cost_delta
+            row.meter_end_wh = max(row.meter_end_wh, meter_wh)
+            row.baseline_immediate_cost = baseline_immediate_cost
+            if end_soc_pct is not None:
+                row.end_soc_pct = end_soc_pct
+            if ocpp_transaction_id is not None and row.ocpp_transaction_id is None:
+                row.ocpp_transaction_id = ocpp_transaction_id
+
+            if ev_kwh_delta > 0:
+                session.add(
+                    SessionSampleRow(
+                        session_id=session_id,
+                        timestamp=_ensure_utc(timestamp),
+                        interval_s=interval_s,
+                        ev_kwh_delta=ev_kwh_delta,
+                        solar_kwh_delta=solar_kwh_delta,
+                        grid_kwh_delta=grid_kwh_delta,
+                        spot_price_c_kwh=spot_price_c_kwh,
+                        total_price_c_kwh=total_price_c_kwh,
+                        cost_delta=cost_delta,
+                        offered_current_a=offered_current_a,
+                        mode=mode,
+                    )
+                )
+
+            await session.commit()
+            await session.refresh(row)
+            return _row_to_session_summary(row)
+
+    async def close_session(
+        self,
+        session_id: int,
+        ended_at: datetime,
+        status: str = "completed",
+        baseline_immediate_cost: float | None = None,
+        end_soc_pct: float | None = None,
+    ) -> SessionSummary | None:
+        async with self.db.session_factory() as session:
+            row = await session.get(ChargingSessionRow, session_id)
+            if row is None:
+                return None
+            row.ended_at = _ensure_utc(ended_at)
+            row.status = status
+            if baseline_immediate_cost is not None:
+                row.baseline_immediate_cost = baseline_immediate_cost
+            if end_soc_pct is not None:
+                row.end_soc_pct = end_soc_pct
+            await session.commit()
+            await session.refresh(row)
+            return _row_to_session_summary(row)
+
+    async def list_sessions(self, limit: int = 50, offset: int = 0) -> list[SessionSummary]:
+        async with self.db.session_factory() as session:
+            result = await session.execute(
+                select(ChargingSessionRow)
+                .order_by(desc(ChargingSessionRow.started_at))
+                .limit(limit)
+                .offset(offset)
+            )
+            return [_row_to_session_summary(r) for r in result.scalars().all()]
+
+    async def get_session_samples(self, session_id: int) -> list[dict[str, Any]]:
+        async with self.db.session_factory() as session:
+            result = await session.execute(
+                select(SessionSampleRow)
+                .where(SessionSampleRow.session_id == session_id)
+                .order_by(SessionSampleRow.timestamp)
+            )
+            return [
+                {
+                    "timestamp": (_ensure_utc(r.timestamp) or datetime.now(UTC)).isoformat(),
+                    "ev_kwh_delta": round(r.ev_kwh_delta, 4),
+                    "solar_kwh_delta": round(r.solar_kwh_delta, 4),
+                    "grid_kwh_delta": round(r.grid_kwh_delta, 4),
+                    "spot_price_c_kwh": round(r.spot_price_c_kwh, 2),
+                    "total_price_c_kwh": round(r.total_price_c_kwh, 2),
+                    "cost_delta": round(r.cost_delta, 4),
+                    "offered_current_a": r.offered_current_a,
+                    "mode": r.mode,
+                }
+                for r in result.scalars().all()
+            ]
+
+    async def get_lifetime_stats(self) -> dict[str, Any]:
+        sessions = await self.list_sessions(limit=5000)
+        total_kwh = sum(s.total_kwh for s in sessions)
+        solar_kwh = sum(s.solar_kwh for s in sessions)
+        grid_kwh = sum(s.grid_kwh for s in sessions)
+        total_cost = sum(s.total_cost for s in sessions)
+        baseline_cost = sum(s.baseline_immediate_cost for s in sessions)
+        return {
+            "session_count": len(sessions),
+            "total_kwh": round(total_kwh, 2),
+            "solar_kwh": round(solar_kwh, 2),
+            "grid_kwh": round(grid_kwh, 2),
+            "solar_share_pct": round((solar_kwh / total_kwh * 100.0) if total_kwh > 0 else 0.0, 1),
+            "total_cost": round(total_cost, 2),
+            "baseline_immediate_cost": round(baseline_cost, 2),
+            "estimated_savings": round(baseline_cost - total_cost, 2),
+        }
+
+    # ------------------------------------------------------------------
+    # Control Audit Events
+    # ------------------------------------------------------------------
+    async def add_control_event(
+        self,
+        timestamp: datetime,
+        event_type: str,
+        from_state: str,
+        to_state: str,
+        reason: str,
+        metadata: dict[str, Any] | None = None,
+    ) -> None:
+        async with self.db.session_factory() as session:
+            session.add(
+                ControlEventRow(
+                    timestamp=_ensure_utc(timestamp),
+                    event_type=event_type,
+                    from_state=from_state,
+                    to_state=to_state,
+                    reason=reason,
+                    metadata_json=json.dumps(metadata or {}),
+                )
+            )
+            await session.commit()
+
+    async def list_control_events(self, limit: int = 100) -> list[ControlEventRecord]:
+        async with self.db.session_factory() as session:
+            result = await session.execute(
+                select(ControlEventRow)
+                .order_by(desc(ControlEventRow.timestamp))
+                .limit(limit)
+            )
+            rows = result.scalars().all()
+            return [
+                ControlEventRecord(
+                    id=r.id,
+                    timestamp=_ensure_utc(r.timestamp) or datetime.now(UTC),
+                    event_type=r.event_type,
+                    from_state=r.from_state,
+                    to_state=r.to_state,
+                    reason=r.reason,
+                    metadata=json.loads(r.metadata_json or "{}"),
+                )
+                for r in rows
+            ]

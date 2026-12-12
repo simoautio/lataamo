@@ -1,0 +1,20 @@
+@import "tailwindcss";
+
+@keyframes dashFlow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.flow-line {
+  stroke-dasharray: 6 6;
+  animation: dashFlow 1.2s linear infinite;
+}
+
+.flow-line-reverse {
+  stroke-dasharray: 6 6;
+  animation: dashFlow 1.2s linear infinite reverse;
+}

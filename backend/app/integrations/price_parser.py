@@ -1,0 +1,284 @@
+from __future__ import annotations
+
+import math
+from datetime import UTC, date, datetime, time, timedelta
+from typing import Any
+from zoneinfo import ZoneInfo
+
+from app.core.models import PriceSlot, TariffSettings
+from app.core.planner import SLOT_MINUTES
+
+
+def _is_night_hour(local_hour: int, night_start: int, night_end: int) -> bool:
+    if night_start > night_end:
+        return local_hour >= night_start or local_hour < night_end
+    if night_start < night_end:
+        return night_start <= local_hour < night_end
+    return False
+
+
+def compute_fees_c_kwh(slot_start_utc: datetime, tariff: TariffSettings, tz_name: str) -> float:
+    local_dt = slot_start_utc.astimezone(ZoneInfo(tz_name))
+    transfer = (
+        tariff.grid_transfer_night_c
+        if _is_night_hour(local_dt.hour, tariff.night_start_hour, tariff.night_end_hour)
+        else tariff.grid_transfer_day_c
+    )
+    return round(transfer + tariff.electricity_tax_c + tariff.supplier_margin_c, 4)
+
+
+def _to_cents(raw_val: float, unit_hint: str, tariff: TariffSettings) -> float:
+    if tariff.ha_price_unit == "eur_kwh":
+        cents = raw_val * 100.0
+    elif tariff.ha_price_unit == "c_kwh":
+        cents = raw_val
+    else:
+        u = unit_hint.lower()
+        if any(tok in u for tok in ("c/", "snt", "cent", "¢", "öre", "ore")):
+            cents = raw_val
+        elif any(tok in u for tok in ("eur", "€", "sek", "nok", "dkk")):
+            cents = raw_val * 100.0
+        else:
+            # Heuristic: typical EUR/kWh values are < 2.0, c/kWh are typically >= 2.0
+            cents = raw_val * 100.0 if abs(raw_val) < 2.5 else raw_val
+
+    if not tariff.ha_price_includes_vat:
+        cents = cents * (1.0 + tariff.vat_percent / 100.0)
+    return round(cents, 4)
+
+
+def _parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
+    if isinstance(val, datetime):
+        dt = val
+    elif isinstance(val, str):
+        text = val.strip().replace("Z", "+00:00")
+        try:
+            dt = datetime.fromisoformat(text)
+        except ValueError:
+            return None
+    else:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=tz)
+    return dt.astimezone(UTC)
+
+
+def _expand_to_15min_slots(
+    start_utc: datetime,
+    end_utc: datetime,
+    spot_c: float,
+    tariff: TariffSettings,
+    tz_name: str,
+    source: str,
+) -> list[PriceSlot]:
+    slots: list[PriceSlot] = []
+    cursor = start_utc
+    step = timedelta(minutes=SLOT_MINUTES)
+    # Guard against malformed huge spans
+    max_steps = 8
+    count = 0
+    while cursor < end_utc and count < max_steps:
+        nxt = min(cursor + step, end_utc)
+        fees = compute_fees_c_kwh(cursor, tariff, tz_name)
+        slots.append(
+            PriceSlot(
+                slot_start=cursor,
+                slot_end=nxt,
+                spot_price_c_kwh=round(spot_c, 3),
+                fees_c_kwh=round(fees, 3),
+                total_price_c_kwh=round(spot_c + fees, 3),
+                source=source,
+            )
+        )
+        cursor = nxt
+        count += 1
+    return slots
+
+
+def _parse_dict_entries(
+    entries: list[dict[str, Any]],
+    unit_hint: str,
+    tariff: TariffSettings,
+    tz_name: str,
+    source: str,
+) -> list[PriceSlot]:
+    tz = ZoneInfo(tz_name)
+    parsed_points: list[tuple[datetime, datetime | None, float]] = []
+    for item in entries:
+        if not isinstance(item, dict):
+            continue
+        start_raw = item.get("start") or item.get("time") or item.get("from") or item.get("datetime")
+        end_raw = item.get("end") or item.get("to")
+        val_raw = item.get("value")
+        if val_raw is None:
+            val_raw = item.get("price")
+        if start_raw is None or val_raw is None:
+            continue
+        try:
+            val_f = float(val_raw)
+        except (TypeError, ValueError):
+            continue
+        start_dt = _parse_iso(start_raw, tz)
+        if start_dt is None:
+            continue
+        end_dt = _parse_iso(end_raw, tz) if end_raw is not None else None
+        parsed_points.append((start_dt, end_dt, val_f))
+
+    if not parsed_points:
+        return []
+
+    parsed_points.sort(key=lambda x: x[0])
+
+    # Infer default duration if 'end' is omitted (common in ENTSO-E)
+    inferred_delta = timedelta(hours=1)
+    if len(parsed_points) >= 2:
+        diff = parsed_points[1][0] - parsed_points[0][0]
+        if timedelta(minutes=10) <= diff <= timedelta(hours=1):
+            inferred_delta = diff
+
+    result: list[PriceSlot] = []
+    for idx, (start_dt, end_dt, val_f) in enumerate(parsed_points):
+        if end_dt is None:
+            if idx + 1 < len(parsed_points):
+                gap = parsed_points[idx + 1][0] - start_dt
+                end_dt = start_dt + (gap if timedelta(minutes=10) <= gap <= timedelta(hours=1) else inferred_delta)
+            else:
+                end_dt = start_dt + inferred_delta
+        spot_c = _to_cents(val_f, unit_hint, tariff)
+        result.extend(_expand_to_15min_slots(start_dt, end_dt, spot_c, tariff, tz_name, source))
+    return result
+
+
+def _parse_flat_day_array(
+    values: list[Any],
+    target_day: date,
+    unit_hint: str,
+    tariff: TariffSettings,
+    tz_name: str,
+    source: str,
+) -> list[PriceSlot]:
+    tz = ZoneInfo(tz_name)
+    numeric: list[float] = []
+    for v in values:
+        try:
+            numeric.append(float(v))
+        except (TypeError, ValueError):
+            continue
+    if not numeric:
+        return []
+
+    # Detect 15-min (92..100 values) vs 60-min (23..25 values)
+    step = timedelta(minutes=15) if len(numeric) >= 80 else timedelta(hours=1)
+    # Walk from local midnight in UTC steps so DST 23h/25h days align naturally
+    start_local = datetime.combine(target_day, time(0, 0), tzinfo=tz)
+    cursor_utc = start_local.astimezone(UTC)
+    result: list[PriceSlot] = []
+    for val in numeric:
+        spot_c = _to_cents(val, unit_hint, tariff)
+        result.extend(
+            _expand_to_15min_slots(cursor_utc, cursor_utc + step, spot_c, tariff, tz_name, source)
+        )
+        cursor_utc += step
+    return result
+
+
+def parse_ha_price_entity(
+    state_obj: dict[str, Any],
+    tariff: TariffSettings,
+    tz_name: str,
+    now_utc: datetime | None = None,
+) -> list[PriceSlot]:
+    """
+    Parse Home Assistant spot price sensor attributes (Nord Pool, ENTSO-E, etc.)
+    into deduplicated canonical 15-minute UTC PriceSlots.
+    """
+    now = now_utc or datetime.now(UTC)
+    attrs = state_obj.get("attributes") or {}
+    unit_hint = str(attrs.get("unit_of_measurement") or attrs.get("unit") or "")
+
+    slots: list[PriceSlot] = []
+
+    # 1. Structured timestamped arrays (Nord Pool raw_today/raw_tomorrow, ENTSO-E prices_today/tomorrow)
+    for key, src in (
+        ("raw_today", "ha_nordpool"),
+        ("raw_tomorrow", "ha_nordpool"),
+        ("prices_today", "ha_entsoe"),
+        ("prices_tomorrow", "ha_entsoe"),
+        ("prices", "ha_entsoe"),
+        ("data", "ha_generic"),
+    ):
+        arr = attrs.get(key)
+        if isinstance(arr, list) and arr and isinstance(arr[0], dict):
+            slots.extend(_parse_dict_entries(arr, unit_hint, tariff, tz_name, src))
+
+    # 2. Fallback to simple float arrays (Nord Pool 'today' / 'tomorrow')
+    if not slots:
+        tz = ZoneInfo(tz_name)
+        local_today = now.astimezone(tz).date()
+        today_arr = attrs.get("today")
+        if isinstance(today_arr, list) and today_arr:
+            slots.extend(
+                _parse_flat_day_array(today_arr, local_today, unit_hint, tariff, tz_name, "ha_nordpool")
+            )
+        tomorrow_arr = attrs.get("tomorrow")
+        if isinstance(tomorrow_arr, list) and tomorrow_arr and attrs.get("tomorrow_valid", True):
+            slots.extend(
+                _parse_flat_day_array(
+                    tomorrow_arr,
+                    local_today + timedelta(days=1),
+                    unit_hint,
+                    tariff,
+                    tz_name,
+                    "ha_nordpool",
+                )
+            )
+
+    # Deduplicate by slot_start and sort chronologically
+    by_start: dict[datetime, PriceSlot] = {}
+    for s in slots:
+        by_start[s.slot_start] = s
+    return [by_start[k] for k in sorted(by_start)]
+
+
+def generate_demo_price_slots(
+    now_utc: datetime, tariff: TariffSettings, tz_name: str
+) -> list[PriceSlot]:
+    """
+    Generate a realistic 48-hour Nord Pool style spot price curve (cheap night, expensive morning/evening)
+    for out-of-the-box simulator testing before Home Assistant is configured.
+    """
+    tz = ZoneInfo(tz_name)
+    local_today = now_utc.astimezone(tz).date()
+    start_utc = datetime.combine(local_today, time(0, 0), tzinfo=tz).astimezone(UTC)
+
+    # Realistic Finnish/Nordic hourly spot profile (c/kWh)
+    hourly_curve = [
+        1.4, 0.9, 0.5, 0.4, 0.6, 1.8,   # 00-05: cheap night
+        5.2, 11.4, 14.8, 12.6, 9.2, 6.8, # 06-11: morning peak
+        4.5, 3.8, 4.1, 6.5, 10.9, 15.6,  # 12-17: midday dip -> ramp
+        18.2, 16.4, 12.1, 7.9, 4.2, 2.3, # 18-23: evening peak -> wind down
+    ]
+
+    slots: list[PriceSlot] = []
+    cursor = start_utc
+    for day_offset in range(2):
+        # Slightly shift tomorrow's curve so today vs tomorrow looks natural
+        day_factor = 1.0 if day_offset == 0 else 0.88
+        for h in range(24):
+            base = hourly_curve[h] * day_factor
+            for q in range(4):
+                wobble = 0.25 * math.sin((h * 4 + q) * 0.7)
+                spot_c = round(max(-0.5, base + wobble), 2)
+                fees = compute_fees_c_kwh(cursor, tariff, tz_name)
+                slots.append(
+                    PriceSlot(
+                        slot_start=cursor,
+                        slot_end=cursor + timedelta(minutes=SLOT_MINUTES),
+                        spot_price_c_kwh=spot_c,
+                        fees_c_kwh=round(fees, 3),
+                        total_price_c_kwh=round(spot_c + fees, 3),
+                        source="demo_nordpool",
+                    )
+                )
+                cursor += timedelta(minutes=SLOT_MINUTES)
+    return slots

@@ -1,0 +1,87 @@
+from __future__ import annotations
+
+from datetime import UTC, datetime
+
+from sqlalchemy import DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
+
+
+def utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+class Base(DeclarativeBase):
+    pass
+
+
+class SettingsRow(Base):
+    __tablename__ = "app_settings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, default=1)
+    schema_version: Mapped[int] = mapped_column(Integer, default=1)
+    payload_json: Mapped[str] = mapped_column(Text, nullable=False)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ChargingSessionRow(Base):
+    __tablename__ = "charging_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    ended_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    status: Mapped[str] = mapped_column(String(24), default="active", index=True)
+    driver: Mapped[str] = mapped_column(String(24), default="mock")
+    ocpp_transaction_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    mode_at_start: Mapped[str] = mapped_column(String(24), default="smart")
+    start_soc_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    end_soc_pct: Mapped[float | None] = mapped_column(Float, nullable=True)
+    meter_start_wh: Mapped[float] = mapped_column(Float, default=0.0)
+    meter_end_wh: Mapped[float] = mapped_column(Float, default=0.0)
+    total_kwh: Mapped[float] = mapped_column(Float, default=0.0)
+    solar_kwh: Mapped[float] = mapped_column(Float, default=0.0)
+    grid_kwh: Mapped[float] = mapped_column(Float, default=0.0)
+    total_cost: Mapped[float] = mapped_column(Float, default=0.0)
+    baseline_immediate_cost: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class SessionSampleRow(Base):
+    __tablename__ = "session_samples"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("charging_sessions.id", ondelete="CASCADE"), index=True
+    )
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    interval_s: Mapped[float] = mapped_column(Float, default=60.0)
+    ev_kwh_delta: Mapped[float] = mapped_column(Float, default=0.0)
+    solar_kwh_delta: Mapped[float] = mapped_column(Float, default=0.0)
+    grid_kwh_delta: Mapped[float] = mapped_column(Float, default=0.0)
+    spot_price_c_kwh: Mapped[float] = mapped_column(Float, default=0.0)
+    total_price_c_kwh: Mapped[float] = mapped_column(Float, default=0.0)
+    cost_delta: Mapped[float] = mapped_column(Float, default=0.0)
+    offered_current_a: Mapped[int] = mapped_column(Integer, default=0)
+    mode: Mapped[str] = mapped_column(String(24), default="smart")
+
+
+class PriceSlotRow(Base):
+    __tablename__ = "price_slots"
+
+    slot_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    slot_end: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    spot_price_c_kwh: Mapped[float] = mapped_column(Float, nullable=False)
+    fees_c_kwh: Mapped[float] = mapped_column(Float, nullable=False)
+    total_price_c_kwh: Mapped[float] = mapped_column(Float, nullable=False)
+    source: Mapped[str] = mapped_column(String(48), default="ha")
+    fetched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class ControlEventRow(Base):
+    __tablename__ = "control_events"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    event_type: Mapped[str] = mapped_column(String(48), default="state_change")
+    from_state: Mapped[str] = mapped_column(String(32), default="")
+    to_state: Mapped[str] = mapped_column(String(32), default="")
+    reason: Mapped[str] = mapped_column(Text, default="")
+    metadata_json: Mapped[str] = mapped_column(Text, default="{}")

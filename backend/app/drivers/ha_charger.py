@@ -1,0 +1,186 @@
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from datetime import UTC, datetime
+from typing import Any
+
+from app.core.models import AppSettings, ChargerHardwareStatus, ChargerState
+from app.drivers.base import ChargerDriver
+from app.integrations.ha_client import HomeAssistantClient
+
+logger = logging.getLogger(__name__)
+
+
+def _parse_float(raw: Any) -> float | None:
+    if raw is None:
+        return None
+    s = str(raw).strip().lower()
+    if s in ("", "unknown", "unavailable", "none"):
+        return None
+    try:
+        return float(s)
+    except ValueError:
+        return None
+
+
+def _map_ha_status(raw_state: str, power_w: float, switch_on: bool) -> tuple[ChargerHardwareStatus, bool]:
+    s = raw_state.strip().lower()
+    if any(k in s for k in ("fault", "error")):
+        return ChargerHardwareStatus.FAULTED, True
+    if any(k in s for k in ("disconnected", "ready", "available", "unplugged", "idle")):
+        if power_w > 100.0:
+            return ChargerHardwareStatus.CHARGING, True
+        return ChargerHardwareStatus.AVAILABLE, False
+    if "charging" in s:
+        return ChargerHardwareStatus.CHARGING, True
+    if any(k in s for k in ("paused", "waiting", "scheduled", "locked", "suspended")):
+        return (
+            ChargerHardwareStatus.SUSPENDED_EVSE if not switch_on else ChargerHardwareStatus.SUSPENDED_EV,
+            True,
+        )
+    if any(k in s for k in ("connected", "preparing", "plugged", "finishing", "complete")):
+        return (
+            ChargerHardwareStatus.CHARGING if power_w > 100.0 else ChargerHardwareStatus.PREPARING,
+            True,
+        )
+    return (
+        ChargerHardwareStatus.CHARGING if power_w > 100.0 else ChargerHardwareStatus.PREPARING,
+        True,
+    )
+
+
+class HAChargerDriver(ChargerDriver):
+    """
+    Fallback Home Assistant entity-based charger driver.
+    Controls pause/resume via `switch` entity and current (6A..32A) via `number` entity,
+    reading live power, status, and energy from HA `sensor` entities.
+    """
+
+    name = "ha_entity"
+
+    def __init__(
+        self,
+        get_settings: Callable[[], AppSettings],
+        get_ha_client: Callable[[], HomeAssistantClient],
+    ) -> None:
+        self._get_settings = get_settings
+        self._get_ha = get_ha_client
+        self._last_sent_amps: int | None = None
+        self._last_switch_on: bool | None = None
+
+    async def start(self) -> None:
+        pass
+
+    async def stop(self) -> None:
+        pass
+
+    async def get_state(self) -> ChargerState:
+        settings = self._get_settings()
+        ch = settings.charger
+        ha = self._get_ha()
+
+        if not settings.home_assistant.enabled or not ha.connected:
+            return ChargerState(
+                connected=False,
+                vehicle_plugged=False,
+                status=ChargerHardwareStatus.UNAVAILABLE,
+                active_phases=ch.default_phases,
+                protocol_version="ha_entity",
+            )
+
+        power_w = 0.0
+        if ch.ha_power_entity:
+            st = ha.get_entity_state(ch.ha_power_entity)
+            if st:
+                val = _parse_float(st.get("state"))
+                if val is not None:
+                    unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "W").lower()
+                    power_w = val * 1000.0 if unit == "kw" else val
+
+        offered_a = self._last_sent_amps or 0
+        if ch.ha_current_entity:
+            st = ha.get_entity_state(ch.ha_current_entity)
+            if st:
+                val = _parse_float(st.get("state"))
+                if val is not None:
+                    offered_a = int(round(val))
+
+        switch_on = True
+        if ch.ha_switch_entity:
+            st = ha.get_entity_state(ch.ha_switch_entity)
+            if st:
+                switch_on = str(st.get("state", "")).lower() == "on"
+
+        status_raw = ""
+        if ch.ha_status_entity:
+            st = ha.get_entity_state(ch.ha_status_entity)
+            if st:
+                status_raw = str(st.get("state") or "")
+
+        hw_status, plugged = _map_ha_status(status_raw, power_w, switch_on)
+        if not switch_on:
+            offered_a = 0
+
+        energy_wh = 0.0
+        if ch.ha_energy_entity:
+            st = ha.get_entity_state(ch.ha_energy_entity)
+            if st:
+                val = _parse_float(st.get("state"))
+                if val is not None:
+                    unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "kWh").lower()
+                    energy_wh = val * 1000.0 if unit == "kwh" else val
+
+        return ChargerState(
+            connected=True,
+            vehicle_plugged=plugged,
+            status=hw_status,
+            power_w=round(max(0.0, power_w), 1),
+            active_phases=ch.default_phases,
+            offered_current_a=offered_a,
+            energy_session_wh=round(energy_wh, 2),
+            meter_total_wh=round(energy_wh, 2),
+            charge_point_id=ch.ha_status_entity or ch.ha_switch_entity or "ha-charger",
+            vendor="Home Assistant",
+            model="Entity Driver",
+            protocol_version="ha_entity",
+            last_seen_at=datetime.now(UTC),
+        )
+
+    async def set_current_limit(self, amps: int, urgent: bool = False) -> bool:
+        settings = self._get_settings()
+        ch = settings.charger
+        ha = self._get_ha()
+        target_a = 0 if amps < ch.min_current_a else min(amps, ch.max_current_a)
+
+        ok = True
+        want_on = target_a >= ch.min_current_a
+
+        if want_on and ch.ha_current_entity and (urgent or self._last_sent_amps != target_a):
+            domain = ch.ha_current_entity.split(".")[0]
+            ok &= await ha.call_service(
+                domain, "set_value", {"entity_id": ch.ha_current_entity, "value": target_a}
+            )
+            if ok:
+                self._last_sent_amps = target_a
+
+        if ch.ha_switch_entity and (urgent or self._last_switch_on != want_on):
+            domain = ch.ha_switch_entity.split(".")[0]
+            service = "turn_on" if want_on else "turn_off"
+            ok &= await ha.call_service(domain, service, {"entity_id": ch.ha_switch_entity})
+            if ok:
+                self._last_switch_on = want_on
+                if not want_on:
+                    self._last_sent_amps = 0
+
+        return ok
+
+    def get_diagnostics(self) -> dict[str, Any]:
+        ch = self._get_settings().charger
+        return {
+            "driver": "ha_entity",
+            "switch_entity": ch.ha_switch_entity,
+            "current_entity": ch.ha_current_entity,
+            "power_entity": ch.ha_power_entity,
+            "status_entity": ch.ha_status_entity,
+        }

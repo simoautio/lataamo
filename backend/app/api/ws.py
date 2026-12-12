@@ -1,0 +1,51 @@
+from __future__ import annotations
+
+import asyncio
+
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+
+from app.core.models import LiveSnapshot
+
+router = APIRouter()
+
+
+@router.websocket("/api/ws")
+async def websocket_live(ws: WebSocket) -> None:
+    await ws.accept()
+    controller = ws.app.state.controller
+    queue: asyncio.Queue[str] = asyncio.Queue(maxsize=4)
+
+    async def on_snapshot(snapshot: LiveSnapshot) -> None:
+        payload = snapshot.model_dump_json()
+        if queue.full():
+            try:
+                queue.get_nowait()
+            except asyncio.QueueEmpty:
+                pass
+        await queue.put(payload)
+
+    controller.subscribe_ws(on_snapshot)
+    try:
+        if controller.last_snapshot is not None:
+            await ws.send_text(controller.last_snapshot.model_dump_json())
+
+        async def sender() -> None:
+            while True:
+                msg = await queue.get()
+                await ws.send_text(msg)
+
+        async def receiver() -> None:
+            while True:
+                await ws.receive_text()
+
+        send_task = asyncio.create_task(sender())
+        recv_task = asyncio.create_task(receiver())
+        done, pending = await asyncio.wait(
+            {send_task, recv_task}, return_when=asyncio.FIRST_COMPLETED
+        )
+        for t in pending:
+            t.cancel()
+    except WebSocketDisconnect:
+        pass
+    finally:
+        controller.unsubscribe_ws(on_snapshot)

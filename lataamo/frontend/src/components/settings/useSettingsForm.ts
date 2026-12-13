@@ -108,7 +108,7 @@ export function useSettingsForm() {
   };
 
   return {
-    form, saved, loadError, patch, patchVehicle, setVehicles, save, saving, error,
+    form, saved, loadError, patch, patchVehicle, setVehicles, save, saving, error, clearError: () => setError(null),
     entities, reloadEntities, applySuggestions, hints,
   };
 }

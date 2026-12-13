@@ -461,7 +461,7 @@ export const translations = {
       notUsed: "Ei käytössä",
       haConnected: "Yhdistetty Home Assistantiin",
       noSolar: "Minulla ei ole aurinkoa",
-      vehicleMoreHint: "Voit lisätä lisää autoja kohdassa Asetukset → Autot.",
+      vehicleMoreHint: "Voit lisätä autoja kohdassa Asetukset → Autot.",
       rows: {
         charger: "Laturi",
         fuse: "Sulake",

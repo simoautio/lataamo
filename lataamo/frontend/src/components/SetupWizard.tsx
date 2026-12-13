@@ -44,6 +44,7 @@ export function SetupWizard({ snapshot, onDone }: {
 
   const setStep = (n: number) => {
     setStepState(n);
+    f.clearError();
     try {
       window.sessionStorage.setItem(STEP_KEY, String(n));
     } catch {
@@ -87,7 +88,7 @@ export function SetupWizard({ snapshot, onDone }: {
     let charger: [Status, string];
     if (choice === "ocpp") {
       charger = diag?.connected
-        ? ["ok", `${r.ocppConnected}: ${diag.vendor ?? ""} ${diag.model ?? ""}`.trim()]
+        ? ["ok", [r.ocppConnected, `${diag.vendor ?? ""} ${diag.model ?? ""}`.trim()].filter(Boolean).join(": ")]
         : ["warn", r.ocppWaiting];
     } else if (choice === "ha_entity") {
       charger = c.ha_switch_entity && c.ha_current_entity ? ["ok", r.haOk] : ["warn", r.haMissing];
@@ -116,7 +117,7 @@ export function SetupWizard({ snapshot, onDone }: {
     <div className="mx-auto max-w-2xl space-y-4 p-4">
       <ol className="flex flex-wrap gap-2 text-xs">
         {STEPS.map((k, i) => (
-          <li key={k} className={i === step ? "font-semibold text-[var(--evcc-accent,#16a34a)]" : "opacity-60"}>
+          <li key={k} aria-current={i === step ? "step" : undefined} className={i === step ? "font-semibold text-[var(--evcc-accent,#16a34a)]" : "opacity-60"}>
             {i + 1}. {s.steps[k].title}
           </li>
         ))}
@@ -163,10 +164,10 @@ export function SetupWizard({ snapshot, onDone }: {
               <li key={r.key} className="evcc-inset flex items-center justify-between gap-2 p-2 text-sm">
                 <span>
                   {r.status === "ok" ? "✓" : r.status === "warn" ? "⚠" : "–"} <b>{s.rows[r.key]}</b>:{" "}
-                  {r.status === "unused" ? `${s.notUsed}, ` : ""}{r.reason}
+                  {r.status === "unused" ? `${s.notUsed}. ` : ""}{r.reason}
                 </span>
                 {r.status === "warn" && (
-                  <button type="button" className="underline" onClick={() => setStep(r.to)}>{s.fix}</button>
+                  <button type="button" className="underline" aria-label={`${s.fix} ${s.rows[r.key]}`} onClick={() => setStep(r.to)}>{s.fix}</button>
                 )}
               </li>
             ))}
@@ -176,17 +177,17 @@ export function SetupWizard({ snapshot, onDone }: {
         {f.error && <p className="text-sm text-rose-600">{f.error}</p>}
 
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" disabled={step === 0} onClick={() => setStep(step - 1)}>{s.back}</button>
+          <button type="button" className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50" disabled={step === 0} onClick={() => setStep(step - 1)}>{s.back}</button>
           {id === "done" ? (
-            <button type="button" disabled={f.saving} onClick={() => void complete()}>{s.finish}</button>
+            <button type="button" className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={f.saving} onClick={() => void complete()}>{s.finish}</button>
           ) : (
-            <button type="button" disabled={f.saving} onClick={() => void next()}>{s.next}</button>
+            <button type="button" className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={f.saving} onClick={() => void next()}>{s.next}</button>
           )}
         </div>
       </div>
 
       <div className="flex flex-wrap items-center gap-3 text-xs opacity-70">
-        <button type="button" className="underline" disabled={f.saving} onClick={() => void complete()}>{s.skipSetup}</button>
+        <button type="button" className="underline disabled:opacity-50" disabled={f.saving} onClick={() => void complete()}>{s.skipSetup}</button>
         <span>{s.skippedNote}</span>
       </div>
     </div>

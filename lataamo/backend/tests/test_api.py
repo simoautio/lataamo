@@ -169,3 +169,17 @@ def test_list_limits_are_bounded(tmp_path, monkeypatch) -> None:
         assert client.get("/api/sessions?limit=0").status_code == 422
         assert client.get("/api/sessions?offset=-5").status_code == 422
         assert client.get("/api/events?limit=5").status_code == 200
+
+
+def test_health_reports_a_stalled_control_loop(tmp_path, monkeypatch) -> None:
+    from datetime import timedelta
+
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+        assert client.get("/api/health").status_code == 200
+        controller = app.state.controller
+        old = controller.last_snapshot.timestamp - timedelta(minutes=5)
+        controller._last_snapshot = controller.last_snapshot.model_copy(update={"timestamp": old})
+        assert client.get("/api/health").status_code == 503

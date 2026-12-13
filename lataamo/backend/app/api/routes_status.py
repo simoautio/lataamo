@@ -4,6 +4,7 @@ import asyncio
 from datetime import timedelta
 
 from fastapi import APIRouter, Query, Request
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from app.core.log_buffer import memory_log_handler
@@ -83,8 +84,15 @@ async def historical_replay(request: Request, days: int = Query(7, ge=1, le=28))
 
 
 @router.get("/health")
-async def health() -> dict[str, str]:
-    return {"status": "ok"}
+async def health(request: Request) -> JSONResponse:
+    # Healthy means the control loop is still ticking, not just that HTTP answers.
+    controller = request.app.state.controller
+    snap = controller.last_snapshot
+    age_s = (controller.clock.now() - snap.timestamp).total_seconds() if snap else None
+    limit_s = max(60.0, 5 * controller.settings.control.tick_interval_s)
+    if age_s is None or age_s > limit_s:
+        return JSONResponse({"status": "stalled", "age_s": age_s}, status_code=503)
+    return JSONResponse({"status": "ok"})
 
 
 @router.get("/status", response_model=LiveSnapshot)

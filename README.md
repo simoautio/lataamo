@@ -47,7 +47,7 @@ See the [upgrade and shadow-mode guide](lataamo/DOCS.md) before connecting a liv
 cd lataamo/backend
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -e ".[dev]"
+pip install -c constraints.txt -e ".[dev]"
 pytest -v
 # Set LATAAMO_PASSWORD in the environment or backend/.env
 uvicorn app.main:app --reload --port 7070 --no-proxy-headers

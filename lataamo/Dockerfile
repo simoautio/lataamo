@@ -2,7 +2,7 @@
 FROM node:22-alpine AS frontend-build
 WORKDIR /frontend
 COPY frontend/package.json frontend/package-lock.json* ./
-RUN npm ci || npm install
+RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
@@ -19,9 +19,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     LATAAMO_OCPP_HOST=0.0.0.0 \
     LATAAMO_OCPP_PORT=8887
 
-COPY backend/pyproject.toml ./backend/
+COPY backend/pyproject.toml backend/constraints.txt ./backend/
 COPY backend/app ./backend/app
-RUN pip install --no-cache-dir ./backend && python -c "from app.drivers.ocpp.server import OcppChargerDriver"
+RUN pip install --no-cache-dir -c ./backend/constraints.txt ./backend && python -c "from app.drivers.ocpp.server import OcppChargerDriver"
 
 COPY --from=frontend-build /frontend/dist /app/static
 COPY run.sh /app/run.sh

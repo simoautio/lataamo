@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.5
+- The add-on image installs the dependency versions the tests were run with, so a new upstream release can't break an install.
+- `/api/health` reports an error when the control loop stops updating, and the Supervisor watchdog restarts the add-on in that case.
+
 ## 0.4.4
 - The dashboard dims and shows a notice when the controller has not sent an update for a while, instead of showing old values as live. Reconnects back off up to 30 seconds, and a silent connection (for example after a phone sleeps) is reopened.
 - Failed dashboard actions show an error message instead of failing silently. Settings shows load and save errors in red with a readable reason.

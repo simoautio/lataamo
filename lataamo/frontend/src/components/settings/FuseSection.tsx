@@ -35,7 +35,7 @@ export function FuseSection({ form, patch, entities, wizard }: SectionProps) {
       </div>
       <div className="space-y-2">
         <EntityPicker {...t.fields.gridPower} required value={ha.grid_power_entity} entities={entities}
-          categories={["power", "sensor"]} placeholder="sensor.shelly_3em_total_power"
+          categories={["power"]} placeholder="sensor.shelly_3em_total_power"
           onChange={(v) => patch("home_assistant", { grid_power_entity: v })} />
         <CheckField {...t.fields.gridInverted} checked={ha.grid_power_inverted}
           onChange={(v) => patch("home_assistant", { grid_power_inverted: v })} />
@@ -45,7 +45,7 @@ export function FuseSection({ form, patch, entities, wizard }: SectionProps) {
         <div className="grid gap-4 sm:grid-cols-3">
           {PHASES.map((field, i) => (
             <EntityPicker key={field} label={`L${i + 1}`} value={ha[field]} entities={entities}
-              categories={["current", "sensor"]} placeholder={`sensor.meter_current_l${i + 1}`}
+              categories={["current"]} placeholder={`sensor.meter_current_l${i + 1}`}
               onChange={(v) => patch("home_assistant", { [field]: v })} />
           ))}
         </div>

@@ -52,18 +52,22 @@ export function BatteryModal({
       }
       onClose={onClose}
     >
-      <div className="space-y-4 text-xs">
+      <div className="space-y-3.5 text-xs">
         {snapshot.telemetry.battery_soc_pct !== null && (
-          <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-3 text-sm">
-            <span>{fi ? "Kotiakun varaustaso nyt" : "Current Home Battery SoC"}</span>
-            <strong className="text-teal-500">{Math.round(snapshot.telemetry.battery_soc_pct)}%</strong>
+          <div className="flex items-center justify-between rounded-xl border border-teal-500/30 bg-teal-500/10 px-4 py-3 text-sm tabular-nums">
+            <span className="font-medium text-teal-700 dark:text-teal-300">
+              {fi ? "Kotiakun varaustaso nyt" : "Current Home Battery SoC"}
+            </span>
+            <strong className="text-lg font-bold text-teal-600 dark:text-teal-300">
+              {Math.round(snapshot.telemetry.battery_soc_pct)}%
+            </strong>
           </div>
         )}
 
-        <div className="evcc-inset space-y-2 rounded-xl p-4">
-          <div className="flex justify-between font-medium">
+        <div className="evcc-inset space-y-2.5 rounded-xl p-4">
+          <div className="flex justify-between font-medium tabular-nums">
             <span>{fi ? "Kotiakun prioriteettiraja (Priority SoC)" : "Home Battery Priority SoC"}</span>
-            <strong>{priority}%</strong>
+            <strong className="font-semibold">{priority}%</strong>
           </div>
           <input
             type="range"
@@ -72,19 +76,19 @@ export function BatteryModal({
             step={5}
             value={priority}
             onChange={(e) => setPriority(Number(e.target.value))}
-            className="w-full accent-teal-500"
+            className="w-full"
           />
-          <p className="text-slate-500">
+          <p className="text-caption text-[var(--evcc-muted)]">
             {fi
               ? "Lataa kotiakkua ensisijaisesti tähän tasoon asti ennen aurinkoylijäämän ohjaamista autolle."
               : "Prioritize charging the home battery up to this level before sending solar surplus to the EV."}
           </p>
         </div>
 
-        <div className="evcc-inset space-y-2 rounded-xl p-4">
-          <div className="flex justify-between font-medium">
+        <div className="evcc-inset space-y-2.5 rounded-xl p-4">
+          <div className="flex justify-between font-medium tabular-nums">
             <span>{fi ? "Puskuriraja (Buffer SoC)" : "EV Cloud-Buffer SoC"}</span>
-            <strong>{buffer}%</strong>
+            <strong className="font-semibold">{buffer}%</strong>
           </div>
           <input
             type="range"
@@ -93,30 +97,30 @@ export function BatteryModal({
             step={5}
             value={buffer}
             onChange={(e) => setBuffer(Number(e.target.value))}
-            className="w-full accent-teal-500"
+            className="w-full"
           />
-          <p className="text-slate-500">
+          <p className="text-caption text-[var(--evcc-muted)]">
             {fi
               ? "Tämän rajan yläpuolella kotiakku saa tukea auton latausta pilvien aikana."
               : "Above this level, the home battery may help buffer EV charging during passing clouds."}
           </p>
         </div>
 
-        <label className="evcc-inset flex items-center justify-between rounded-xl px-4 py-3 font-medium">
+        <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 font-medium">
           <span>{fi ? "Akku-boost (lataa kotiakusta autoon)" : "Battery Boost (draw from home battery)"}</span>
           <input
             type="checkbox"
             checked={boostActive}
             onChange={(e) => setBoostActive(e.target.checked)}
-            className="h-4 w-4 accent-teal-500"
+            className="h-4 w-4 accent-emerald-500"
           />
         </label>
 
         {boostActive && (
-          <div className="evcc-inset space-y-2 rounded-xl p-4">
-            <div className="flex justify-between font-medium">
+          <div className="evcc-inset space-y-2.5 rounded-xl p-4">
+            <div className="flex justify-between font-medium tabular-nums">
               <span>{fi ? "Akku-boostin alaraja" : "Battery Boost Minimum SoC"}</span>
-              <strong>{boostMin}%</strong>
+              <strong className="font-semibold">{boostMin}%</strong>
             </div>
             <input
               type="range"
@@ -125,12 +129,12 @@ export function BatteryModal({
               step={5}
               value={boostMin}
               onChange={(e) => setBoostMin(Number(e.target.value))}
-              className="w-full accent-teal-500"
+              className="w-full"
             />
           </div>
         )}
 
-        <label className="evcc-inset flex items-center justify-between rounded-xl px-4 py-3 font-medium">
+        <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 font-medium">
           <span>
             {fi
               ? "Estä kotiakun purku halvan verkkolatauksen aikana"
@@ -144,16 +148,20 @@ export function BatteryModal({
             className="h-4 w-4 accent-emerald-500"
           />
         </label>
-        {!bat.discharge_lock_entity && <p className="text-xs text-amber-600">{fi
-          ? "Määritä purun estokytkin asetuksissa."
-          : "Configure a discharge lock switch in Settings to use this option."}</p>}
+        {!bat.discharge_lock_entity && (
+          <p className="text-caption text-amber-600 dark:text-amber-400">
+            {fi
+              ? "Määritä purun estokytkin asetuksissa."
+              : "Configure a discharge lock switch in Settings to use this option."}
+          </p>
+        )}
       </div>
 
-      <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+      <div className="mt-5 flex justify-end gap-2 border-t border-[var(--evcc-border)] pt-4">
         <button
           type="button"
           onClick={onClose}
-          className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium"
+          className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium transition hover:border-emerald-500/40"
         >
           {fi ? "Peruuta" : "Cancel"}
         </button>
@@ -161,7 +169,7 @@ export function BatteryModal({
           type="button"
           disabled={saving}
           onClick={save}
-          className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
         >
           {saving ? (fi ? "Tallennetaan..." : "Saving...") : fi ? "Tallenna" : "Save"}
         </button>

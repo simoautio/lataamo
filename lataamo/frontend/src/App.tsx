@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, History, Moon, Settings, Sun, TrendingUp, Wifi, WifiOff } from "lucide-react";
+import {
+  Activity,
+  AlertTriangle,
+  Eye,
+  History,
+  Moon,
+  Settings,
+  Sun,
+  TrendingUp,
+  WifiOff,
+  X,
+} from "lucide-react";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
 import { Outlook } from "./components/Outlook";
@@ -24,6 +35,8 @@ function applyTheme(mode: ThemeMode) {
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
   const isDark = mode === "dark" || (mode === "system" && prefersDark);
   document.documentElement.classList.toggle("dark", isDark);
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.setAttribute("content", isDark ? "#0b0e13" : "#f3f5f8");
 }
 
 export default function App() {
@@ -97,7 +110,7 @@ export default function App() {
     if (settings) {
       const updated: AppSettings = { ...settings, site: { ...settings.site, language: next } };
       setSettings(updated);
-      api.appearance({language:next}).then(setSettings).catch(refreshAuxiliary);
+      api.appearance({ language: next }).then(setSettings).catch(refreshAuxiliary);
     }
   };
 
@@ -112,7 +125,7 @@ export default function App() {
     if (settings) {
       const updated: AppSettings = { ...settings, site: { ...settings.site, theme: next } };
       setSettings(updated);
-      api.appearance({theme:next}).then(setSettings).catch(refreshAuxiliary);
+      api.appearance({ theme: next }).then(setSettings).catch(refreshAuxiliary);
     }
   };
 
@@ -137,23 +150,38 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen">
-      <header className="sticky top-0 z-20 border-b border-[var(--evcc-border)] bg-[var(--evcc-surface)]">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-2 px-3 sm:px-4">
+    <div className="min-h-screen pb-10">
+      <header className="evcc-glass sticky top-0 z-20 border-b border-[var(--evcc-border)]">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
           <button
             type="button"
             onClick={() => setPage("dashboard")}
-            className="flex h-14 min-w-0 flex-1 items-center gap-2.5 text-left"
+            className="group flex min-w-0 items-center gap-2.5 text-left"
           >
-            <img src="./favicon.png" alt="" className="h-8 w-8 rounded-lg shadow-sm" />
+            <div className="relative">
+              <img
+                src="./favicon.png"
+                alt=""
+                className="h-8 w-8 rounded-xl shadow-sm ring-1 ring-black/10 transition group-hover:scale-105 dark:ring-white/10"
+              />
+              <span
+                title={wsConnected ? t.app.wsConnectedTitle : t.app.wsReconnectingTitle}
+                className={`absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2 ring-[var(--evcc-surface)] ${
+                  wsConnected ? "bg-emerald-500" : "bg-amber-500 animate-pulse"
+                }`}
+              />
+            </div>
             <div className="min-w-0">
-              <h1 className="truncate text-lg font-medium">
+              <h1 className="truncate text-base font-semibold tracking-tight sm:text-lg">
                 {settings?.site.title || "Lataamo"}
               </h1>
             </div>
           </button>
 
-          <nav className="order-last flex w-full md:order-none md:w-auto">
+          <nav
+            aria-label="Main navigation"
+            className="evcc-inset order-last flex w-full gap-1 rounded-xl p-1 md:order-none md:w-auto"
+          >
             {(
               [
                 { id: "dashboard", label: t.app.dashboard, icon: Activity },
@@ -169,29 +197,42 @@ export default function App() {
                   type="button"
                   onClick={() => setPage(item.id)}
                   aria-current={active ? "page" : undefined}
-                  className={`flex h-11 flex-1 items-center justify-center gap-2 border-b-2 text-xs font-medium transition md:h-14 md:px-3 ${
+                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition md:flex-none ${
                     active
-                      ? "border-sky-500 text-sky-700 dark:text-sky-400"
-                      : "border-transparent text-[var(--evcc-muted)] hover:bg-sky-500/10"
+                      ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-sm ring-1 ring-[var(--evcc-border)]"
+                      : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
                   }`}
                 >
-                  <Icon className="hidden size-5 min-[380px]:block" />
+                  <Icon
+                    className={`hidden size-3.5 min-[380px]:block ${
+                      active ? "text-emerald-500" : "opacity-75"
+                    }`}
+                  />
                   <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-1 sm:gap-2">
+          <div className="flex items-center gap-1.5">
+            {!wsConnected && (
+              <span
+                title={t.app.wsReconnectingTitle}
+                className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-caption font-medium text-amber-600 dark:text-amber-300"
+              >
+                <WifiOff className="size-3.5" />
+              </span>
+            )}
+
             {/* Forecast quick button */}
             {snapshot && (
               <button
                 type="button"
                 onClick={() => setModal("forecast")}
                 title={lang === "fi" ? "Ennuste" : "Forecast"}
-                className="rounded-full p-2 text-[var(--evcc-muted)] hover:bg-sky-500/10"
+                className="evcc-inset rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
               >
-                <TrendingUp className="size-5" />
+                <TrendingUp className="size-4" />
               </button>
             )}
 
@@ -200,62 +241,68 @@ export default function App() {
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "Light mode" : "Dark mode"}
-              className="rounded-full p-2 text-[var(--evcc-muted)] hover:bg-sky-500/10"
+              className="evcc-inset rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-[var(--evcc-text)]"
             >
-              {theme === "dark" ? <Sun className="size-5" /> : <Moon className="size-5" />}
+              {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
             </button>
 
             {/* Language Switcher (FI / EN) */}
-            <div className="evcc-inset flex items-center rounded-full p-0.5 text-caption font-medium">
+            <div className="evcc-inset flex items-center rounded-xl p-0.5 text-caption font-semibold">
               {(["fi", "en"] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => switchLang(code)}
-                  className={`rounded-full px-2 py-1.5 uppercase transition ${
+                  className={`rounded-lg px-2 py-1 uppercase transition ${
                     lang === code
-                      ? "bg-sky-500/15 text-sky-800 dark:text-sky-300"
-                      : "text-[var(--evcc-muted)]"
+                      ? "bg-[var(--evcc-surface)] text-emerald-600 shadow-xs ring-1 ring-[var(--evcc-border)] dark:text-emerald-400"
+                      : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
                   }`}
                 >
                   {code}
                 </button>
               ))}
             </div>
-
-            <div
-              className="flex items-center"
-              title={wsConnected ? t.app.wsConnectedTitle : t.app.wsReconnectingTitle}
-            >
-              {wsConnected ? (
-                <Wifi className="size-5 text-emerald-500" />
-              ) : (
-                <WifiOff className="size-5 text-amber-500" />
-              )}
-            </div>
           </div>
         </div>
       </header>
 
       {/* Main Content — Clean, airy evcc single-column focal design */}
-      <main className="mx-auto max-w-4xl px-2 py-3 sm:px-4 sm:py-5">
+      <main className="mx-auto max-w-4xl px-3 py-4 sm:px-5 sm:py-6">
         {error && (
-          <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-500">
-            {t.app.backendError}: {error}
+          <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-600 dark:text-rose-300">
+            <AlertTriangle className="size-4 shrink-0 text-rose-500" />
+            <span>
+              {t.app.backendError}: {error}
+            </span>
           </div>
         )}
 
         {stale && (
-          <div role="status" className="mb-4 rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
-            {t.app.staleData}
+          <div
+            role="status"
+            className="mb-4 flex items-center gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            <AlertTriangle className="size-4 shrink-0 text-amber-500" />
+            <span>{t.app.staleData}</span>
           </div>
         )}
 
         {page === "dashboard" && snapshot && (
-          <div className={`space-y-5 transition-opacity ${stale ? "opacity-50" : ""}`}>
-            {snapshot.shadow_mode && <div role="status" className="evcc-card rounded-xl border border-amber-400 px-4 py-3 text-sm">
-              {lang==="fi" ? "Varjotila · Lataamo ei ohjaa laitteita" : "Shadow mode · All control decisions are simulated"}
-            </div>}
+          <div className={`space-y-5 transition-opacity ${stale ? "opacity-55" : ""}`}>
+            {snapshot.shadow_mode && (
+              <div
+                role="status"
+                className="flex items-center gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
+              >
+                <Eye className="size-4 shrink-0 text-amber-500" />
+                <span>
+                  {lang === "fi"
+                    ? "Varjotila · Lataamo ei ohjaa laitteita"
+                    : "Shadow mode · All control decisions are simulated"}
+                </span>
+              </div>
+            )}
             <Energyflow
               snapshot={snapshot}
               settings={settings}
@@ -279,7 +326,10 @@ export default function App() {
         )}
 
         {page === "dashboard" && !snapshot && (
-          <div className="py-20 text-center text-sm text-slate-500">{t.app.connecting}</div>
+          <div className="evcc-card flex flex-col items-center justify-center gap-3 rounded-2xl py-20 text-center text-sm text-[var(--evcc-muted)]">
+            <div className="h-7 w-7 animate-spin rounded-full border-2 border-emerald-500/25 border-t-emerald-500" />
+            <span>{t.app.connecting}</span>
+          </div>
         )}
 
         {page === "sessions" && (
@@ -291,7 +341,14 @@ export default function App() {
             snapshot={snapshot}
             timeZone={settings?.site.timezone}
             onSettingsSaved={onSettingsSaved}
-            onRunSetup={() => { try { window.sessionStorage.removeItem("lataamo_setup_step"); } catch { /* ignore */ } setSetupOpen(true); }}
+            onRunSetup={() => {
+              try {
+                window.sessionStorage.removeItem("lataamo_setup_step");
+              } catch {
+                /* ignore */
+              }
+              setSetupOpen(true);
+            }}
           />
         )}
       </main>
@@ -299,12 +356,20 @@ export default function App() {
       {toast && (
         <div
           role="alert"
-          className="fixed inset-x-3 bottom-4 z-50 mx-auto max-w-md rounded-xl border border-rose-500/50 bg-[var(--evcc-surface)] px-4 py-3 text-sm text-rose-600 shadow-lg dark:text-rose-300"
+          className="evcc-glass modal-animate fixed inset-x-3 bottom-4 z-50 mx-auto flex max-w-md items-start gap-3 rounded-2xl border border-rose-500/40 px-4 py-3 text-xs font-medium text-rose-600 shadow-xl dark:text-rose-300"
         >
-          <button type="button" onClick={() => setToast(null)} aria-label="Close" className="float-right ml-3 opacity-70">
-            ×
+          <AlertTriangle className="mt-0.5 size-4 shrink-0 text-rose-500" />
+          <span className="flex-1">
+            {t.app.actionFailed}: {toast}
+          </span>
+          <button
+            type="button"
+            onClick={() => setToast(null)}
+            aria-label="Close"
+            className="rounded-lg p-0.5 opacity-70 transition hover:opacity-100"
+          >
+            <X className="size-4" />
           </button>
-          {t.app.actionFailed}: {toast}
         </div>
       )}
 

@@ -60,8 +60,8 @@ export function SavingsModal({
               onClick={() => setPeriod(item.id)}
               className={`rounded-lg py-2 transition ${
                 period === item.id
-                  ? "bg-emerald-500 text-slate-950"
-                  : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                  ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-xs"
+                  : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
               }`}
             >
               {item.label}
@@ -71,61 +71,78 @@ export function SavingsModal({
 
         <div className="grid items-center gap-6 sm:grid-cols-2">
           {/* Solar Share Donut */}
-          <div className="flex flex-col items-center justify-center">
-            <svg viewBox="0 0 110 110" className="h-36 w-36 -rotate-90">
-              <circle
-                cx="55"
-                cy="55"
-                r={r}
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="12"
-                className="text-slate-200 dark:text-slate-800"
-              />
-              <circle
-                cx="55"
-                cy="55"
-                r={r}
-                fill="none"
-                stroke="#10b981"
-                strokeWidth="12"
-                strokeDasharray={`${dash} ${circ}`}
-                strokeLinecap="round"
-              />
-            </svg>
-            <div className="-mt-24 text-center">
-              <div className="text-2xl font-bold text-emerald-500">{pct.toFixed(0)}%</div>
-              <div className="text-caption text-slate-500">{fi ? "aurinkosähköä" : "solar"}</div>
+          <div className="evcc-inset flex flex-col items-center justify-center rounded-2xl py-5">
+            <div className="relative flex items-center justify-center">
+              <svg viewBox="0 0 110 110" className="h-36 w-36 -rotate-90">
+                <defs>
+                  <linearGradient id="savings-donut-grad" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0%" stopColor="#10b981" />
+                    <stop offset="100%" stopColor="#2dd4bf" />
+                  </linearGradient>
+                </defs>
+                <circle
+                  cx="55"
+                  cy="55"
+                  r={r}
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="11"
+                  className="text-slate-200 dark:text-slate-800"
+                />
+                <circle
+                  cx="55"
+                  cy="55"
+                  r={r}
+                  fill="none"
+                  stroke="url(#savings-donut-grad)"
+                  strokeWidth="11"
+                  strokeDasharray={`${dash} ${circ}`}
+                  strokeLinecap="round"
+                  className="transition-all duration-500"
+                />
+              </svg>
+              <div className="absolute text-center tabular-nums">
+                <div className="text-2xl font-bold text-emerald-500">{pct.toFixed(0)}%</div>
+                <div className="text-caption text-[var(--evcc-muted)]">
+                  {fi ? "aurinkosähköä" : "solar"}
+                </div>
+              </div>
             </div>
-            <div className="mt-10 text-xs text-slate-500">
+            <div className="mt-3 text-xs text-[var(--evcc-muted)] tabular-nums">
               {stats.solar_kwh.toFixed(1)} kWh ☀ · {stats.grid_kwh.toFixed(1)} kWh{" "}
               {fi ? "verkko" : "grid"}
             </div>
           </div>
 
           {/* Numeric Breakdown */}
-          <div className="space-y-3 text-sm">
-            <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-3">
-              <span className="text-slate-500">{fi ? "Arvioitu säästö" : "Estimated Savings"}</span>
-              <strong className="text-lg text-emerald-500">
+          <div className="space-y-2.5 text-sm tabular-nums">
+            <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                {fi ? "Arvioitu säästö" : "Estimated Savings"}
+              </span>
+              <strong className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
                 €{stats.estimated_savings.toFixed(2)}
               </strong>
             </div>
             <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
-              <span className="text-slate-500">{fi ? "Ladattu yhteensä" : "Total Energy"}</span>
-              <strong>
+              <span className="text-[var(--evcc-muted)]">{fi ? "Ladattu yhteensä" : "Total Energy"}</span>
+              <strong className="font-semibold">
                 {stats.total_kwh.toFixed(1)} kWh ({stats.session_count})
               </strong>
             </div>
             <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
-              <span className="text-slate-500">{fi ? "Keskihinta" : "Effective Avg Price"}</span>
-              <strong>
+              <span className="text-[var(--evcc-muted)]">
+                {fi ? "Keskihinta" : "Effective Avg Price"}
+              </span>
+              <strong className="font-semibold">
                 {stats.avg_price_c_kwh.toFixed(1)} {fi ? "snt/kWh" : "c/kWh"}
               </strong>
             </div>
             <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
-              <span className="text-slate-500">{fi ? "Toteutunut / Välitön" : "Actual / Immediate"}</span>
-              <strong>
+              <span className="text-[var(--evcc-muted)]">
+                {fi ? "Toteutunut / Välitön" : "Actual / Immediate"}
+              </span>
+              <strong className="font-semibold">
                 €{stats.total_cost.toFixed(2)} / €{stats.baseline_immediate_cost.toFixed(2)}
               </strong>
             </div>

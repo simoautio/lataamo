@@ -65,7 +65,7 @@ export function SmartCostModal({
       onClose={onClose}
     >
       <div className="space-y-4">
-        <label className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm font-medium dark:border-slate-800">
+        <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-sm font-medium">
           <span>{fi ? "Automaattinen lataus alle hintarajan" : "Auto-charge below price limit"}</span>
           <input
             type="checkbox"
@@ -75,12 +75,12 @@ export function SmartCostModal({
           />
         </label>
 
-        <div className="evcc-inset space-y-2 rounded-xl p-4">
+        <div className="evcc-inset space-y-3 rounded-xl p-4">
           <div className="flex items-baseline justify-between">
-            <span className="text-xs text-slate-500 dark:text-slate-400">
+            <span className="text-xs text-[var(--evcc-muted)]">
               {fi ? "Hintaraja (sis. siirto & vero)" : "Price limit (incl. fees)"}
             </span>
-            <span className="text-2xl font-bold text-emerald-600 dark:text-emerald-400">
+            <span className="text-2xl font-bold text-emerald-600 tabular-nums dark:text-emerald-400">
               {limitC.toFixed(1)} {fi ? "snt/kWh" : "c/kWh"}
             </span>
           </div>
@@ -93,12 +93,12 @@ export function SmartCostModal({
             disabled={!enabled}
             value={limitC}
             onChange={(e) => setLimitC(Number(e.target.value))}
-            className="w-full accent-emerald-500"
+            className="w-full"
           />
 
-          <div className="flex justify-between text-xs text-slate-500 dark:text-slate-400">
+          <div className="flex justify-between text-caption text-[var(--evcc-muted)] tabular-nums">
             <span>-5 {fi ? "snt" : "c"}</span>
-            <span>
+            <span className="font-medium text-[var(--evcc-text)]">
               {enabled
                 ? fi
                   ? `${matchingHours} h alittaa rajan tulevina tunteina`
@@ -114,11 +114,11 @@ export function SmartCostModal({
         <PriceScheduleChart prices={previewPrices} compact />
       </div>
 
-      <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+      <div className="mt-5 flex justify-end gap-2 border-t border-[var(--evcc-border)] pt-4">
         <button
           type="button"
           onClick={onClose}
-          className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium"
+          className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium transition hover:border-emerald-500/40"
         >
           {fi ? "Peruuta" : "Cancel"}
         </button>
@@ -126,7 +126,7 @@ export function SmartCostModal({
           type="button"
           disabled={saving}
           onClick={save}
-          className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
         >
           {saving ? (fi ? "Tallennetaan..." : "Saving...") : fi ? "Tallenna raja" : "Save Limit"}
         </button>

@@ -15,14 +15,14 @@ export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
     <Card title={t.settings.sections.solar.title} purpose={t.settings.sections.solar.purpose}>
       <div className="grid gap-4 sm:grid-cols-2">
         <EntityPicker {...t.fields.solarPower} value={ha.solar_power_entity} entities={entities}
-          categories={["power", "sensor"]} placeholder="sensor.inverter_active_power"
+          categories={["power"]} placeholder="sensor.inverter_active_power"
           onChange={(v) => patch("home_assistant", { solar_power_entity: v })} />
         <span />
         <EntityPicker {...t.fields.forecastToday} value={ha.solar_forecast_entity} entities={entities}
-          categories={["solar_forecast", "sensor"]} placeholder="sensor.solcast_pv_forecast_forecast_today"
+          categories={["solar_forecast"]} placeholder="sensor.solcast_pv_forecast_forecast_today"
           onChange={(v) => patch("home_assistant", { solar_forecast_entity: v })} />
         <EntityPicker {...t.fields.forecastTomorrow} value={ha.solar_forecast_tomorrow_entity} entities={entities}
-          categories={["solar_forecast", "sensor"]} placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
+          categories={["solar_forecast"]} placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
           onChange={(v) => patch("home_assistant", { solar_forecast_tomorrow_entity: v })} />
         <Field {...t.fields.feedinMode}>
           <select value={tf.feedin_mode} className={inputCls}
@@ -92,12 +92,12 @@ export function BatterySection({ form, patch, entities }: SectionProps) {
         <>
           <div className="grid gap-4 sm:grid-cols-2">
             <EntityPicker {...t.fields.batteryPower} value={b.power_entity} entities={entities}
-              categories={["power", "sensor"]} placeholder="sensor.battery_power"
+              categories={["power"]} placeholder="sensor.battery_power"
               onChange={(v) => patch("battery", { power_entity: v })} />
             <CheckField {...t.fields.batteryInverted} checked={b.power_inverted}
               onChange={(v) => patch("battery", { power_inverted: v })} />
             <EntityPicker {...t.fields.batterySoc} value={b.soc_entity} entities={entities}
-              categories={["battery_soc", "sensor"]} placeholder="sensor.battery_soc"
+              categories={["battery_soc"]} placeholder="sensor.battery_soc"
               onChange={(v) => patch("battery", { soc_entity: v })} />
             <Field {...t.fields.batteryCapacity}>
               <NumberField min={1} max={200} value={b.capacity_kwh}

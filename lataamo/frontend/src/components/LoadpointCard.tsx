@@ -4,8 +4,12 @@ import {
   CalendarClock,
   Car,
   ChevronRight,
+  Clock,
+  CloudSun,
   Flame,
+  Gauge,
   Plug,
+  Power,
   SlidersHorizontal,
   Sparkles,
   Sun,
@@ -49,12 +53,12 @@ export function LoadpointCard({
   const batEnabled = Boolean(settings?.battery.enabled);
   const batBoost = Boolean(settings?.battery.boost_active);
 
-  const modes: { id: ChargeMode; label: string }[] = [
-    { id: "off", label: t.modes.off },
-    { id: "pv", label: t.modes.pv },
-    { id: "min_pv", label: t.modes.min_pv },
-    { id: "smart", label: t.modes.smart },
-    { id: "now", label: t.modes.now },
+  const modes: { id: ChargeMode; label: string; icon: typeof Power }[] = [
+    { id: "off", label: t.modes.off, icon: Power },
+    { id: "pv", label: t.modes.pv, icon: Sun },
+    { id: "min_pv", label: t.modes.min_pv, icon: CloudSun },
+    { id: "smart", label: t.modes.smart, icon: Sparkles },
+    { id: "now", label: t.modes.now, icon: Zap },
   ];
 
   const handleMode = async (mode: ChargeMode) => {
@@ -111,37 +115,59 @@ export function LoadpointCard({
   const d30 = snapshot.savings_summary?.["30d"];
 
   return (
-    <section className="evcc-card overflow-hidden rounded-2xl shadow-sm">
-      <div className="p-3 sm:p-5">
+    <section
+      className={`evcc-card overflow-hidden rounded-2xl transition duration-300 ${
+        isFault ? "evcc-card-fault" : isCharging ? "evcc-card-charging" : ""
+      }`}
+    >
+      <div className="p-4 sm:p-6">
         {/* Loadpoint Header: Name + Vehicle Selector + Quick Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <span
-              className={`h-2.5 w-2.5 rounded-full ${
-                isFault
-                  ? "bg-rose-500"
-                  : isCharging
-                    ? "bg-emerald-500 animate-pulse"
-                    : snapshot.charger.vehicle_plugged
-                      ? "bg-sky-400"
-                      : "bg-slate-400"
-              }`}
-            />
-            <h2 className="text-lg font-medium">
-              {settings?.site.loadpoint_name || "Wallbox Pulsar Plus"}
-            </h2>
+          <div className="flex items-center gap-3">
+            <span className="relative flex h-3 w-3 shrink-0 items-center justify-center">
+              {isCharging && (
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
+              )}
+              <span
+                className={`relative h-2.5 w-2.5 rounded-full ${
+                  isFault
+                    ? "bg-rose-500"
+                    : isCharging
+                      ? "bg-emerald-500"
+                      : snapshot.charger.vehicle_plugged
+                        ? "bg-sky-400"
+                        : "bg-slate-400"
+                }`}
+              />
+            </span>
+            <div>
+              <h2 className="text-lg leading-tight font-semibold tracking-tight">
+                {settings?.site.loadpoint_name || "Wallbox Pulsar Plus"}
+              </h2>
+              <p
+                className={`mt-0.5 text-xs font-medium ${
+                  isFault
+                    ? "text-rose-500"
+                    : isCharging
+                      ? "text-emerald-600 dark:text-emerald-400"
+                      : "text-[var(--evcc-muted)]"
+                }`}
+              >
+                {statusText}
+              </p>
+            </div>
           </div>
 
           <div className="flex items-center gap-2">
-            {/* evcc-style Vehicle Selector */}
+            {/* Vehicle Selector */}
             {vehicles.length > 0 && (
               <div className="relative flex items-center">
-                <Car className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-slate-400" />
+                <Car className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--evcc-muted)]" />
                 <select
                   value={activeVehicle?.id ?? vehicles[0].id}
                   disabled={busy}
                   onChange={(e) => handleVehicleChange(e.target.value)}
-                  className="evcc-inset cursor-pointer rounded-xl py-1.5 pr-3 pl-8 text-xs font-medium focus:border-emerald-500 focus:outline-none"
+                  className="evcc-inset cursor-pointer rounded-xl py-2 pr-3 pl-8 text-xs font-medium transition hover:border-emerald-500/45 focus:border-emerald-500 focus:outline-none"
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -156,8 +182,11 @@ export function LoadpointCard({
               type="button"
               onClick={() => setShowQuickDrawer((v) => !v)}
               title={fi ? "Pika-asetukset" : "Quick controls"}
-              className={`evcc-inset rounded-xl p-2 text-slate-500 hover:text-emerald-500 ${
-                showQuickDrawer ? "border-emerald-500 text-emerald-500" : ""
+              aria-expanded={showQuickDrawer}
+              className={`evcc-inset rounded-xl p-2 transition hover:border-emerald-500/45 hover:text-emerald-500 ${
+                showQuickDrawer
+                  ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-500"
+                  : "text-[var(--evcc-muted)]"
               }`}
             >
               <SlidersHorizontal className="h-4 w-4" />
@@ -165,85 +194,78 @@ export function LoadpointCard({
           </div>
         </div>
 
-        {/* Crisp Localized Status Line */}
-        <p
-          className={`mt-2 text-sm font-medium ${
-            isFault
-              ? "text-rose-500"
-              : isCharging
-                ? "text-emerald-600 dark:text-emerald-400"
-                : "text-slate-500 dark:text-slate-400"
-          }`}
-        >
-          {statusText}
-        </p>
-
         {/* Interactive VehicleSoC Battery Bar */}
-        <div className="mt-5">
+        <div className="mt-6">
           <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
         </div>
 
-        {/* Clean 5-Mode evcc Segmented Control */}
-        <div className="evcc-inset mt-5 flex flex-wrap gap-1 rounded-xl p-1">
+        {/* 5-Mode Tactile Segmented Control */}
+        <div className="evcc-inset mt-6 grid grid-cols-5 gap-1 rounded-2xl p-1">
           {modes.map((m) => {
+            const Icon = m.icon;
             const active = snapshot.mode === m.id;
             return (
               <button
                 key={m.id}
                 type="button"
                 disabled={busy}
+                aria-pressed={active}
                 onClick={() => handleMode(m.id)}
-                className={`flex-1 rounded-lg px-1 py-2.5 text-xs font-medium transition sm:text-sm ${
+                className={`flex items-center justify-center gap-1.5 rounded-xl px-1.5 py-2.5 text-xs font-semibold transition sm:px-2 sm:text-sm ${
                   active
                     ? m.id === "off"
                       ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
                       : m.id === "now"
-                        ? "bg-sky-700 text-white shadow-sm"
-                        : "bg-emerald-500 text-slate-950 shadow-sm"
-                    : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
+                        ? "bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-sm"
+                        : "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-sm"
+                    : "text-[var(--evcc-muted)] hover:bg-[var(--evcc-surface)]/60 hover:text-[var(--evcc-text)]"
                 }`}
               >
-                {m.label}
+                <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
+                <span className="truncate">{m.label}</span>
               </button>
             );
           })}
         </div>
 
-        {/* 3-Column Live Metrics Strip (evcc classic) */}
-        <div className="mt-5 grid grid-cols-3 gap-2 wrap-anywhere border-t border-slate-200 pt-4 dark:border-slate-800">
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {fi ? "Teho" : "Power"}
+        {/* 3-Column Live Metrics Strip */}
+        <div className="mt-5 grid grid-cols-3 gap-2.5 sm:gap-3">
+          <div className="evcc-inset rounded-xl p-3">
+            <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
+              <Gauge className="h-3.5 w-3.5 text-sky-400" />
+              <span>{fi ? "Teho" : "Power"}</span>
             </div>
-            <div className="mt-0.5 text-base sm:text-lg font-medium">
+            <div className="mt-1.5 text-base font-semibold tracking-tight tabular-nums sm:text-lg">
               {formatPower(snapshot.charger.power_w)}
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
+            <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
               {snapshot.charger.offered_current_a} A · {snapshot.charger.active_phases}P
             </div>
           </div>
 
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {fi ? "Ladattu" : "Charged"}
+          <div className="evcc-inset rounded-xl p-3">
+            <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
+              <Zap className="h-3.5 w-3.5 text-emerald-500" />
+              <span>{fi ? "Ladattu" : "Charged"}</span>
             </div>
-            <div className="mt-0.5 text-base sm:text-lg font-medium">
+            <div className="mt-1.5 text-base font-semibold tracking-tight tabular-nums sm:text-lg">
               {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
             </div>
-            <div className="text-xs text-emerald-600 dark:text-emerald-400">
+            <div className="mt-0.5 text-caption font-medium text-emerald-600 tabular-nums dark:text-emerald-400">
               {(snapshot.active_session?.solar_share_pct ?? 0).toFixed(0)}% ☀ · €
               {(snapshot.active_session?.total_cost ?? 0).toFixed(2)}
             </div>
           </div>
 
-          <div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
-              {fi ? "Kesto" : "Duration"}
+          <div className="evcc-inset rounded-xl p-3">
+            <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
+              <Clock className="h-3.5 w-3.5 text-amber-400" />
+              <span>{fi ? "Kesto" : "Duration"}</span>
             </div>
-            <div className="mt-0.5 text-base sm:text-lg font-medium">
+            <div className="mt-1.5 text-base font-semibold tracking-tight tabular-nums sm:text-lg">
               {formatDuration(snapshot.session_duration_s)}
             </div>
-            <div className="text-xs text-slate-500 dark:text-slate-400">
+            <div className="mt-0.5 truncate text-caption text-[var(--evcc-muted)] tabular-nums">
               {snapshot.estimated_remaining_s
                 ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
                 : snapshot.charger.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
@@ -256,29 +278,29 @@ export function LoadpointCard({
           <button
             type="button"
             onClick={onOpenPlanModal}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
               activePlan && activePlan.departure_at
-                ? "border-sky-500/40 bg-sky-500/10 text-sky-600 dark:text-sky-300"
-                : "evcc-inset text-slate-600 hover:border-emerald-500/50 dark:text-slate-300"
+                ? "border-sky-500/35 bg-sky-500/12 text-sky-700 hover:bg-sky-500/18 dark:text-sky-300"
+                : "evcc-inset text-[var(--evcc-muted)] hover:border-emerald-500/45 hover:text-[var(--evcc-text)]"
             }`}
           >
             <CalendarClock className="h-3.5 w-3.5" />
             <span>{fi ? "Suunnitelma" : "Plan"}:</span>
-            <strong>{planChipText}</strong>
+            <strong className="font-semibold tabular-nums">{planChipText}</strong>
           </button>
 
           <button
             type="button"
             onClick={onOpenSmartCostModal}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
               settings?.smart.price_threshold_enabled
-                ? "border-emerald-500/40 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
-                : "evcc-inset text-slate-600 hover:border-emerald-500/50 dark:text-slate-300"
+                ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/18 dark:text-emerald-300"
+                : "evcc-inset text-[var(--evcc-muted)] hover:border-emerald-500/45 hover:text-[var(--evcc-text)]"
             }`}
           >
             <Sparkles className="h-3.5 w-3.5" />
             <span>{fi ? "Hintaraja" : "Cost Limit"}:</span>
-            <strong>{costChipText}</strong>
+            <strong className="font-semibold tabular-nums">{costChipText}</strong>
           </button>
 
           {batEnabled && (
@@ -286,27 +308,29 @@ export function LoadpointCard({
               type="button"
               disabled={busy}
               onClick={toggleBatteryBoost}
-              className={`inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-medium transition ${
+              className={`inline-flex items-center gap-1.5 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
                 batBoost
-                  ? "border-teal-500/50 bg-teal-500/15 text-teal-600 dark:text-teal-300"
-                  : "evcc-inset text-slate-600 hover:border-teal-500/50 dark:text-slate-300"
+                  ? "border-teal-500/40 bg-teal-500/15 text-teal-700 hover:bg-teal-500/20 dark:text-teal-300"
+                  : "evcc-inset text-[var(--evcc-muted)] hover:border-teal-500/45 hover:text-[var(--evcc-text)]"
               }`}
             >
               <Battery className="h-3.5 w-3.5" />
               <span>{fi ? "Akku-boost" : "Battery Boost"}</span>
-              <strong>{batBoost ? (fi ? "Päällä" : "On") : fi ? "Pois" : "Off"}</strong>
+              <strong className="font-semibold">
+                {batBoost ? (fi ? "Päällä" : "On") : fi ? "Pois" : "Off"}
+              </strong>
             </button>
           )}
         </div>
 
         {/* Quick Drawer: Max/Min Current + Min SoC + Built-in Simulator buttons */}
         {showQuickDrawer && settings && (
-          <div className="evcc-inset mt-4 space-y-3 rounded-xl p-3.5 text-xs">
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="flex flex-col gap-1">
-                <span className="flex justify-between text-slate-500 dark:text-slate-400">
+          <div className="evcc-inset mt-4 space-y-4 rounded-xl p-4 text-xs">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="flex flex-col gap-2">
+                <span className="flex justify-between text-[var(--evcc-muted)]">
                   <span>{fi ? "Maksimivirta" : "Max Current"}</span>
-                  <strong className="text-slate-900 dark:text-slate-100">
+                  <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
                     {maxCurrent.value} A
                   </strong>
                 </span>
@@ -316,14 +340,14 @@ export function LoadpointCard({
                   max={32}
                   step={1}
                   {...maxCurrent}
-                  className="accent-emerald-500"
+                  className="w-full"
                 />
               </label>
 
-              <label className="flex flex-col gap-1">
-                <span className="flex justify-between text-slate-500 dark:text-slate-400">
+              <label className="flex flex-col gap-2">
+                <span className="flex justify-between text-[var(--evcc-muted)]">
                   <span>{fi ? "Vähimmäisvaraus (Min SoC)" : "Emergency Min SoC"}</span>
-                  <strong className="text-slate-900 dark:text-slate-100">
+                  <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
                     {minSoc.value}%
                   </strong>
                 </span>
@@ -333,13 +357,13 @@ export function LoadpointCard({
                   max={60}
                   step={5}
                   {...minSoc}
-                  className="accent-rose-500"
+                  className="w-full"
                 />
               </label>
             </div>
 
             {isMock && (
-              <div className="flex flex-wrap gap-2 border-t border-slate-200 pt-3 dark:border-slate-800">
+              <div className="flex flex-wrap gap-2 border-t border-[var(--evcc-border)] pt-3.5">
                 <button
                   type="button"
                   onClick={async () =>
@@ -347,7 +371,7 @@ export function LoadpointCard({
                       await api.updateSimulator({ plugged: !snapshot.charger.vehicle_plugged })
                     )
                   }
-                  className="evcc-card inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
+                  className="evcc-card inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition hover:border-emerald-500/45"
                 >
                   <Plug className="h-3.5 w-3.5 text-emerald-500" />
                   {snapshot.charger.vehicle_plugged ? t.modes.unplugEv : t.modes.plugInEv}
@@ -361,7 +385,7 @@ export function LoadpointCard({
                       })
                     )
                   }
-                  className="evcc-card inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs"
+                  className="evcc-card inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium transition hover:border-amber-500/45"
                 >
                   <Sun className="h-3.5 w-3.5 text-amber-400" />
                   {snapshot.telemetry.solar_power_w > 1000 ? t.modes.cloudPv : t.modes.sunnyPv}
@@ -376,7 +400,7 @@ export function LoadpointCard({
                       })
                     )
                   }
-                  className="evcc-card inline-flex items-center gap-1.5 rounded-lg border-rose-500/40 px-2.5 py-1.5 text-xs text-rose-500"
+                  className="evcc-card inline-flex items-center gap-1.5 rounded-xl border-rose-500/35 px-3 py-1.5 text-xs font-medium text-rose-500 transition hover:bg-rose-500/10"
                 >
                   <Flame className="h-3.5 w-3.5" />
                   {(snapshot.ocpp_diagnostics.sim_sauna_spike_w ?? 0) > 100
@@ -389,13 +413,13 @@ export function LoadpointCard({
         )}
       </div>
 
-      {/* Clickable evcc Savings Footer Strip */}
+      {/* Clickable Savings Footer Strip */}
       <button
         type="button"
         onClick={onOpenSavingsModal}
-        className="flex w-full items-center justify-between border-t border-slate-200 bg-[var(--evcc-surface-alt)] px-3 py-3 text-xs transition hover:bg-sky-500/10 sm:px-5 dark:border-[var(--evcc-border)]"
+        className="group flex w-full items-center justify-between border-t border-[var(--evcc-border)] bg-[var(--evcc-surface-alt)]/60 px-4 py-3.5 text-xs transition hover:bg-emerald-500/8 sm:px-6"
       >
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 dark:text-slate-300">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--evcc-muted)] tabular-nums">
           <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
             <Zap className="h-3.5 w-3.5" />
             {(d30?.solar_share_pct ?? 0).toFixed(0)}% {fi ? "aurinkoa" : "solar"}
@@ -405,12 +429,12 @@ export function LoadpointCard({
           </span>
           <span>
             {fi ? "Säästö (30 pv):" : "Saved (30d):"}{" "}
-            <strong className="text-emerald-600 dark:text-emerald-400">
+            <strong className="font-semibold text-emerald-600 dark:text-emerald-400">
               €{(d30?.estimated_savings ?? 0).toFixed(2)}
             </strong>
           </span>
         </div>
-        <ChevronRight className="h-4 w-4 text-slate-400" />
+        <ChevronRight className="h-4 w-4 text-[var(--evcc-muted)] transition-transform group-hover:translate-x-0.5 group-hover:text-emerald-500" />
       </button>
     </section>
   );

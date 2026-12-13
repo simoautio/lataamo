@@ -1,9 +1,10 @@
 import { useState } from "react";
 import {
+  ArrowDownLeft,
+  ArrowUpRight,
   Battery,
   BatteryCharging,
   ChevronDown,
-  ChevronUp,
   Home,
   ShieldAlert,
   ShieldCheck,
@@ -55,6 +56,7 @@ export function Energyflow({
         : 0;
 
   const mainFuseA = settings?.site.main_fuse_a ?? 25;
+  const fuseMarginPct = Math.round((settings?.site.fuse_safety_margin ?? 0.95) * 100);
   const phases = telemetry.grid_phase_currents_a;
   const isFusePaused = snapshot.control_state === "fuse_paused";
   const batEnabled = Boolean(settings?.battery.enabled);
@@ -62,28 +64,39 @@ export function Energyflow({
   const fi = lang === "fi";
 
   return (
-    <section className="evcc-card overflow-hidden rounded-2xl shadow-sm transition">
-      {/* Clickable evcc Energyflow header + twin stacked proportion bars */}
+    <section className="evcc-card overflow-hidden rounded-2xl transition">
+      {/* Clickable Energyflow header + twin stacked proportion bars */}
       <div
         role="button"
         tabIndex={0}
+        aria-expanded={expanded}
         onClick={() => setExpanded((v) => !v)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" || e.key === " ") setExpanded((v) => !v);
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            setExpanded((v) => !v);
+          }
         }}
-        className="cursor-pointer px-3 sm:px-5 py-4 select-none"
+        className="cursor-pointer px-4 py-4 select-none sm:px-5 sm:py-5"
       >
-        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <span className="text-lg font-medium">
-              {fi ? "Tulo" : "Input"} {formatPower(solarW + batDischargeW + gridImportW)}
+        <div className="mb-3.5 flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-baseline gap-2">
+              <span className="text-caption font-medium tracking-wide text-[var(--evcc-muted)] uppercase">
+                {fi ? "Teho" : "Flow"}
+              </span>
+              <span className="text-lg font-semibold tracking-tight tabular-nums">
+                {formatPower(solarW + batDischargeW + gridImportW)}
+              </span>
+            </div>
+
+            <span className="inline-flex items-center gap-1 rounded-full border border-emerald-500/25 bg-emerald-500/12 px-2.5 py-0.5 text-caption font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+              <Sun className="h-3 w-3 text-emerald-500" />
+              {greenShare}% {fi ? "omaa" : "self"}
             </span>
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
-              <Sun className="h-3 w-3" />
-              {greenShare}% {fi ? "vihreää" : "self"}
-            </span>
+
             {isFusePaused && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/15 px-2.5 py-0.5 text-xs font-semibold text-rose-500">
+              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/15 px-2.5 py-0.5 text-caption font-semibold text-rose-600 dark:text-rose-300">
                 <ShieldAlert className="h-3 w-3" />
                 {fi ? "Sulakesuoja" : "Fuse Guard"}
               </span>
@@ -98,104 +111,132 @@ export function Energyflow({
                   e.stopPropagation();
                   onOpenForecast();
                 }}
-                className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-700 hover:border-emerald-500/50 dark:border-slate-700 dark:bg-slate-800/80 dark:text-slate-200"
+                className="evcc-inset inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-caption font-semibold text-[var(--evcc-text)] tabular-nums transition hover:border-emerald-500/45 hover:bg-emerald-500/10"
               >
                 <TrendingUp className="h-3.5 w-3.5 text-emerald-500" />
                 <span>
                   {current_price.total_price_c_kwh.toFixed(1)} {fi ? "snt" : "c"}
                 </span>
                 {prices && prices.today_solar_kwh > 0.2 && (
-                  <span className="text-amber-500">· {prices.today_solar_kwh.toFixed(0)} kWh ☀</span>
+                  <span className="inline-flex items-center gap-0.5 text-amber-500 dark:text-amber-400">
+                    <span className="opacity-50">·</span>
+                    <Sun className="h-3 w-3" />
+                    {prices.today_solar_kwh.toFixed(0)} kWh
+                  </span>
                 )}
               </button>
             )}
-            <span className="text-slate-400">
-              {expanded ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
+            <span className="evcc-inset flex h-7 w-7 items-center justify-center rounded-full text-[var(--evcc-muted)] transition">
+              <ChevronDown
+                className={`h-4 w-4 transition-transform duration-200 ${expanded ? "rotate-180" : ""}`}
+              />
             </span>
           </div>
         </div>
 
-        {/* Twin evcc stacked horizontal proportion bars */}
-        <div className="space-y-1.5">
+        {/* Twin stacked horizontal proportion bars with subtle directional labels */}
+        <div className="space-y-2">
           {/* Bar 1: Sources (Solar -> Battery Discharge -> Grid Import) */}
-          <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800/80">
-            {solarW > 20 && (
-              <div
-                style={{ width: `${pct(solarW)}%` }}
-                title={`${fi ? "Aurinko" : "Solar"}: ${formatPower(solarW)}`}
-                className="h-full bg-emerald-500 transition-all duration-500"
-              />
-            )}
-            {batDischargeW > 20 && (
-              <div
-                style={{ width: `${pct(batDischargeW)}%` }}
-                title={`${fi ? "Kotiakku" : "Battery"}: ${formatPower(batDischargeW)}`}
-                className="h-full bg-teal-400 transition-all duration-500"
-              />
-            )}
-            {gridImportW > 20 && (
-              <div
-                style={{ width: `${pct(gridImportW)}%` }}
-                title={`${fi ? "Verkosta osto" : "Grid Import"}: ${formatPower(gridImportW)}`}
-                className="h-full bg-slate-400 dark:bg-slate-600 transition-all duration-500"
-              />
-            )}
+          <div className="flex items-center gap-2.5">
+            <span
+              className="flex w-10 shrink-0 items-center gap-1 text-caption font-medium text-[var(--evcc-muted)]"
+              title={fi ? "Energialähteet" : "Energy sources"}
+            >
+              <ArrowDownLeft className="h-3 w-3 text-emerald-500" />
+              {fi ? "Tulo" : "In"}
+            </span>
+            <div className="flex h-3.5 flex-1 gap-0.5 overflow-hidden rounded-full bg-slate-200/80 p-0.5 dark:bg-slate-800/90">
+              {solarW > 20 && (
+                <div
+                  style={{ width: `${pct(solarW)}%` }}
+                  title={`${fi ? "Aurinko" : "Solar"}: ${formatPower(solarW)}`}
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-emerald-400 transition-all duration-500"
+                />
+              )}
+              {batDischargeW > 20 && (
+                <div
+                  style={{ width: `${pct(batDischargeW)}%` }}
+                  title={`${fi ? "Kotiakku" : "Battery"}: ${formatPower(batDischargeW)}`}
+                  className="h-full rounded-full bg-gradient-to-r from-teal-500 to-teal-300 transition-all duration-500"
+                />
+              )}
+              {gridImportW > 20 && (
+                <div
+                  style={{ width: `${pct(gridImportW)}%` }}
+                  title={`${fi ? "Verkosta osto" : "Grid Import"}: ${formatPower(gridImportW)}`}
+                  className="h-full rounded-full bg-slate-400/90 transition-all duration-500 dark:bg-slate-500/80"
+                />
+              )}
+            </div>
           </div>
 
           {/* Bar 2: Consumers (House -> EV -> Battery Charge -> Grid Export) */}
-          <div className="flex h-3.5 w-full overflow-hidden rounded-full bg-slate-200/80 dark:bg-slate-800/80">
-            {houseW > 20 && (
-              <div
-                style={{ width: `${pct(houseW)}%` }}
-                title={`${fi ? "Talo" : "Home"}: ${formatPower(houseW)}`}
-                className="h-full bg-slate-500 dark:bg-slate-500 transition-all duration-500"
-              />
-            )}
-            {evW > 20 && (
-              <div
-                style={{ width: `${pct(evW)}%` }}
-                title={`${fi ? "Autolaturi" : "EV"}: ${formatPower(evW)}`}
-                className="h-full bg-emerald-400 transition-all duration-500"
-              />
-            )}
-            {batChargeW > 20 && (
-              <div
-                style={{ width: `${pct(batChargeW)}%` }}
-                title={`${fi ? "Kotiakun lataus" : "Battery Charge"}: ${formatPower(batChargeW)}`}
-                className="h-full bg-teal-500 transition-all duration-500"
-              />
-            )}
-            {gridExportW > 20 && (
-              <div
-                style={{ width: `${pct(gridExportW)}%` }}
-                title={`${fi ? "Verkkoon myynti" : "Export"}: ${formatPower(gridExportW)}`}
-                className="h-full bg-amber-400 transition-all duration-500"
-              />
-            )}
+          <div className="flex items-center gap-2.5">
+            <span
+              className="flex w-10 shrink-0 items-center gap-1 text-caption font-medium text-[var(--evcc-muted)]"
+              title={fi ? "Kulutus ja vienti" : "Consumption and export"}
+            >
+              <ArrowUpRight className="h-3 w-3 text-sky-400" />
+              {fi ? "Meno" : "Out"}
+            </span>
+            <div className="flex h-3.5 flex-1 gap-0.5 overflow-hidden rounded-full bg-slate-200/80 p-0.5 dark:bg-slate-800/90">
+              {houseW > 20 && (
+                <div
+                  style={{ width: `${pct(houseW)}%` }}
+                  title={`${fi ? "Talo" : "Home"}: ${formatPower(houseW)}`}
+                  className="h-full rounded-full bg-slate-500/90 transition-all duration-500 dark:bg-slate-400/75"
+                />
+              )}
+              {evW > 20 && (
+                <div
+                  style={{ width: `${pct(evW)}%` }}
+                  title={`${fi ? "Autolaturi" : "EV"}: ${formatPower(evW)}`}
+                  className="h-full rounded-full bg-gradient-to-r from-emerald-500 to-teal-400 transition-all duration-500"
+                />
+              )}
+              {batChargeW > 20 && (
+                <div
+                  style={{ width: `${pct(batChargeW)}%` }}
+                  title={`${fi ? "Kotiakun lataus" : "Battery Charge"}: ${formatPower(batChargeW)}`}
+                  className="h-full rounded-full bg-teal-500 transition-all duration-500"
+                />
+              )}
+              {gridExportW > 20 && (
+                <div
+                  style={{ width: `${pct(gridExportW)}%` }}
+                  title={`${fi ? "Verkkoon myynti" : "Export"}: ${formatPower(gridExportW)}`}
+                  className="h-full rounded-full bg-gradient-to-r from-amber-500 to-amber-300 transition-all duration-500"
+                />
+              )}
+            </div>
           </div>
         </div>
 
         {/* Compact inline legend strip */}
-        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs text-slate-500 dark:text-slate-400">
+        <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-caption text-[var(--evcc-muted)] tabular-nums">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
-              {fi ? "Aurinko" : "Solar"} <strong className="text-slate-900 dark:text-slate-100">{formatPower(solarW)}</strong>
+              {fi ? "Aurinko" : "Solar"}{" "}
+              <strong className="font-semibold text-[var(--evcc-text)]">{formatPower(solarW)}</strong>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-slate-500" />
-              {fi ? "Talo" : "Home"} <strong className="text-slate-900 dark:text-slate-100">{formatPower(houseW)}</strong>
+              <span className="h-2 w-2 rounded-full bg-slate-500 dark:bg-slate-400" />
+              {fi ? "Talo" : "Home"}{" "}
+              <strong className="font-semibold text-[var(--evcc-text)]">{formatPower(houseW)}</strong>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="h-2 w-2 rounded-full bg-emerald-400" />
-              EV <strong className="text-slate-900 dark:text-slate-100">{formatPower(evW)}</strong>
+              <span className="h-2 w-2 rounded-full bg-teal-400" />
+              EV <strong className="font-semibold text-[var(--evcc-text)]">{formatPower(evW)}</strong>
             </span>
             {batEnabled && (
               <span className="inline-flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-teal-400" />
+                <span className="h-2 w-2 rounded-full bg-teal-500" />
                 {fi ? "Akku" : "Battery"}{" "}
-                <strong className="text-slate-900 dark:text-slate-100">
-                  {telemetry.battery_soc_pct !== null ? `${Math.round(telemetry.battery_soc_pct)}%` : formatPower(telemetry.battery_power_w)}
+                <strong className="font-semibold text-[var(--evcc-text)]">
+                  {telemetry.battery_soc_pct !== null
+                    ? `${Math.round(telemetry.battery_soc_pct)}%`
+                    : formatPower(telemetry.battery_power_w)}
                 </strong>
               </span>
             )}
@@ -204,50 +245,66 @@ export function Energyflow({
           <span className="inline-flex items-center gap-1.5">
             <span
               className={`h-2 w-2 rounded-full ${
-                gridExportW > 25 ? "bg-amber-400" : "bg-slate-400 dark:bg-slate-600"
+                gridExportW > 25 ? "bg-amber-400" : "bg-slate-400 dark:bg-slate-500"
               }`}
             />
             {gridExportW > 25 ? (fi ? "Myynti" : "Export") : fi ? "Verkko" : "Grid"}{" "}
-            <strong className="text-slate-900 dark:text-slate-100">
+            <strong className="font-semibold text-[var(--evcc-text)]">
               {formatPower(gridExportW > 25 ? gridExportW : gridImportW)}
             </strong>
           </span>
         </div>
       </div>
 
-      {/* Expanded evcc-style Detail Rows */}
+      {/* Expanded Detail Rows */}
       {expanded && (
-        <div className="border-t border-slate-200 px-5 py-4 text-xs dark:border-slate-800">
+        <div className="border-t border-[var(--evcc-border)] bg-[var(--evcc-surface-alt)]/45 px-4 py-4 text-xs sm:px-5">
           <div className="grid gap-4 sm:grid-cols-2">
             {/* Live node breakdown */}
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                  <Sun className="h-4 w-4 text-amber-400" /> {fi ? "Aurinkotuotto" : "PV Production"}
+                <span className="flex items-center gap-2 text-[var(--evcc-muted)]">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-amber-500/15 text-amber-500">
+                    <Sun className="h-3.5 w-3.5" />
+                  </span>
+                  {fi ? "Aurinkotuotto" : "PV Production"}
                 </span>
-                <span className="font-mono font-semibold">{formatPower(solarW)}</span>
+                <span className="font-mono font-semibold tabular-nums">{formatPower(solarW)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                  <Home className="h-4 w-4 text-slate-400" /> {fi ? "Talon kulutus" : "Home Consumption"}
+                <span className="flex items-center gap-2 text-[var(--evcc-muted)]">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-slate-500/15 text-slate-400">
+                    <Home className="h-3.5 w-3.5" />
+                  </span>
+                  {fi ? "Talon kulutus" : "Home Consumption"}
                 </span>
-                <span className="font-mono font-semibold">{formatPower(houseW)}</span>
+                <span className="font-mono font-semibold tabular-nums">{formatPower(houseW)}</span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                  <BatteryCharging className="h-4 w-4 text-emerald-500" />{" "}
+                <span className="flex items-center gap-2 text-[var(--evcc-muted)]">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                    <BatteryCharging className="h-3.5 w-3.5" />
+                  </span>
                   {settings?.site.loadpoint_name || "EV"}
                 </span>
-                <span className="font-mono font-semibold">
+                <span className="font-mono font-semibold tabular-nums">
                   {formatPower(evW)} ({charger.offered_current_a} A · {charger.active_phases}P)
                 </span>
               </div>
               <div className="flex items-center justify-between">
-                <span className="flex items-center gap-2 text-slate-500 dark:text-slate-400">
-                  <UtilityPole className="h-4 w-4 text-sky-400" />{" "}
-                  {gridExportW > 25 ? (fi ? "Verkkoon syöttö" : "Grid Feed-in") : fi ? "Verkosta osto" : "Grid Import"}
+                <span className="flex items-center gap-2 text-[var(--evcc-muted)]">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-sky-500/15 text-sky-400">
+                    <UtilityPole className="h-3.5 w-3.5" />
+                  </span>
+                  {gridExportW > 25
+                    ? fi
+                      ? "Verkkoon syöttö"
+                      : "Grid Feed-in"
+                    : fi
+                      ? "Verkosta osto"
+                      : "Grid Import"}
                 </span>
-                <span className="font-mono font-semibold">
+                <span className="font-mono font-semibold tabular-nums">
                   {formatPower(gridExportW > 25 ? gridExportW : gridImportW)}
                 </span>
               </div>
@@ -256,12 +313,17 @@ export function Energyflow({
                   <button
                     type="button"
                     onClick={onOpenBattery}
-                    className="flex items-center gap-2 text-teal-500 underline-offset-2 hover:underline"
+                    className="flex items-center gap-2 font-medium text-teal-600 underline-offset-2 hover:underline dark:text-teal-400"
                   >
-                    <Battery className="h-4 w-4" /> {fi ? "Kotiakku (asetukset)" : "Home Battery (settings)"}
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-teal-500/15 text-teal-500">
+                      <Battery className="h-3.5 w-3.5" />
+                    </span>
+                    {fi ? "Kotiakku (asetukset)" : "Home Battery (settings)"}
                   </button>
-                  <span className="font-mono font-semibold">
-                    {telemetry.battery_soc_pct !== null ? `${Math.round(telemetry.battery_soc_pct)}% · ` : ""}
+                  <span className="font-mono font-semibold tabular-nums">
+                    {telemetry.battery_soc_pct !== null
+                      ? `${Math.round(telemetry.battery_soc_pct)}% · `
+                      : ""}
                     {formatPower(telemetry.battery_power_w)}
                   </span>
                 </div>
@@ -271,11 +333,14 @@ export function Energyflow({
                   <button
                     type="button"
                     onClick={onOpenForecast}
-                    className="flex items-center gap-2 text-emerald-600 underline-offset-2 hover:underline dark:text-emerald-400"
+                    className="flex items-center gap-2 font-medium text-emerald-600 underline-offset-2 hover:underline dark:text-emerald-400"
                   >
-                    <Zap className="h-4 w-4" /> {fi ? "48h hinta- ja aurinkoennuste →" : "48h Price & Solar Forecast →"}
+                    <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-500/15 text-emerald-500">
+                      <Zap className="h-3.5 w-3.5" />
+                    </span>
+                    {fi ? "48h hinta- ja aurinkoennuste →" : "48h Price & Solar Forecast →"}
                   </button>
-                  <span className="font-mono">
+                  <span className="font-mono tabular-nums">
                     {current_price.total_price_c_kwh.toFixed(1)} {fi ? "snt/kWh" : "c/kWh"}
                   </span>
                 </div>
@@ -283,21 +348,21 @@ export function Energyflow({
             </div>
 
             {/* Compact per-phase fuse load guard */}
-            <div className="evcc-inset rounded-xl p-3">
-              <div className="mb-2 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-medium">
+            <div className="evcc-card rounded-xl p-3.5">
+              <div className="mb-3 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-semibold">
                   {isFusePaused ? (
-                    <ShieldAlert className="h-3.5 w-3.5 text-rose-500" />
+                    <ShieldAlert className="h-4 w-4 text-rose-500" />
                   ) : (
-                    <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
+                    <ShieldCheck className="h-4 w-4 text-emerald-500" />
                   )}
                   {fi ? "Pääsulakesuoja" : "Main Fuse Guard"}
                 </span>
-                <span className="font-mono text-caption text-slate-500 dark:text-slate-400">
+                <span className="rounded-full bg-[var(--evcc-surface-alt)] px-2 py-0.5 font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
                   EV max {snapshot.fuse_limit_a} A / {mainFuseA} A
                 </span>
               </div>
-              <div className="space-y-1.5">
+              <div className="space-y-2">
                 {(phases
                   ? [
                       { label: "L1", amps: phases[0] },
@@ -308,14 +373,30 @@ export function Energyflow({
                 ).map((p) => {
                   const width = Math.min(100, Math.max(0, (Math.max(0, p.amps) / mainFuseA) * 100));
                   const color =
-                    width >= 90 ? "bg-rose-500" : width >= 75 ? "bg-amber-400" : "bg-emerald-500";
+                    width >= 90
+                      ? "bg-gradient-to-r from-rose-500 to-rose-400"
+                      : width >= 75
+                        ? "bg-gradient-to-r from-amber-500 to-amber-400"
+                        : "bg-gradient-to-r from-emerald-500 to-emerald-400";
                   return (
-                    <div key={p.label} className="flex items-center gap-2">
-                      <span className="w-7 font-mono text-caption text-slate-500">{p.label}</span>
-                      <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                        <div className={`h-full rounded-full ${color}`} style={{ width: `${width}%` }} />
+                    <div key={p.label} className="flex items-center gap-2.5">
+                      <span className="w-7 font-mono text-caption font-medium text-[var(--evcc-muted)]">
+                        {p.label}
+                      </span>
+                      <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+                        <div
+                          className={`h-full rounded-full transition-all duration-300 ${color}`}
+                          style={{ width: `${width}%` }}
+                        />
+                        <div
+                          className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/60"
+                          style={{ left: `${Math.min(99, fuseMarginPct)}%` }}
+                          title={`${fuseMarginPct}%`}
+                        />
                       </div>
-                      <span className="w-16 text-right font-mono text-caption">{p.amps.toFixed(1)} A</span>
+                      <span className="w-16 text-right font-mono text-caption font-semibold tabular-nums">
+                        {p.amps.toFixed(1)} A
+                      </span>
                     </div>
                   );
                 })}

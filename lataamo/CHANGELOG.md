@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1
+- Refreshed UI across dark and light modes with elevated surfaces, frosted header navigation, unified emerald accents, tabular telemetry readouts, custom sliders, an upgraded interactive Vehicle SoC gauge, and gradient 48-hour outlook charts.
+- Home Assistant entity dropdowns in Settings and the setup wizard now filter strictly to relevant sensor types (power, phase current, spot price, solar forecast, battery SoC, distance, energy, CO₂, charger status) with an optional "Show all" toggle and click-outside/Esc dismissal.
+
 ## 0.5.0
 - New installs open a setup wizard on first start. Existing installs don't see it. Settings → General has "Run setup again".
 - Settings is regrouped by purpose (Charger, Fuse protection, Electricity price, Solar & battery, Vehicles, Connections, General, Logs), with help text under each field.

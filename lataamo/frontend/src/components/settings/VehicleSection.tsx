@@ -61,7 +61,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
         </Field>
       </div>
       <EntityPicker {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
-        entities={entities} categories={["battery_soc", "sensor"]} placeholder="sensor.ev_battery_level" />
+        entities={entities} categories={["battery_soc"]} placeholder="sensor.ev_battery_level" />
       {!wizard && (
         <>
           <Field {...t.fields.vehicleMinSoc}>
@@ -70,9 +70,9 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
           </Field>
           <div className="grid gap-4 sm:grid-cols-2">
             <EntityPicker {...t.fields.vehicleRange} value={v.range_entity} onChange={(e) => onChange({ range_entity: e })}
-              entities={entities} categories={["distance", "sensor"]} placeholder="sensor.ev_range" />
+              entities={entities} categories={["distance"]} placeholder="sensor.ev_range" />
             <EntityPicker {...t.fields.vehicleOdometer} value={v.odometer_entity} onChange={(e) => onChange({ odometer_entity: e })}
-              entities={entities} categories={["distance", "sensor"]} placeholder="sensor.ev_odometer" />
+              entities={entities} categories={["distance"]} placeholder="sensor.ev_odometer" />
           </div>
           <Advanced>
             <div className="grid gap-4 sm:grid-cols-3">

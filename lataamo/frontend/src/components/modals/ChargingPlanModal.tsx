@@ -160,7 +160,14 @@ export function ChargingPlanModal({
       }
       onClose={onClose}
     >
-      {error && <p role="alert">{error}</p>}
+      {error && (
+        <p
+          role="alert"
+          className="mb-4 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-300"
+        >
+          {error}
+        </p>
+      )}
       {/* Tabs: One-Time vs Repeating Weekly */}
       <div className="evcc-inset mb-4 grid grid-cols-2 gap-1 rounded-xl p-1 text-xs font-semibold">
         <button
@@ -168,8 +175,8 @@ export function ChargingPlanModal({
           onClick={() => setTab("once")}
           className={`rounded-lg py-2 transition ${
             tab === "once"
-              ? "bg-emerald-500 text-slate-950"
-              : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-xs"
+              : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
           }`}
         >
           {fi ? "Kertaluonteinen lähtö" : "One-Time Departure"}
@@ -179,8 +186,8 @@ export function ChargingPlanModal({
           onClick={() => setTab("repeating")}
           className={`rounded-lg py-2 transition ${
             tab === "repeating"
-              ? "bg-emerald-500 text-slate-950"
-              : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+              ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-xs"
+              : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
           }`}
         >
           {fi ? `Toistuvat viikkoajat (${repeating.length})` : `Repeating Plans (${repeating.length})`}
@@ -189,7 +196,7 @@ export function ChargingPlanModal({
 
       {tab === "once" ? (
         <div className="space-y-4">
-          <label className="flex items-center justify-between rounded-xl border border-slate-200 px-4 py-3 text-sm font-medium dark:border-slate-800">
+          <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-sm font-medium">
             <span>{fi ? "Kertaluonteinen suunnitelma käytössä" : "Enable one-time departure plan"}</span>
             <input
               type="checkbox"
@@ -424,11 +431,11 @@ export function ChargingPlanModal({
       )}
 
       {/* Footer actions */}
-      <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">
+      <div className="mt-5 flex justify-end gap-2 border-t border-[var(--evcc-border)] pt-4">
         <button
           type="button"
           onClick={onClose}
-          className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium"
+          className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium transition hover:border-emerald-500/40"
         >
           {fi ? "Peruuta" : "Cancel"}
         </button>
@@ -436,7 +443,7 @@ export function ChargingPlanModal({
           type="button"
           disabled={saving || (enabled && (!departure || !preview?.departure_at))}
           onClick={save}
-          className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
         >
           {saving ? (fi ? "Tallennetaan..." : "Saving...") : fi ? "Tallenna suunnitelma" : "Save Plan"}
         </button>

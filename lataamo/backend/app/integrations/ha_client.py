@@ -33,6 +33,41 @@ def _parse_float(value: Any) -> float | None:
         return None
 
 
+_NON_BATTERY_PCT_TOKENS = (
+    "humidity",
+    "moisture",
+    "cpu",
+    "memory",
+    "ram",
+    "disk",
+    "swap",
+    "signal",
+    "wifi",
+    "rssi",
+    "linkquality",
+    "brightness",
+    "volume",
+    "valve",
+    "fan",
+    "cloud",
+    "rain",
+    "precipitation",
+)
+
+_PRICE_EID_TOKENS = (
+    "price",
+    "nordpool",
+    "entsoe",
+    "spot",
+    "tariff",
+    "tibber",
+    "sahko",
+    "sähkö",
+    "porssi",
+    "pörssi",
+)
+
+
 def _categorize_entity(st: dict[str, Any]) -> list[str]:
     eid = str(st.get("entity_id") or "").lower()
     domain = eid.split(".")[0] if "." in eid else ""
@@ -41,24 +76,64 @@ def _categorize_entity(st: dict[str, Any]) -> list[str]:
     unit = str(attrs.get("unit_of_measurement") or "").lower()
     cats: list[str] = [domain]
 
-    if dc == "power" or unit in ("w", "kw"):
+    if domain != "sensor":
+        return cats
+
+    if dc == "power" or unit in ("w", "kw", "mw"):
         cats.append("power")
     if dc == "current" or unit == "a":
         cats.append("current")
-    if dc == "battery" or unit == "%":
+    if dc == "battery" or (
+        unit == "%" and dc == "" and not any(tok in eid for tok in _NON_BATTERY_PCT_TOKENS)
+    ):
         cats.append("battery_soc")
     if dc == "distance" or unit in ("km", "mi"):
         cats.append("distance")
-    if dc == "energy" or unit in ("kwh", "wh"):
+    if dc == "energy" or unit in ("kwh", "wh", "mwh"):
         cats.append("energy")
-    if any(k in attrs for k in ("raw_today", "prices_today", "today", "prices")):
+
+    has_price_attrs = any(
+        k in attrs for k in ("raw_today", "raw_tomorrow", "prices_today", "prices_tomorrow", "today", "prices")
+    )
+    has_price_data = (
+        isinstance(attrs.get("data"), list)
+        and bool(attrs["data"])
+        and isinstance(attrs["data"][0], dict)
+        and any(k in attrs["data"][0] for k in ("price", "value", "start", "time"))
+    )
+    has_price_unit = any(
+        tok in unit for tok in ("/kwh", "/mwh", "snt", "cent", "¢", "öre", "ore")
+    )
+    if (
+        has_price_attrs
+        or has_price_data
+        or (
+            (dc == "monetary" or has_price_unit)
+            and any(tok in eid for tok in _PRICE_EID_TOKENS)
+        )
+    ):
         cats.append("price")
-    if any(k in attrs for k in ("detailedForecast", "detailedHourly", "wh_period", "watts")) or (
-        "solcast" in eid or "solar_forecast" in eid or "energy_production" in eid
+
+    if any(k in attrs for k in ("detailedForecast", "detailedHourly", "wh_period", "wh_hours", "watts")) or any(
+        tok in eid
+        for tok in ("solcast", "solar_forecast", "pv_forecast", "energy_production", "forecast_solar")
     ):
         cats.append("solar_forecast")
-    if "co2" in eid or "carbon" in eid or "g/kwh" in unit or "gco2" in unit:
+
+    if (
+        dc == "carbon_dioxide"
+        or "co2" in eid
+        or "carbon" in eid
+        or "g/kwh" in unit
+        or "gco2" in unit
+    ):
         cats.append("co2")
+
+    if dc == "enum" or (
+        not unit and dc == "" and _parse_float(st.get("state")) is None
+    ):
+        cats.append("status")
+
     return cats
 
 

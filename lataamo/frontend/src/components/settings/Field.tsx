@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
+import { ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 
 export const inputCls =
-  "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
+  "evcc-inset w-full rounded-xl px-3.5 py-2 text-sm transition hover:border-[var(--evcc-border-strong)] focus:border-emerald-500 focus:outline-none";
 
 export function RequiredMark() {
   const { t } = useI18n();
@@ -27,12 +28,14 @@ export function Field({
 }) {
   return (
     <label className="block">
-      <span className="mb-1 block text-xs text-slate-500">
+      <span className="mb-1.5 block text-xs font-medium text-[var(--evcc-muted)]">
         {label}
         {required && <RequiredMark />}
       </span>
       {children}
-      {help && <span className="mt-1 block text-caption text-slate-500">{help}</span>}
+      {help && (
+        <span className="mt-1.5 block text-caption text-[var(--evcc-muted)] opacity-85">{help}</span>
+      )}
     </label>
   );
 }
@@ -49,17 +52,21 @@ export function CheckField({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="block">
-      <span className="flex items-center gap-2 text-sm">
+    <label className="block cursor-pointer">
+      <span className="flex items-center gap-2.5 text-sm font-medium">
         <input
           type="checkbox"
           checked={checked}
           onChange={(e) => onChange(e.target.checked)}
-          className="h-4 w-4 accent-emerald-500"
+          className="h-4 w-4 rounded accent-emerald-500"
         />
         {label}
       </span>
-      {help && <span className="mt-1 block text-caption text-slate-500">{help}</span>}
+      {help && (
+        <span className="mt-1 ml-6.5 block text-caption text-[var(--evcc-muted)] opacity-85">
+          {help}
+        </span>
+      )}
     </label>
   );
 }
@@ -68,11 +75,12 @@ export function CheckField({
 export function Advanced({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <details className="group">
-      <summary className="cursor-pointer text-xs font-medium text-slate-500 hover:text-slate-900 dark:hover:text-white">
+    <details className="group border-t border-[var(--evcc-border)] pt-3">
+      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-[var(--evcc-muted)] transition hover:text-[var(--evcc-text)]">
+        <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
         {t.settings.advanced}
       </summary>
-      <div className="mt-3 grid gap-4 sm:grid-cols-2">{children}</div>
+      <div className="mt-3.5 grid gap-4 sm:grid-cols-2">{children}</div>
     </details>
   );
 }
@@ -89,11 +97,11 @@ export function Card({
   children: ReactNode;
 }) {
   return (
-    <section className="evcc-card space-y-4 rounded-2xl p-5">
-      <div className="flex flex-wrap items-start justify-between gap-2">
+    <section className="evcc-card space-y-4 rounded-2xl p-5 sm:p-6">
+      <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--evcc-border)] pb-3.5">
         <div>
-          <h3 className="text-sm font-semibold">{title}</h3>
-          {purpose && <p className="mt-0.5 text-xs text-slate-500">{purpose}</p>}
+          <h3 className="text-sm font-semibold tracking-tight">{title}</h3>
+          {purpose && <p className="mt-0.5 text-xs text-[var(--evcc-muted)]">{purpose}</p>}
         </div>
         {actions && <div className="flex flex-wrap gap-2">{actions}</div>}
       </div>

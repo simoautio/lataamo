@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Clock, Target } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { formatDuration } from "../i18n/formatReason";
@@ -26,6 +27,7 @@ export function VehicleSocBar({
 
   const [draftLimitSoc, setDraftLimitSoc] = useState(savedLimitSoc);
   const [draftLimitKwh, setDraftLimitKwh] = useState(savedLimitKwh);
+  const [dragging, setDragging] = useState(false);
 
   useEffect(() => {
     setDraftLimitSoc(savedLimitSoc);
@@ -36,12 +38,14 @@ export function VehicleSocBar({
   }, [savedLimitKwh]);
 
   const commitLimitSoc = async (val: number) => {
+    setDragging(false);
     setDraftLimitSoc(val);
     const next = await api.updateVehicleLimits({ limit_soc_pct: val });
     onUpdated(next);
   };
 
   const commitLimitKwh = async (val: number) => {
+    setDragging(false);
     setDraftLimitKwh(val);
     const next = await api.updateVehicleLimits({ limit_energy_kwh: val });
     onUpdated(next);
@@ -52,62 +56,86 @@ export function VehicleSocBar({
       ? Math.min(100, Math.round(snapshot.plan.target_value))
       : null;
 
-  // Mode A: Vehicle has live SoC % (evcc signature VehicleSoc interactive bar)
+  // Mode A: Vehicle has live SoC % (signature interactive battery bar)
   if (soc !== null) {
     const clampedSoc = Math.max(0, Math.min(100, soc));
     return (
       <div className="space-y-2.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <div className="flex items-baseline gap-2.5">
-            <span className="text-3xl font-bold tracking-tight">{Math.round(clampedSoc)}%</span>
+        <div className="flex flex-wrap items-end justify-between gap-2">
+          <div className="flex flex-wrap items-baseline gap-2.5">
+            <span className="text-4xl leading-none font-bold tracking-tight tabular-nums">
+              {Math.round(clampedSoc)}
+              <span className="ml-0.5 text-xl font-semibold text-[var(--evcc-muted)]">%</span>
+            </span>
             {rangeKm !== null && (
-              <span className="text-sm text-slate-500 dark:text-slate-400">
+              <span className="text-sm font-medium text-[var(--evcc-muted)] tabular-nums">
                 {Math.round(rangeKm)} km
               </span>
             )}
             {snapshot.estimated_remaining_s && snapshot.estimated_remaining_s > 60 && (
-              <span className="text-xs font-medium text-emerald-600 dark:text-emerald-400">
-                ~{formatDuration(snapshot.estimated_remaining_s)} {fi ? "jäljellä" : "left"}
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-caption font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
+                <Clock className="h-3 w-3" />~{formatDuration(snapshot.estimated_remaining_s)}{" "}
+                {fi ? "jäljellä" : "left"}
               </span>
             )}
           </div>
 
-          <div className="flex items-center gap-2 text-xs text-slate-500 dark:text-slate-400">
-            <span>
-              {fi ? "Latausraja" : "Limit"}{" "}
-              <strong className="text-slate-900 dark:text-slate-100">{draftLimitSoc}%</strong>
-            </span>
+          <div
+            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption font-medium tabular-nums transition ${
+              dragging
+                ? "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/40 dark:text-emerald-300"
+                : "evcc-inset text-[var(--evcc-muted)]"
+            }`}
+          >
+            <Target className="h-3 w-3 text-emerald-500" />
+            <span>{fi ? "Latausraja" : "Limit"}</span>
+            <strong className="font-semibold text-[var(--evcc-text)]">{draftLimitSoc}%</strong>
           </div>
         </div>
 
-        {/* Chunky tactile evcc SoC bar with draggable Limit SoC overlay */}
-        <div className="relative h-8 w-full overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800">
+        {/* Tactile SoC gauge with draggable Limit SoC overlay */}
+        <div className="group relative h-11 w-full overflow-hidden rounded-2xl border border-[var(--evcc-border)] bg-slate-200/80 shadow-inner dark:bg-slate-900/90">
+          {/* Subtle 20/40/60/80% reference ticks */}
+          {[20, 40, 60, 80].map((tick) => (
+            <div
+              key={tick}
+              className="pointer-events-none absolute top-2 bottom-2 z-10 w-px bg-slate-900/10 dark:bg-white/8"
+              style={{ left: `${tick}%` }}
+            />
+          ))}
+
           {/* Min SoC reserve tint */}
           {minSoc > 0 && (
             <div
-              className="pointer-events-none absolute top-0 bottom-0 left-0 bg-rose-500/20"
+              className="pointer-events-none absolute top-0 bottom-0 left-0 bg-rose-500/18"
               style={{ width: `${minSoc}%` }}
             />
           )}
 
           {/* Limit SoC shaded target zone */}
           <div
-            className="pointer-events-none absolute top-0 bottom-0 left-0 bg-emerald-500/15 transition-all"
+            className="pointer-events-none absolute top-0 bottom-0 left-0 bg-emerald-500/14 transition-all duration-150"
             style={{ width: `${draftLimitSoc}%` }}
           />
 
           {/* Current SoC fill */}
           <div
-            className={`relative h-full rounded-r-lg transition-all duration-500 ${
-              isCharging ? "bg-emerald-500 charge-shimmer" : "bg-emerald-600/85 dark:bg-emerald-500/80"
+            className={`relative h-full rounded-r-xl transition-all duration-500 ${
+              isCharging
+                ? "charge-shimmer bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-400 shadow-[0_0_24px_rgba(16,185,129,0.45)]"
+                : "bg-gradient-to-r from-emerald-600/90 to-emerald-500/85"
             }`}
             style={{ width: `${clampedSoc}%` }}
-          />
+          >
+            {isCharging && clampedSoc > 3 && (
+              <div className="absolute top-0 right-0 bottom-0 w-1 bg-white/60 blur-[1px]" />
+            )}
+          </div>
 
           {/* Min SoC marker pin */}
           {minSoc > 0 && (
             <div
-              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-rose-400"
+              className="pointer-events-none absolute top-0 bottom-0 z-20 w-0.5 bg-rose-400"
               style={{ left: `${minSoc}%` }}
               title={`Min SoC ${minSoc}%`}
             />
@@ -116,17 +144,21 @@ export function VehicleSocBar({
           {/* Plan target pin */}
           {planTargetSoc !== null && (
             <div
-              className="pointer-events-none absolute top-0 bottom-0 w-1 bg-sky-400 shadow"
+              className="pointer-events-none absolute top-0 bottom-0 z-20 w-1 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]"
               style={{ left: `calc(${planTargetSoc}% - 2px)` }}
               title={`${fi ? "Suunnitelma" : "Plan"}: ${planTargetSoc}%`}
             />
           )}
 
-          {/* Limit SoC vertical handle */}
+          {/* Limit SoC tactile draggable handle */}
           <div
-            className="pointer-events-none absolute top-1 bottom-1 w-1 rounded-full bg-slate-900/70 dark:bg-white/90"
-            style={{ left: `calc(${draftLimitSoc}% - 2px)` }}
-          />
+            className={`pointer-events-none absolute top-1.5 bottom-1.5 z-20 flex w-2 items-center justify-center rounded-full shadow-md transition-transform ${
+              dragging ? "scale-y-105 bg-emerald-400" : "bg-slate-900/80 group-hover:scale-110 dark:bg-white/95"
+            }`}
+            style={{ left: `calc(${draftLimitSoc}% - 4px)` }}
+          >
+            <span className="h-3.5 w-0.5 rounded-full bg-white/70 dark:bg-slate-900/50" />
+          </div>
 
           {/* Transparent native range input across full bar for effortless dragging on touch & desktop */}
           <input
@@ -136,25 +168,35 @@ export function VehicleSocBar({
             step={5}
             value={draftLimitSoc}
             aria-label={fi ? "Latausraja %" : "Charge limit %"}
+            onPointerDown={() => setDragging(true)}
             onChange={(e) => setDraftLimitSoc(Number(e.target.value))}
             onMouseUp={(e) => commitLimitSoc(Number((e.target as HTMLInputElement).value))}
             onTouchEnd={(e) => commitLimitSoc(Number((e.target as HTMLInputElement).value))}
             onKeyUp={(e) => commitLimitSoc(Number((e.target as HTMLInputElement).value))}
-            className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+            onBlur={() => setDragging(false)}
+            className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
           />
         </div>
 
         {/* Bottom scale markers */}
-        <div className="flex items-center justify-between text-caption text-slate-500 dark:text-slate-400">
-          <span>
-            {minSoc > 0
-              ? `Min ${minSoc}%`
-              : fi
-                ? "Vedä palkkia muuttaaksesi latausrajaa"
-                : "Drag bar to adjust charge limit"}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-caption text-[var(--evcc-muted)]">
+          <span className="flex items-center gap-2">
+            {minSoc > 0 ? (
+              <span className="inline-flex items-center gap-1 text-rose-500 dark:text-rose-400">
+                <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
+                Min {minSoc}%
+              </span>
+            ) : (
+              <span>
+                {fi
+                  ? "Vedä palkkia muuttaaksesi latausrajaa"
+                  : "Drag bar to adjust charge limit"}
+              </span>
+            )}
           </span>
           {planTargetSoc !== null && (
-            <span className="font-medium text-sky-500">
+            <span className="inline-flex items-center gap-1 font-medium text-sky-600 tabular-nums dark:text-sky-400">
+              <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
               {fi ? "Lähtötavoite" : "Plan goal"}: {planTargetSoc}%
             </span>
           )}
@@ -163,32 +205,36 @@ export function VehicleSocBar({
     );
   }
 
-  // Mode B: Offline / Guest vehicle without SoC sensor -> Session Energy Limit bar (evcc style)
+  // Mode B: Offline / Guest vehicle without SoC sensor -> Session Energy Limit bar
   const chargedKwh = snapshot.active_session?.total_kwh ?? 0;
   const maxBarKwh = Math.max(20, draftLimitKwh || 50, chargedKwh);
   const fillPct = Math.min(100, (chargedKwh / maxBarKwh) * 100);
 
   return (
     <div className="space-y-2.5">
-      <div className="flex flex-wrap items-baseline justify-between">
+      <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex items-baseline gap-2">
-          <span className="text-2xl font-bold tracking-tight">{chargedKwh.toFixed(1)} kWh</span>
-          <span className="text-xs text-slate-500 dark:text-slate-400">
-            {fi ? "ladattu" : "charged"}
+          <span className="text-3xl leading-none font-bold tracking-tight tabular-nums">
+            {chargedKwh.toFixed(1)}
+            <span className="ml-1 text-base font-semibold text-[var(--evcc-muted)]">kWh</span>
           </span>
+          <span className="text-xs text-[var(--evcc-muted)]">{fi ? "ladattu" : "charged"}</span>
         </div>
-        <span className="text-xs text-slate-500 dark:text-slate-400">
+        <span className="evcc-inset inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-caption text-[var(--evcc-muted)] tabular-nums">
+          <Target className="h-3 w-3 text-emerald-500" />
           {fi ? "Energiaraja" : "Energy limit"}:{" "}
-          <strong className="text-slate-900 dark:text-slate-100">
+          <strong className="font-semibold text-[var(--evcc-text)]">
             {draftLimitKwh > 0 ? `${draftLimitKwh} kWh` : fi ? "Ei rajaa" : "Unlimited"}
           </strong>
         </span>
       </div>
 
-      <div className="relative h-7 w-full overflow-hidden rounded-xl bg-slate-200 dark:bg-slate-800">
+      <div className="relative h-9 w-full overflow-hidden rounded-2xl border border-[var(--evcc-border)] bg-slate-200/80 shadow-inner dark:bg-slate-900/90">
         <div
-          className={`relative h-full rounded-r-lg transition-all duration-500 ${
-            isCharging ? "bg-emerald-500 charge-shimmer" : "bg-emerald-600/80"
+          className={`relative h-full rounded-r-xl transition-all duration-500 ${
+            isCharging
+              ? "charge-shimmer bg-gradient-to-r from-emerald-600 via-emerald-500 to-teal-400"
+              : "bg-gradient-to-r from-emerald-600/85 to-emerald-500/80"
           }`}
           style={{ width: `${fillPct}%` }}
         />
@@ -199,10 +245,12 @@ export function VehicleSocBar({
           step={5}
           value={draftLimitKwh}
           aria-label={fi ? "Energiaraja kWh" : "Energy limit kWh"}
+          onPointerDown={() => setDragging(true)}
           onChange={(e) => setDraftLimitKwh(Number(e.target.value))}
           onMouseUp={(e) => commitLimitKwh(Number((e.target as HTMLInputElement).value))}
           onTouchEnd={(e) => commitLimitKwh(Number((e.target as HTMLInputElement).value))}
-          className="absolute inset-0 h-full w-full cursor-ew-resize opacity-0"
+          onBlur={() => setDragging(false)}
+          className="absolute inset-0 z-30 h-full w-full cursor-ew-resize opacity-0"
         />
       </div>
     </div>

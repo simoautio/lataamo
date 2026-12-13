@@ -29,7 +29,7 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
   return (
     <Card title={t.settings.sections.price.title} purpose={t.settings.sections.price.purpose}>
       <EntityPicker {...t.fields.priceSensor} required value={form.home_assistant.price_entity} entities={entities}
-        categories={["price", "sensor"]} placeholder="sensor.nordpool_kwh_fi_eur_3_10_0255"
+        categories={["price"]} placeholder="sensor.nordpool_kwh_fi_eur_3_10_0255"
         onChange={(v) => patch("home_assistant", { price_entity: v })} />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field {...t.fields.priceUnit}>
@@ -102,7 +102,7 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
               onChange={(e) => patch("tariff", { currency: e.target.value })} />
           </Field>
           <EntityPicker {...t.fields.co2Sensor} value={form.home_assistant.co2_entity} entities={entities}
-            categories={["co2", "sensor"]} placeholder="sensor.electricity_maps_co2_intensity"
+            categories={["co2"]} placeholder="sensor.electricity_maps_co2_intensity"
             onChange={(v) => patch("home_assistant", { co2_entity: v })} />
         </Advanced>
       )}

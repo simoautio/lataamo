@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { AlertTriangle, Check, CheckCircle2, Minus } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import type { AppSettings, LiveSnapshot } from "../types/api";
@@ -198,36 +199,93 @@ export function SetupWizard({ snapshot, onDone }: {
   })();
 
   return (
-    <div className="mx-auto max-w-2xl space-y-4 p-4">
-      <ol className="flex flex-wrap gap-2 text-xs">
-        {STEPS.map((k, i) => (
-          <li key={k} aria-current={i === step ? "step" : undefined} className={i === step ? "font-semibold text-[var(--evcc-accent,#16a34a)]" : "opacity-60"}>
-            {i + 1}. {s.steps[k].title}
-          </li>
-        ))}
+    <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:py-10">
+      <div className="flex items-center gap-3">
+        <img
+          src="./favicon.png"
+          alt=""
+          className="h-9 w-9 rounded-xl shadow-sm ring-1 ring-black/10 dark:ring-white/10"
+        />
+        <div>
+          <div className="text-base font-semibold tracking-tight">Lataamo</div>
+          <div className="text-caption text-[var(--evcc-muted)]">
+            {step + 1} / {STEPS.length} · {s.steps[id].title}
+          </div>
+        </div>
+      </div>
+
+      {/* Stepper */}
+      <ol className="evcc-card flex flex-wrap gap-1.5 rounded-2xl p-2 text-caption">
+        {STEPS.map((k, i) => {
+          const current = i === step;
+          const past = i < step;
+          return (
+            <li
+              key={k}
+              aria-current={current ? "step" : undefined}
+              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-medium transition ${
+                current
+                  ? "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300"
+                  : past
+                    ? "text-[var(--evcc-text)] opacity-80"
+                    : "text-[var(--evcc-muted)] opacity-60"
+              }`}
+            >
+              <span
+                className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
+                  current
+                    ? "bg-emerald-500 text-slate-950"
+                    : past
+                      ? "bg-emerald-500/20 text-emerald-500"
+                      : "bg-[var(--evcc-surface-alt)]"
+                }`}
+              >
+                {past ? <Check className="h-2.5 w-2.5" /> : i + 1}
+              </span>
+              {s.steps[k].title}
+            </li>
+          );
+        })}
       </ol>
 
-      <div className="evcc-card space-y-4 p-4">
-        <div>
-          <h1 className="text-lg font-semibold">{s.steps[id].title}</h1>
-          <p className="text-sm opacity-70">{s.steps[id].intro}</p>
+      <div className="evcc-card space-y-5 rounded-2xl p-5 sm:p-6">
+        <div className="border-b border-[var(--evcc-border)] pb-4">
+          <h1 className="text-lg font-semibold tracking-tight">{s.steps[id].title}</h1>
+          <p className="mt-1 text-xs text-[var(--evcc-muted)]">{s.steps[id].intro}</p>
         </div>
 
         {id === "welcome" && (
           <>
             <GeneralSection {...sp} />
             {snapshot?.telemetry.ha_connected ? (
-              <p className="text-sm">✓ {s.haConnected}</p>
+              <p className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+                {s.haConnected}
+              </p>
             ) : (
-              <HaConnection {...sp}
-                onTested={(ok) => ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)} />
+              <HaConnection
+                {...sp}
+                onTested={(ok) =>
+                  ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)
+                }
+              />
             )}
           </>
         )}
-        {id === "charger" && <ChargerSection {...sp} snapshot={snapshot} lanHost={hints.lan_host} timeZone={form.site.timezone}
-        onIdBlur={() => { if (form.charger.ocpp_charge_point_id !== saved.charger.ocpp_charge_point_id && !f.saving) void f.save(); }} />}
+        {id === "charger" && (
+          <ChargerSection
+            {...sp}
+            snapshot={snapshot}
+            lanHost={hints.lan_host}
+            timeZone={form.site.timezone}
+            onIdBlur={() => {
+              if (form.charger.ocpp_charge_point_id !== saved.charger.ocpp_charge_point_id && !f.saving)
+                void f.save();
+            }}
+          />
+        )}
         {id === "charger" && choiceNow === "ocpp" && !snapshot?.ocpp_diagnostics?.connected && (
-          <p className="text-sm opacity-70">{s.ocppWaitingNote}</p>
+          <p className="text-xs text-[var(--evcc-muted)]">{s.ocppWaitingNote}</p>
         )}
         {id === "fuse" && <FuseSection {...sp} />}
         {id === "price" && <PriceSection {...sp} />}
@@ -240,22 +298,48 @@ export function SetupWizard({ snapshot, onDone }: {
         {id === "vehicle" && (
           <>
             {vehicle && (
-              <VehicleFields vehicle={vehicle} entities={entities} wizard
-                onChange={(p) => f.patchVehicle(vehicle.id, p)} />
+              <VehicleFields
+                vehicle={vehicle}
+                entities={entities}
+                wizard
+                onChange={(p) => f.patchVehicle(vehicle.id, p)}
+              />
             )}
-            <p className="text-sm opacity-70">{s.vehicleMoreHint}</p>
+            <p className="text-xs text-[var(--evcc-muted)]">{s.vehicleMoreHint}</p>
           </>
         )}
         {id === "done" && (
-          <ul className="space-y-2">
+          <ul className="space-y-2.5">
             {rows.map((r) => (
-              <li key={r.key} className="evcc-inset flex items-center justify-between gap-2 p-2 text-sm">
-                <span>
-                  {r.status === "ok" ? "✓" : r.status === "warn" ? "⚠" : "–"} <b>{s.rows[r.key]}</b>:{" "}
-                  {r.status === "unused" ? `${s.notUsed}. ` : ""}{r.reason}
+              <li
+                key={r.key}
+                className="evcc-inset flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-xs"
+              >
+                <span className="flex items-start gap-2.5">
+                  {r.status === "ok" ? (
+                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
+                  ) : r.status === "warn" ? (
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-amber-500" />
+                  ) : (
+                    <Minus className="mt-0.5 h-4 w-4 shrink-0 text-[var(--evcc-muted)]" />
+                  )}
+                  <span>
+                    <strong className="font-semibold">{s.rows[r.key]}</strong>:{" "}
+                    <span className="text-[var(--evcc-muted)]">
+                      {r.status === "unused" ? `${s.notUsed}. ` : ""}
+                      {r.reason}
+                    </span>
+                  </span>
                 </span>
                 {r.status === "warn" && (
-                  <button type="button" className="underline" aria-label={`${s.fix} ${s.rows[r.key]}`} onClick={() => setStep(r.to)}>{s.fix}</button>
+                  <button
+                    type="button"
+                    className="shrink-0 rounded-lg bg-amber-500/15 px-2.5 py-1 text-caption font-semibold text-amber-700 transition hover:bg-amber-500/25 dark:text-amber-300"
+                    aria-label={`${s.fix} ${s.rows[r.key]}`}
+                    onClick={() => setStep(r.to)}
+                  >
+                    {s.fix}
+                  </button>
                 )}
               </li>
             ))}
@@ -263,23 +347,61 @@ export function SetupWizard({ snapshot, onDone }: {
         )}
 
         {id === "solar" && (
-          <button type="button" className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={() => setStep(step + 1)}>{s.noSolar}</button>
+          <button
+            type="button"
+            className="evcc-inset rounded-xl px-3.5 py-2 text-xs font-semibold transition hover:border-emerald-500/45"
+            onClick={() => setStep(step + 1)}
+          >
+            {s.noSolar}
+          </button>
         )}
 
-        {f.error && <p className="text-sm text-rose-600">{f.error}</p>}
+        {f.error && (
+          <p className="rounded-xl border border-rose-500/35 bg-rose-500/10 px-3.5 py-2.5 text-xs font-medium text-rose-600 dark:text-rose-300">
+            {f.error}
+          </p>
+        )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <button type="button" className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold disabled:cursor-not-allowed disabled:opacity-50" disabled={step === 0} onClick={() => setStep(step - 1)}>{s.back}</button>
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--evcc-border)] pt-4">
+          <button
+            type="button"
+            className="evcc-inset rounded-xl px-4 py-2 text-xs font-semibold transition hover:border-emerald-500/45 disabled:cursor-not-allowed disabled:opacity-45"
+            disabled={step === 0}
+            onClick={() => setStep(step - 1)}
+          >
+            {s.back}
+          </button>
           {id === "done" ? (
-            <button type="button" className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={f.saving} onClick={() => void complete()}>{s.finish}</button>
+            <button
+              type="button"
+              className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={f.saving}
+              onClick={() => void complete()}
+            >
+              {s.finish}
+            </button>
           ) : (
-            <button type="button" className="rounded-xl bg-emerald-600 px-3 py-1.5 text-xs font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50" disabled={f.saving} onClick={() => void next()}>{s.next}</button>
+            <button
+              type="button"
+              className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={f.saving}
+              onClick={() => void next()}
+            >
+              {s.next}
+            </button>
           )}
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-3 text-xs opacity-70">
-        <button type="button" className="underline disabled:opacity-50" disabled={f.saving} onClick={() => void complete()}>{s.skipSetup}</button>
+      <div className="flex flex-wrap items-center gap-3 px-1 text-caption text-[var(--evcc-muted)]">
+        <button
+          type="button"
+          className="underline underline-offset-2 hover:text-[var(--evcc-text)] disabled:opacity-50"
+          disabled={f.saving}
+          onClick={() => void complete()}
+        >
+          {s.skipSetup}
+        </button>
         <span>{s.skippedNote}</span>
         {realCharger(saved) && meterStatus(saved) === "noMeter" && (
           <span className="text-amber-600 dark:text-amber-400">{s.reasons.noMeter}</span>

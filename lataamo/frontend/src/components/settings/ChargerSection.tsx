@@ -97,11 +97,11 @@ export function ChargerSection({
             <EntityPicker {...t.fields.haCurrent} value={c.ha_current_entity} entities={entities}
               categories={["number", "input_number"]} onChange={(v) => patch("charger", { ha_current_entity: v })} />
             <EntityPicker {...t.fields.haPower} value={c.ha_power_entity} entities={entities}
-              categories={["power", "sensor"]} onChange={(v) => patch("charger", { ha_power_entity: v })} />
+              categories={["power"]} onChange={(v) => patch("charger", { ha_power_entity: v })} />
             <EntityPicker {...t.fields.haEnergy} value={c.ha_energy_entity} entities={entities}
-              categories={["sensor"]} onChange={(v) => patch("charger", { ha_energy_entity: v })} />
+              categories={["energy"]} onChange={(v) => patch("charger", { ha_energy_entity: v })} />
             <EntityPicker {...t.fields.haStatus} value={c.ha_status_entity} entities={entities}
-              categories={["sensor"]} onChange={(v) => patch("charger", { ha_status_entity: v })} />
+              categories={["status"]} onChange={(v) => patch("charger", { ha_status_entity: v })} />
           </div>
         </Card>
       )}

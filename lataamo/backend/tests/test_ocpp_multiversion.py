@@ -259,7 +259,31 @@ async def test_negotiation_paths_and_shadow(station):
             await websockets.connect(url(driver), subprotocols=VERSIONS)
 
 
-async def test_authenticated_wss(tmp_path):
+def test_local_address_check():
+    from app.drivers.ocpp.server import is_local_address
+
+    local = ("127.0.0.1", "192.168.1.10", "10.0.0.5", "172.30.32.1", "fe80::1%eth0", "fd00::1",
+             "::ffff:192.168.1.10", "100.101.102.103")
+    public = ("8.8.8.8", "2a00:1450::1", "::ffff:8.8.8.8", "", "not-an-ip")
+    assert all(is_local_address(h) for h in local)
+    assert not any(is_local_address(h) for h in public)
+
+
+async def test_public_clients_rejected_without_wss(station, monkeypatch):
+    driver, settings = station
+    monkeypatch.setattr("app.drivers.ocpp.server.is_local_address", lambda host: False)
+    opted_in = OcppChargerDriver("127.0.0.1", 0, lambda: settings, driver._db, allow_public=True)
+    await opted_in.start()
+    try:
+        for d in (driver, opted_in):  # plain WS has no authentication, so never public
+            with pytest.raises(InvalidStatus) as exc:
+                await websockets.connect(url(d), subprotocols=VERSIONS)
+            assert exc.value.response.status_code == 403
+    finally:
+        await opted_in.stop()
+
+
+async def test_authenticated_wss(tmp_path, monkeypatch):
     cert, key = tmp_path / "station.pem", tmp_path / "key.pem"
     subprocess.run(
         [
@@ -286,8 +310,10 @@ async def test_authenticated_wss(tmp_path):
     password = "dedicated-station-password"
     with pytest.raises(ValueError):
         OcppChargerDriver("127.0.0.1", 0, AppSettings, password=password)
+    # WSS with the opt-in accepts public clients, still behind the password.
+    monkeypatch.setattr("app.drivers.ocpp.server.is_local_address", lambda host: False)
     driver = OcppChargerDriver(
-        "127.0.0.1", 0, AppSettings, cert=cert, key=key, password=password
+        "127.0.0.1", 0, AppSettings, cert=cert, key=key, password=password, allow_public=True
     )
     await driver.start()
     try:

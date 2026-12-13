@@ -51,6 +51,7 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
                 cert=options.get("ocpp_cert") or runtime_config.ocpp_cert,
                 key=options.get("ocpp_key") or runtime_config.ocpp_key,
                 password=options.get("ocpp_password") or runtime_config.ocpp_password,
+                allow_public=options.get("ocpp_allow_public") or runtime_config.ocpp_allow_public,
             )
 
         ha_charger_driver = HAChargerDriver(

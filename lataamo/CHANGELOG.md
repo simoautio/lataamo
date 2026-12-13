@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.8
+- The OCPP server accepts chargers only from the local network by default. Connections from public IPv4 or IPv6 addresses are rejected and logged. The new `ocpp_allow_public` option allows them, but only with WSS, because plain WS has no password.
+- Times are shown in the site timezone instead of the browser's.
+- Releasing a slider drag outside a dialog no longer closes it. Dialogs trap focus and close with Esc.
+
 ## 0.4.7
 - Settings → Tariff has a spot price unit select. Auto shows the unit read from the configured price sensor, and EUR/kWh, EUR/MWh or c/kWh can be set by hand when the sensor reports no unit or a wrong one.
 

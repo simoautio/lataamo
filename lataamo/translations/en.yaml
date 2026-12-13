@@ -17,6 +17,9 @@ configuration:
   ocpp_password:
     name: Charger password
     description: Dedicated WSS password. The username is the charge point ID.
+  ocpp_allow_public:
+    name: Allow chargers from the internet
+    description: Accept OCPP connections from public IP addresses. Works only with WSS (certificate, key and password set).
 network:
   8887/tcp: OCPP 1.6J and 2.x (WS or WSS)
   7070/tcp: Direct Web UI & REST API port (optional when using Ingress)

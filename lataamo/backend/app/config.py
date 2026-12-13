@@ -19,6 +19,7 @@ class RuntimeConfig(BaseSettings):
     ocpp_cert: str = ""
     ocpp_key: str = ""
     ocpp_password: str = ""
+    ocpp_allow_public: bool = False
     log_level: str = "INFO"
     static_dir: Path | None = None
     default_timezone: str = "Europe/Helsinki"

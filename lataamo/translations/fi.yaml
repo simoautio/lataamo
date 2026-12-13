@@ -17,6 +17,9 @@ configuration:
   ocpp_password:
     name: Laturin salasana
     description: Vain laturille tarkoitettu WSS-salasana. Käyttäjätunnus on laturin tunnus.
+  ocpp_allow_public:
+    name: Salli laturit internetistä
+    description: Hyväksy OCPP-yhteydet julkisista IP-osoitteista. Toimii vain WSS:n kanssa (sertifikaatti, avain ja salasana asetettu).
 network:
   8887/tcp: OCPP 1.6J ja 2.x (WS tai WSS)
   7070/tcp: Suora web-käyttöliittymän ja REST-rajapinnan portti (valinnainen Ingressin kanssa)

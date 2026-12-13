@@ -1,5 +1,5 @@
 name: "Lataamo EV Charger"
-version: "0.4.7"
+version: "0.4.8"
 slug: "lataamo"
 description: "Smart EV charger controller (evcc-inspired) with built-in OCPP 1.6J and 2.x server, dynamic spot pricing, solar surplus, and house fuse protection."
 url: "https://github.com/simoautio/lataamo"
@@ -30,10 +30,12 @@ options:
   ocpp_cert: ""
   ocpp_key: ""
   ocpp_password: ""
+  ocpp_allow_public: false
 schema:
   ocpp_cert: "str?"
   ocpp_key: "str?"
   ocpp_password: "password?"
+  ocpp_allow_public: bool
   log_level: "list(DEBUG|INFO|WARNING|ERROR)"
   auto_configure_ha: bool
   auto_configure_mqtt: bool

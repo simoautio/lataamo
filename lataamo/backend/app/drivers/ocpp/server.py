@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 import ssl
 from collections.abc import Callable
@@ -24,6 +25,15 @@ HANDLERS = {
 }
 
 
+def is_local_address(host: str) -> bool:
+    """LAN, loopback, link-local, ULA, Docker and CGNAT/Tailscale ranges: anything not globally routable."""
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return not (getattr(ip, "ipv4_mapped", None) or ip).is_global
+
+
 class OcppChargerDriver(ChargerDriver):
     name = "ocpp"
 
@@ -36,6 +46,7 @@ class OcppChargerDriver(ChargerDriver):
         cert="",
         key="",
         password="",
+        allow_public=False,
     ) -> None:
         self.host = host
         self.port = port
@@ -50,6 +61,7 @@ class OcppChargerDriver(ChargerDriver):
         self._owns_db = db is None
         self._tls = None
         self._password = password
+        self._allow_public = allow_public
         if cert or key or password:
             if not (cert and key and password):
                 raise ValueError(
@@ -73,6 +85,11 @@ class OcppChargerDriver(ChargerDriver):
         raise NegotiationError("No compatible OCPP protocol")
 
     async def _authenticate(self, connection, request):
+        host = (connection.remote_address or ("",))[0]
+        # Plain WS has no authentication, so public clients need WSS as well as the opt-in.
+        if not (self._allow_public and self._tls) and not is_local_address(host):
+            self._log.add("sys", "Reject", f"Public address {host}")
+            return connection.respond(403, "Local network only")
         settings = self._get_settings()
         cp_id = settings.charger.ocpp_charge_point_id
         if (

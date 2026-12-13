@@ -142,7 +142,6 @@ class HomeAssistantSettings(BaseModel):
     solar_power_entity: str = ""
     solar_power_unit: Literal["W", "kW"] = "W"
     price_entity: str = ""
-    price_format: Literal["auto", "nordpool", "entsoe"] = "auto"
     vehicle_soc_entity: str = ""
     solar_forecast_entity: str = ""
     solar_forecast_tomorrow_entity: str = ""

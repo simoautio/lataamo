@@ -309,7 +309,6 @@ export interface AppSettings {
     solar_power_entity: string;
     solar_power_unit: "W" | "kW";
     price_entity: string;
-    price_format: "auto" | "nordpool" | "entsoe";
     vehicle_soc_entity: string;
     solar_forecast_entity: string;
     solar_forecast_tomorrow_entity: string;

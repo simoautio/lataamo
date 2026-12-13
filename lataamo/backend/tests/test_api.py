@@ -183,3 +183,39 @@ def test_health_reports_a_stalled_control_loop(tmp_path, monkeypatch) -> None:
         old = controller.last_snapshot.timestamp - timedelta(minutes=5)
         controller._last_snapshot = controller.last_snapshot.model_copy(update={"timestamp": old})
         assert client.get("/api/health").status_code == 503
+
+
+async def test_savings_periods_and_lifetime_totals() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.db.database import Database
+    from app.db.models import ChargingSessionRow
+    from app.db.repository import Repository
+
+    db = Database(":memory:")
+    await db.init()
+    repo = Repository(db)
+    now = datetime(2026, 12, 13, 12, 0, tzinfo=UTC)
+    async with db.session_factory() as s:
+        for days, vehicle in ((0, "a"), (10, "b"), (100, "a"), (500, "a")):
+            s.add(ChargingSessionRow(
+                started_at=now - timedelta(days=days), driver="mock", vehicle_id=vehicle,
+                total_kwh=10.0, solar_kwh=4.0, grid_kwh=6.0, total_cost=1.5, baseline_immediate_cost=2.0,
+            ))
+        await s.commit()
+    try:
+        periods = await repo.get_savings_periods(now, "Europe/Helsinki")
+        vehicle_a = await repo.get_lifetime_stats(vehicle_id="a")
+        recent = await repo.get_lifetime_stats(since_utc=now - timedelta(days=30))
+        empty = await repo.get_lifetime_stats(vehicle_id="none")
+    finally:
+        await db.close()
+    assert [periods[k]["session_count"] for k in ("today", "30d", "365d", "total")] == [1, 2, 3, 4]
+    assert periods["total"] == {
+        "session_count": 4, "total_kwh": 40.0, "solar_kwh": 16.0, "grid_kwh": 24.0,
+        "solar_share_pct": 40.0, "total_cost": 6.0, "avg_price_c_kwh": 15.0,
+        "baseline_immediate_cost": 8.0, "estimated_savings": 2.0,
+    }
+    assert vehicle_a["session_count"] == 3 and vehicle_a["total_kwh"] == 30.0
+    assert recent["session_count"] == 2
+    assert empty["session_count"] == 0 and empty["avg_price_c_kwh"] == 0.0

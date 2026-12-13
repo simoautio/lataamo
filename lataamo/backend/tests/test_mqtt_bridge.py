@@ -97,3 +97,15 @@ async def test_mqtt_commands_match_controller_signatures() -> None:
     controller.update_planner.assert_any_await(departure_time="07:30")
     assert controller.update_planner.await_count == 5
     assert controller.update_settings.await_args.args[0].charger.max_current_a == 10
+
+
+def test_reported_version_matches_pyproject() -> None:
+    import tomllib
+    from pathlib import Path
+
+    from app.main import create_app
+
+    expected = tomllib.loads((Path(__file__).parents[1] / "pyproject.toml").read_text())["project"]["version"]
+    device = build_discovery_payloads(AppSettings())[0][1]["device"]
+    assert device["sw_version"] == expected
+    assert create_app(enable_ocpp=False).version == expected

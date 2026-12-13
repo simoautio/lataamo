@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import delete, desc, select
+from sqlalchemy import delete, desc, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.core.models import (
@@ -91,15 +91,12 @@ def _row_to_session_summary(row: ChargingSessionRow) -> SessionSummary:
     )
 
 
-def _summarize(sessions: list[SessionSummary]) -> dict[str, Any]:
-    total_kwh = sum(s.total_kwh for s in sessions)
-    solar_kwh = sum(s.solar_kwh for s in sessions)
-    grid_kwh = sum(s.grid_kwh for s in sessions)
-    total_cost = sum(s.total_cost for s in sessions)
-    baseline_cost = sum(s.baseline_immediate_cost for s in sessions)
+def _summarize(
+    count: int, total_kwh: float, solar_kwh: float, grid_kwh: float, total_cost: float, baseline_cost: float
+) -> dict[str, Any]:
     avg_price = (total_cost * 100.0 / total_kwh) if total_kwh > 1e-6 else 0.0
     return {
-        "session_count": len(sessions),
+        "session_count": count,
         "total_kwh": round(total_kwh, 2),
         "solar_kwh": round(solar_kwh, 2),
         "grid_kwh": round(grid_kwh, 2),
@@ -446,22 +443,31 @@ class Repository:
     async def get_lifetime_stats(
         self, since_utc: datetime | None = None, vehicle_id: str | None = None
     ) -> dict[str, Any]:
-        sessions = await self.list_sessions(limit=5000, since_utc=since_utc, vehicle_id=vehicle_id)
-        return _summarize(sessions)
+        c = ChargingSessionRow
+        stmt = select(
+            func.count(),
+            *(func.coalesce(func.sum(col), 0.0) for col in (
+                c.total_kwh, c.solar_kwh, c.grid_kwh, c.total_cost, c.baseline_immediate_cost
+            )),
+        )
+        if since_utc is not None:
+            stmt = stmt.where(c.started_at >= _ensure_utc(since_utc))
+        if vehicle_id:
+            stmt = stmt.where(c.vehicle_id == vehicle_id)
+        async with self.db.session_factory() as session:
+            row = (await session.execute(stmt)).one()
+        return _summarize(*row)
 
     async def get_savings_periods(
         self, now_utc: datetime | None = None, tz: str = "UTC"
     ) -> dict[str, Any]:
         now = now_utc or datetime.now(UTC)
-        all_sessions = await self.list_sessions(limit=5000)
         today_start = now.astimezone(ZoneInfo(tz)).replace(hour=0, minute=0, second=0, microsecond=0)
-        d30 = now - timedelta(days=30)
-        d365 = now - timedelta(days=365)
         return {
-            "today": _summarize([s for s in all_sessions if s.started_at >= today_start]),
-            "30d": _summarize([s for s in all_sessions if s.started_at >= d30]),
-            "365d": _summarize([s for s in all_sessions if s.started_at >= d365]),
-            "total": _summarize(all_sessions),
+            "today": await self.get_lifetime_stats(today_start),
+            "30d": await self.get_lifetime_stats(now - timedelta(days=30)),
+            "365d": await self.get_lifetime_stats(now - timedelta(days=365)),
+            "total": await self.get_lifetime_stats(),
         }
 
     async def get_session_chart_series(

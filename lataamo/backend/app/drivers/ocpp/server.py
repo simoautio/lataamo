@@ -12,8 +12,7 @@ from websockets.exceptions import ConnectionClosed, NegotiationError
 from app.core.models import AppSettings, ChargerState
 from app.db.database import Database
 from app.drivers.base import ChargerDriver
-from app.drivers.ocpp.common import wire_logger
-from app.drivers.ocpp.protocol import OcppLogBuffer, OcppProtocolHandler
+from app.drivers.ocpp.common import OcppLogBuffer, Station, wire_logger
 from app.drivers.ocpp.v2 import Ocpp21Handler, Ocpp201Handler
 from app.drivers.ocpp.v16 import WallboxOcpp16Handler
 
@@ -43,7 +42,7 @@ class OcppChargerDriver(ChargerDriver):
         self._get_settings = get_settings
         self._server: Server | None = None
         self._log = OcppLogBuffer()
-        self._station: OcppProtocolHandler | None = None
+        self._station: Station | None = None
         self._socket: ServerConnection | None = None
         self._connections = 0
         self._lock = asyncio.Lock()

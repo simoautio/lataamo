@@ -61,7 +61,7 @@ def _to_cents(raw_val: float, scale: float, tariff: TariffSettings) -> float:
     return round(cents, 4)
 
 
-def _parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
+def parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
     if isinstance(val, datetime):
         dt = val
     elif isinstance(val, str):
@@ -142,10 +142,10 @@ def _parse_dict_entries(
             val_f = float(val_raw)
         except (TypeError, ValueError):
             continue
-        start_dt = _parse_iso(start_raw, tz)
+        start_dt = parse_iso(start_raw, tz)
         if start_dt is None:
             continue
-        end_dt = _parse_iso(end_raw, tz) if end_raw is not None else None
+        end_dt = parse_iso(end_raw, tz) if end_raw is not None else None
         parsed_points.append((start_dt, end_dt, val_f))
 
     if not parsed_points:

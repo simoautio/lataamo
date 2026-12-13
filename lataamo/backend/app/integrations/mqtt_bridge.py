@@ -5,6 +5,7 @@ import json
 import logging
 from collections.abc import Callable
 from datetime import datetime
+from importlib.metadata import version
 from typing import Any
 from zoneinfo import ZoneInfo
 
@@ -30,7 +31,7 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
         "name": "Lataamo Smart EV Charger",
         "manufacturer": "Lataamo",
         "model": "Smart EV Controller (OCPP)",
-        "sw_version": "0.4.7",
+        "sw_version": version("lataamo"),
     }
 
     def common(obj_id: str, name: str) -> dict[str, Any]:

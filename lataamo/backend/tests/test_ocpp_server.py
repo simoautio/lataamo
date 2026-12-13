@@ -177,6 +177,8 @@ async def test_ocpp_wallbox_full_lifecycle_and_phase_detection() -> None:
                 assert diag["connected"] is True
                 assert diag["protocol_version"] == "ocpp1.6"
                 assert len(diag["logs"]) >= 4
+                assert set(diag["logs"][0]) == {"timestamp", "direction", "action", "summary"}
+                assert diag["logs"][-1]["action"] == "ServerStart"  # newest first
             finally:
                 listen_task.cancel()
     finally:

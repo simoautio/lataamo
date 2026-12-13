@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import deque
 from datetime import UTC, datetime
 from time import monotonic, time
 
@@ -24,6 +25,20 @@ wire_logger.addHandler(logging.NullHandler())
 
 def now_iso():
     return datetime.now(UTC).isoformat()
+
+
+class OcppLogBuffer:
+    def __init__(self) -> None:
+        self.entries: deque[dict[str, str]] = deque(maxlen=50)
+
+    def add(self, direction: str, action: str, summary: str) -> None:
+        # direction: "in" | "out" | "sys"
+        self.entries.appendleft(
+            {"timestamp": now_iso(), "direction": direction, "action": action, "summary": summary}
+        )
+
+    def to_list(self) -> list[dict[str, str]]:
+        return list(self.entries)
 
 
 class Station:

@@ -6,22 +6,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from app.core.planner import SLOT_MINUTES, floor_to_slot
-
-
-def _parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
-    if isinstance(val, datetime):
-        dt = val
-    elif isinstance(val, str):
-        text = val.strip().replace("Z", "+00:00")
-        try:
-            dt = datetime.fromisoformat(text)
-        except ValueError:
-            return None
-    else:
-        return None
-    if dt.tzinfo is None:
-        dt = dt.replace(tzinfo=tz)
-    return dt.astimezone(UTC)
+from app.integrations.price_parser import parse_iso
 
 
 def _expand_watts_to_15min(
@@ -78,10 +63,10 @@ def _parse_list_forecast(
         except (TypeError, ValueError):
             continue
 
-        start_dt = _parse_iso(start_raw, tz)
+        start_dt = parse_iso(start_raw, tz)
         if start_dt is None:
             continue
-        end_dt = _parse_iso(end_raw, tz) if end_raw is not None else None
+        end_dt = parse_iso(end_raw, tz) if end_raw is not None else None
         watts = val_f * 1000.0 if is_kw else val_f
         points.append((start_dt, end_dt, max(0.0, watts)))
 
@@ -115,7 +100,7 @@ def _parse_mapping_forecast(
     """Parse Forecast.Solar / Open-Meteo dict attributes like `watts` or `wh_period`."""
     points: list[tuple[datetime, float]] = []
     for ts_str, val_raw in mapping.items():
-        dt = _parse_iso(ts_str, tz)
+        dt = parse_iso(ts_str, tz)
         if dt is None:
             continue
         try:

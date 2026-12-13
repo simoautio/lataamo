@@ -22,7 +22,7 @@ import { EntityPicker } from "./EntityPicker";
 import { Field, inputCls } from "./settings/Field";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
-import { OcppSettings } from "./settings/OcppSettings";
+import { ChargerSection } from "./settings/ChargerSection";
 import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
@@ -49,7 +49,7 @@ export function SettingsView({
   const [tab, setTab] = useState<Tab>("ha");
   const {
     form, loadError, patch, setVehicles, save, saving, error,
-    entities: haEntities, reloadEntities: loadHaEntities, applySuggestions,
+    entities: haEntities, reloadEntities: loadHaEntities, applySuggestions, hints,
   } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [validation, setValidation] = useState<HaValidationResult | null>(null);
@@ -434,112 +434,8 @@ export function SettingsView({
 
       {/* TAB: Charger & Built-in OCPP */}
       {tab === "charger" && (
-        <div className="space-y-5">
-          <section className="evcc-card rounded-2xl p-5">
-            <h3 className="mb-4 text-sm font-semibold">{t.settings.charger.sectionTitle}</h3>
-            <label className="mb-4 flex items-start gap-3 text-sm">
-              <input type="checkbox" checked={form.smart.shadow_mode}
-                onChange={e => {
-                  patch("smart", { shadow_mode: e.target.checked });
-                  if (e.target.checked) patch("charger", { driver: "ha_entity" });
-                }} />
-              {fi ? "Varjotila · Seuraa Home Assistantin latausantureita lähettämättä ohjauskomentoja. Poistaminen palauttaa ohjauksen."
-                  : "Shadow mode · Observe Home Assistant charger sensors without sending commands. Unchecking enables live control."}
-            </label>
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <Field label={t.settings.charger.activeDriver}>
-                <select
-                  disabled={form.smart.shadow_mode}
-                  value={form.charger.driver}
-                  onChange={(e) => patch("charger", { driver: e.target.value as ChargerDriverType })}
-                  className={inputCls}
-                >
-                  <option value="ocpp">{t.settings.charger.driverOcpp}</option>
-                  <option value="ha_entity">{t.settings.charger.driverHa}</option>
-                  <option value="mock">{t.settings.charger.driverMock}</option>
-                </select>
-              </Field>
-              <Field label={t.settings.charger.minCurrent}>
-                <NumberField
-                  min={6}
-                  max={16}
-                  value={form.charger.min_current_a}
-                  onChange={(v) => patch("charger", { min_current_a: v })}
-                  className={inputCls}
-                />
-              </Field>
-              <Field label={t.settings.charger.maxCurrent}>
-                <NumberField
-                  min={6}
-                  max={32}
-                  value={form.charger.max_current_a}
-                  onChange={(v) => patch("charger", { max_current_a: v })}
-                  className={inputCls}
-                />
-              </Field>
-              <Field label={t.settings.charger.defaultPhases}>
-                <select
-                  value={form.charger.default_phases}
-                  onChange={(e) => patch("charger", { default_phases: Number(e.target.value) })}
-                  className={inputCls}
-                >
-                  <option value={3}>{t.settings.charger.phases3}</option>
-                  <option value={1}>{t.settings.charger.phases1}</option>
-                </select>
-              </Field>
-            </div>
-          </section>
-
-          <OcppSettings
-            snapshot={snapshot}
-            charger={form.charger}
-            shadowMode={form.smart.shadow_mode}
-            onChange={(p) => patch("charger", p)}
-            timeZone={timeZone}
-          />
-
-          {form.charger.driver === "ha_entity" && (
-            <section className="evcc-card rounded-2xl p-5">
-              <h3 className="mb-4 text-sm font-semibold">{t.settings.charger.haFallbackTitle}</h3>
-              <div className="grid gap-4 sm:grid-cols-2">
-                <EntityPicker
-                  label={t.settings.charger.haSwitch}
-                  value={form.charger.ha_switch_entity}
-                  onChange={(v) => patch("charger", { ha_switch_entity: v })}
-                  entities={haEntities}
-                  categories={["switch", "input_boolean"]}
-                />
-                <EntityPicker
-                  label={t.settings.charger.haCurrent}
-                  value={form.charger.ha_current_entity}
-                  onChange={(v) => patch("charger", { ha_current_entity: v })}
-                  entities={haEntities}
-                  categories={["number", "input_number"]}
-                />
-                <EntityPicker
-                  label={t.settings.charger.haPower}
-                  value={form.charger.ha_power_entity}
-                  onChange={(v) => patch("charger", { ha_power_entity: v })}
-                  entities={haEntities}
-                  categories={["power", "sensor"]}
-                />
-                <EntityPicker
-                  label={fi ? "Laturin energiamittari (Wh tai kWh)" : "Charger energy meter (Wh or kWh)"}
-                  value={form.charger.ha_energy_entity}
-                  onChange={(v) => patch("charger", { ha_energy_entity: v })}
-                  entities={haEntities} categories={["sensor"]}
-                />
-                <EntityPicker
-                  label={t.settings.charger.haStatus}
-                  value={form.charger.ha_status_entity}
-                  onChange={(v) => patch("charger", { ha_status_entity: v })}
-                  entities={haEntities}
-                  categories={["sensor"]}
-                />
-              </div>
-            </section>
-          )}
-        </div>
+        <ChargerSection form={form} patch={patch} entities={haEntities} snapshot={snapshot}
+          lanHost={hints.lan_host} timeZone={timeZone} />
       )}
 
       {/* TAB: Vehicles Manager */}

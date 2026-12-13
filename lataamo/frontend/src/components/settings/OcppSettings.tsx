@@ -4,10 +4,51 @@ import { api } from "../../api/client";
 import { formatDuration, formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { NumberField } from "../NumberField";
-import { Field, inputCls } from "./Field";
+import { Advanced, CheckField, Field, inputCls } from "./Field";
 import type { AppSettings, LiveSnapshot, OcppPauseStrategy } from "../../types/api";
 
 type Charger = AppSettings["charger"];
+
+/** Status pill, URL to enter in the charger, LAN hint and charge point ID. */
+export function OcppConnect({ charger, diag, lanHost, onChange, onIdBlur }: {
+  charger: Charger;
+  diag: LiveSnapshot["ocpp_diagnostics"] | undefined;
+  lanHost?: string | null;
+  onChange: (partial: Partial<Charger>) => void;
+  onIdBlur?: () => void;
+}) {
+  const { t } = useI18n();
+  const host = lanHost ?? (window.location.hostname || "localhost");
+  const url = `${diag?.secure ? "wss" : "ws"}://${host}:${diag?.port ?? 8887}/${charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
+  return (
+    <div className="space-y-3">
+      <span
+        role="status"
+        className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${
+          diag?.connected ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300" : "evcc-inset text-slate-500"
+        }`}
+      >
+        {diag?.connected
+          ? `✓ ${t.setup.ocppConnected}: ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
+          : t.setup.ocppWaiting}
+      </span>
+      <div>
+        <div className="evcc-inset rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
+          <span className="break-all">{url}</span>
+        </div>
+        <p className="mt-1 text-caption text-slate-500">{t.settings.lanHint}</p>
+      </div>
+      <Field {...t.fields.chargePointId}>
+        <input
+          value={charger.ocpp_charge_point_id}
+          onChange={(e) => onChange({ ocpp_charge_point_id: e.target.value })}
+          onBlur={onIdBlur}
+          className={inputCls}
+        />
+      </Field>
+    </div>
+  );
+}
 
 export function OcppSettings({
   snapshot,
@@ -15,12 +56,14 @@ export function OcppSettings({
   shadowMode,
   onChange,
   timeZone,
+  lanHost,
 }: {
   snapshot: LiveSnapshot | null;
   charger: Charger;
   shadowMode: boolean;
   onChange: (partial: Partial<Charger>) => void;
   timeZone?: string;
+  lanHost?: string | null;
 }) {
   const { t, lang, locale } = useI18n();
   const fi = lang === "fi";
@@ -44,8 +87,6 @@ export function OcppSettings({
   };
 
   const diag = snapshot?.ocpp_diagnostics;
-  const host = window.location.hostname || "localhost";
-  const ocppPort = diag?.port ?? 8887;
   const canTest = diag?.connected && !ocppBusy && charger.driver === "ocpp"
     && !shadowMode && !snapshot?.shadow_mode && charger.ocpp_charge_point_id === diag.charge_point_id;
   const caps = diag?.capabilities;
@@ -53,35 +94,14 @@ export function OcppSettings({
     year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
   }) : "—";
   const amps = (value?: number | null) => value == null ? "—" : value.toLocaleString(locale) + " A";
-  const ocppUrl = `${diag?.secure ? "wss" : "ws"}://${host}:${ocppPort}/${charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
 
   return (
     <section className="evcc-card rounded-2xl p-5">
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <div>
-          <h3 className="text-sm font-semibold">{t.settings.charger.ocppTitle}</h3>
-          <p className="text-xs text-slate-500">{t.settings.charger.ocppHelp}</p>
-        </div>
-        <span
-          className={`rounded-full px-3 py-1 text-xs font-medium ${
-            diag?.connected
-              ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300"
-              : "evcc-inset text-slate-500"
-          }`}
-        >
-          {diag?.connected
-            ? `${t.settings.charger.connectedPrefix}: ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
-            : !diag?.listening ? (fi ? "Pois käytöstä" : "Disabled")
-            : `${t.settings.charger.waitingPrefix} :${ocppPort} — ${t.settings.charger.waitingSuffix}`}
-        </span>
-      </div>
+      <h3 className="mb-3 text-sm font-semibold">{t.settings.charger.ocppTitle}</h3>
+      <OcppConnect charger={charger} diag={diag} lanHost={lanHost} onChange={onChange} />
 
-      <div className="evcc-inset mb-4 rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
-        <span className="break-all">{ocppUrl}</span>
-      </div>
-      <div className="mb-4 flex flex-wrap items-end gap-4 text-xs">
-        <label className="min-w-44">
-          <span className="mb-1 block text-slate-500">{fi ? "Protokolla" : "Protocol"}</span>
+      <div className="mt-4 grid gap-4 sm:grid-cols-3">
+        <Field {...t.fields.ocppProtocol}>
           <select className={inputCls} value={charger.ocpp_protocol}
             onChange={e => onChange({ ocpp_protocol: e.target.value as Charger["ocpp_protocol"] })}>
             <option value="auto">{fi ? "Automaattinen" : "Automatic"}</option>
@@ -89,26 +109,8 @@ export function OcppSettings({
             <option value="ocpp2.0.1">OCPP 2.0.1</option>
             <option value="ocpp2.1">OCPP 2.1 ({fi ? "kokeellinen" : "experimental"})</option>
           </select>
-        </label>
-        {charger.ocpp_protocol === "auto" && (
-          <label className="flex items-center gap-2 py-2">
-            <input type="checkbox" checked={charger.ocpp_experimental_21}
-              onChange={e => onChange({ ocpp_experimental_21: e.target.checked })} />
-            {fi ? "Salli kokeellinen OCPP 2.1" : "Allow experimental OCPP 2.1"}
-          </label>
-        )}
-        <p className="py-2 text-slate-500">{fi ? "Käytössä" : "Enabled"} · {diag?.supported_protocols?.join(", ")}</p>
-      </div>
-
-      <div className="grid gap-4 sm:grid-cols-3">
-        <Field label={t.settings.charger.chargePointId}>
-          <input
-            value={charger.ocpp_charge_point_id}
-            onChange={(e) => onChange({ ocpp_charge_point_id: e.target.value })}
-            className={inputCls}
-          />
         </Field>
-        <Field label={t.settings.charger.pauseStrategy}>
+        <Field {...t.fields.pauseStrategy}>
           <select
             value={charger.ocpp_pause_strategy}
             onChange={(e) => onChange({ ocpp_pause_strategy: e.target.value as OcppPauseStrategy })}
@@ -118,7 +120,7 @@ export function OcppSettings({
             <option value="remote_stop">{t.settings.charger.pauseRemoteStop}</option>
           </select>
         </Field>
-        <Field label={t.settings.charger.meterInterval}>
+        <Field {...t.fields.meterInterval}>
           <NumberField
             min={5}
             max={120}
@@ -127,6 +129,20 @@ export function OcppSettings({
             className={inputCls}
           />
         </Field>
+      </div>
+      {diag?.supported_protocols && (
+        <p className="mt-2 text-xs text-slate-500">{fi ? "Käytössä" : "Enabled"} · {diag.supported_protocols.join(", ")}</p>
+      )}
+      <div className="mt-4">
+        <Advanced>
+          <Field {...t.fields.ocppIdTag}>
+            <input value={charger.ocpp_id_tag} onChange={(e) => onChange({ ocpp_id_tag: e.target.value })} className={inputCls} />
+          </Field>
+          {charger.ocpp_protocol === "auto" && (
+            <CheckField {...t.fields.ocppExperimental21} checked={charger.ocpp_experimental_21}
+              onChange={(v) => onChange({ ocpp_experimental_21: v })} />
+          )}
+        </Advanced>
       </div>
 
       {diag?.connected && (

@@ -33,7 +33,17 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   return res.json() as Promise<T>;
 }
 
+export type ReplayMetrics = {
+  cost: number; solar: number; kwh: number; grid: number; export: number;
+  starts: number; stops: number; net: number; met: boolean | null;
+};
+export type ReplayRun = {
+  start: string; departure: string; shadow: boolean; samples: number;
+  needed: number; observed: ReplayMetrics; simulated: ReplayMetrics;
+};
+
 export const api = {
+  replay: () => apiFetch<{runs:ReplayRun[]}>("./api/replay?days=28"),
   getStatus: () => apiFetch<LiveSnapshot>("./api/status"),
   setMode: (mode: ChargeMode) =>
     apiFetch<LiveSnapshot>("./api/mode", {
@@ -122,6 +132,8 @@ export const api = {
       `./api/sessions/export.csv?period=${encodeURIComponent(period)}&vehicle_id=${encodeURIComponent(vehicle_id)}`
     ),
   getSettings: () => apiFetch<AppSettings>("./api/settings"),
+  appearance: (patch: Partial<Pick<AppSettings["site"], "language" | "theme">>) =>
+    apiFetch<AppSettings>("./api/settings/appearance", {method:"PATCH",body:JSON.stringify(patch)}),
   saveSettings: (settings: AppSettings) =>
     apiFetch<AppSettings>("./api/settings", {
       method: "PUT",

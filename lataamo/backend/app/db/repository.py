@@ -21,6 +21,7 @@ from app.db.models import (
     PriceSlotRow,
     SessionSampleRow,
     SettingsRow,
+    SiteSampleRow,
 )
 
 
@@ -114,6 +115,42 @@ class Repository:
     # ------------------------------------------------------------------
     # Price Slots
     # ------------------------------------------------------------------
+    async def record_site(self, now, telemetry, payload):
+        async with self.db.session_factory() as session:
+            session.add(
+                SiteSampleRow(
+                    timestamp=now,
+                    house_w=telemetry.house_power_w,
+                    solar_w=telemetry.solar_power_w if telemetry.solar_valid else None,
+                    forecast_w=payload.get("forecast"),
+                    payload=json.dumps(payload),
+                )
+            )
+            await session.execute(
+                delete(SiteSampleRow).where(SiteSampleRow.timestamp < now - timedelta(days=28))
+            )
+            await session.commit()
+
+    async def site_history(self, start, replay=False):
+        async with self.db.session_factory() as session:
+            columns = [
+                SiteSampleRow.timestamp,
+                SiteSampleRow.house_w,
+                SiteSampleRow.solar_w,
+                SiteSampleRow.forecast_w,
+            ]
+            if replay:
+                columns.append(SiteSampleRow.payload)
+            rows = await session.execute(
+                select(*columns)
+                .where(SiteSampleRow.timestamp >= start)
+                .order_by(SiteSampleRow.timestamp)
+            )
+            return [
+                (_ensure_utc(t), house, solar, forecast, *payload)
+                for t, house, solar, forecast, *payload in rows
+            ]
+
     async def upsert_price_slots(self, slots: list[PriceSlot]) -> None:
         if not slots:
             return
@@ -177,6 +214,12 @@ class Repository:
     # ------------------------------------------------------------------
     # Charging Sessions
     # ------------------------------------------------------------------
+    async def get_session_meter(self, session_id: int) -> float | None:
+        async with self.db.session_factory() as session:
+            return await session.scalar(
+                select(ChargingSessionRow.meter_end_wh).where(ChargingSessionRow.id == session_id)
+            )
+
     async def get_active_session(self) -> SessionSummary | None:
         async with self.db.session_factory() as session:
             result = await session.execute(
@@ -282,7 +325,8 @@ class Repository:
             row.solar_kwh += solar_kwh_delta
             row.grid_kwh += grid_kwh_delta
             row.total_cost += cost_delta
-            row.meter_end_wh = max(row.meter_end_wh, meter_wh)
+            if meter_wh > 0:
+                row.meter_end_wh = meter_wh
             row.baseline_immediate_cost = baseline_immediate_cost
             if end_soc_pct is not None:
                 row.end_soc_pct = end_soc_pct
@@ -458,9 +502,7 @@ class Repository:
     async def list_control_events(self, limit: int = 100) -> list[ControlEventRecord]:
         async with self.db.session_factory() as session:
             result = await session.execute(
-                select(ControlEventRow)
-                .order_by(desc(ControlEventRow.timestamp))
-                .limit(limit)
+                select(ControlEventRow).order_by(desc(ControlEventRow.timestamp)).limit(limit)
             )
             rows = result.scalars().all()
             return [

@@ -29,6 +29,7 @@ export function PriceScheduleChart({
       const avgSolar =
         chunk.reduce((a, c) => a + (c.predicted_solar_w ?? 0), 0) / chunk.length;
       grouped.push({
+        known: chunk.every(s => s.known),
         slot_start: chunk[0].slot_start,
         slot_end: chunk[chunk.length - 1].slot_end,
         spot_price_c_kwh: Number(avgSpot.toFixed(2)),
@@ -98,8 +99,8 @@ export function PriceScheduleChart({
               <strong className="text-slate-900 dark:text-slate-100">
                 {hovered.total_price_c_kwh.toFixed(2)} {t.energy.priceUnit}
               </strong>{" "}
-              ({t.chart.spot} {hovered.spot_price_c_kwh.toFixed(2)} + {t.chart.fees}{" "}
-              {hovered.fees_c_kwh.toFixed(2)})
+              {hovered.known ? <>({t.chart.spot} {hovered.spot_price_c_kwh.toFixed(2)} + {t.chart.fees}{" "}
+              {hovered.fees_c_kwh.toFixed(2)})</> : "≈"}
               {(hovered.predicted_solar_w ?? 0) > 50 && (
                 <>
                   {" "}
@@ -190,7 +191,7 @@ export function PriceScheduleChart({
               >
                 <div
                   className={`w-full rounded-t-sm transition-all ${barColor}`}
-                  style={{ height: `${heightPct}%` }}
+                  style={{ height: `${heightPct}%`, opacity: bar.known ? 1 : .35 }}
                 />
               </div>
             );

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Activity, History, Moon, Settings, Sun, TrendingUp, Wifi, WifiOff } from "lucide-react";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
+import { Outlook } from "./components/Outlook";
 import { Energyflow } from "./components/Energyflow";
 import { LoadpointCard } from "./components/LoadpointCard";
 import { SessionHistory } from "./components/SessionHistory";
@@ -77,7 +78,7 @@ export default function App() {
     if (settings) {
       const updated: AppSettings = { ...settings, site: { ...settings.site, language: next } };
       setSettings(updated);
-      api.saveSettings(updated).catch(() => {});
+      api.appearance({language:next}).then(setSettings).catch(refreshAuxiliary);
     }
   };
 
@@ -92,7 +93,7 @@ export default function App() {
     if (settings) {
       const updated: AppSettings = { ...settings, site: { ...settings.site, theme: next } };
       setSettings(updated);
-      api.saveSettings(updated).catch(() => {});
+      api.appearance({theme:next}).then(setSettings).catch(refreshAuxiliary);
     }
   };
 
@@ -207,6 +208,9 @@ export default function App() {
 
         {page === "dashboard" && snapshot && (
           <div className="space-y-5">
+            {snapshot.shadow_mode && <div role="status" className="evcc-card rounded-xl border border-amber-400 px-4 py-3 text-sm">
+              {lang==="fi" ? "Varjotila · Lataamo ei ohjaa laitteita" : "Shadow mode · All control decisions are simulated"}
+            </div>}
             <Energyflow
               snapshot={snapshot}
               settings={settings}
@@ -225,6 +229,7 @@ export default function App() {
               onOpenSmartCostModal={() => setModal("cost")}
               onOpenSavingsModal={() => setModal("savings")}
             />
+            {prices && <Outlook prices={prices} snapshot={snapshot} />}
           </div>
         )}
 

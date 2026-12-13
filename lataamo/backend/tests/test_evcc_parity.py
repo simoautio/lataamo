@@ -2,6 +2,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 
+from fastapi.testclient import TestClient
+
+from app.config import runtime_config
 from app.core.clock import ManualClock
 from app.core.models import (
     AppSettings,
@@ -18,7 +21,6 @@ from app.core.models import (
 from app.core.planner import compute_charge_plan
 from app.core.state_machine import ControlStateMachine
 from app.main import create_app
-from fastapi.testclient import TestClient
 
 
 def _slots(start: datetime, prices: list[float]) -> list[PriceSlot]:
@@ -147,9 +149,12 @@ def test_repeating_weekly_plan_and_continuous_and_late_strategies() -> None:
     assert plan_late.estimated_finish_at == datetime(2026, 12, 14, 6, 0, tzinfo=UTC)
 
 
-def test_api_vehicle_limits_preview_logs_and_csv_export(tmp_path) -> None:
+def test_api_vehicle_limits_preview_logs_and_csv_export(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
     app = create_app(db_path=tmp_path / "parity.db", enable_ocpp=False)
     with TestClient(app) as client:
+        assert client.get("/api/settings").status_code == 401
+        client.auth = ("lataamo", "test")
         # Vehicle selection & Limit SoC update
         r1 = client.patch("/api/vehicle/limits", json={"limit_soc_pct": 85, "min_soc_pct": 15})
         assert r1.status_code == 200

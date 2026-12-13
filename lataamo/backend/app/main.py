@@ -6,11 +6,12 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import FastAPI, Request, Response
-from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse
+from fastapi.exceptions import RequestValidationError
+from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import routes_prices, routes_sessions, routes_settings, routes_status, ws
+from app.api.access import authorized
 from app.config import runtime_config
 from app.core.controller import ChargingController
 from app.core.log_buffer import memory_log_handler
@@ -82,23 +83,22 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
             await controller.stop()
             await db.close()
 
-    app = FastAPI(title="Lataamo Smart EV Charger Controller", version="0.1.0", lifespan=lifespan)
+    app = FastAPI(title="Lataamo Smart EV Charger Controller", version="0.3.0", lifespan=lifespan)
 
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_credentials=True,
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    @app.exception_handler(RequestValidationError)
+    async def invalid_input(request, exc):
+        return JSONResponse(status_code=422, content={"detail": [
+            {"loc": e["loc"], "msg": e["msg"]} for e in exc.errors()
+        ]})
 
-    # Allow embedding cleanly inside Home Assistant iframe / Webpage dashboard cards
     @app.middleware("http")
-    async def allow_ha_iframe(request: Request, call_next) -> Response:
+    async def access(request: Request, call_next) -> Response:
+        if not authorized(request):
+            return Response("Sign in as lataamo. Standalone requires LATAAMO_PASSWORD.",
+                            status_code=401, headers={"WWW-Authenticate": 'Basic realm="Lataamo"'})
         response = await call_next(request)
-        if "x-frame-options" in response.headers:
-            del response.headers["x-frame-options"]
-        response.headers["Content-Security-Policy"] = "frame-ancestors *"
+        response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
+        response.headers["Cache-Control"] = "no-store"
         return response
 
     app.include_router(routes_status.router)
@@ -120,8 +120,8 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
         async def serve_spa(full_path: str) -> Response:
             if full_path.startswith("api/"):
                 return Response(status_code=404)
-            candidate = static_dir / full_path
-            if full_path and candidate.is_file():
+            candidate = (static_dir / full_path).resolve()
+            if full_path and candidate.is_relative_to(static_dir.resolve()) and candidate.is_file():
                 return FileResponse(candidate)
             return FileResponse(static_dir / "index.html")
 

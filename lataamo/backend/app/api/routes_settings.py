@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+from typing import Literal
+
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
 from app.core.models import AppSettings
@@ -23,22 +25,62 @@ class OcppCommandRequest(BaseModel):
     action: str
 
 
+def public_settings(settings: AppSettings) -> AppSettings:
+    result = settings.model_copy(deep=True)
+    result.home_assistant.token = ""
+    result.mqtt.password = ""
+    return result
+
+
 @router.get("", response_model=AppSettings)
 async def get_settings(request: Request) -> AppSettings:
-    return request.app.state.controller.settings
+    return public_settings(request.app.state.controller.settings)
 
 
 @router.put("", response_model=AppSettings)
 async def put_settings(body: AppSettings, request: Request) -> AppSettings:
     controller = request.app.state.controller
-    return await controller.update_settings(body)
+    old = controller.settings
+    body.battery.discharge_lock_owned = old.battery.discharge_lock_owned
+    if body.home_assistant.url == old.home_assistant.url and not body.home_assistant.token:
+        body.home_assistant.token = old.home_assistant.token
+    if (body.mqtt.host, body.mqtt.port, body.mqtt.username) == (
+        old.mqtt.host,
+        old.mqtt.port,
+        old.mqtt.username,
+    ) and not body.mqtt.password:
+        body.mqtt.password = old.mqtt.password
+    return public_settings(await controller.update_settings(body))
+
+
+class Appearance(BaseModel):
+    language: Literal["fi", "en"] | None = None
+    theme: Literal["light", "dark", "system"] | None = None
+
+
+@router.patch("/appearance")
+async def appearance(body: Appearance, request: Request) -> AppSettings:
+    controller = request.app.state.controller
+    updated = controller.settings.model_copy(deep=True)
+    if body.language:
+        updated.site.language = body.language
+    if body.theme:
+        updated.site.theme = body.theme
+    return public_settings(await controller.update_settings(updated))
 
 
 @router.post("/validate-ha")
 async def validate_ha(body: ValidateHARequest, request: Request) -> dict:
     ha_client = request.app.state.controller.ha_client
     return await ha_client.validate_connection_and_entities(
-        url=body.url, token=body.token, entities=body.entities
+        url=body.url,
+        token=body.token
+        or (
+            request.app.state.controller.settings.home_assistant.token
+            if body.url == request.app.state.controller.settings.home_assistant.url
+            else ""
+        ),
+        entities=body.entities,
     )
 
 
@@ -59,6 +101,8 @@ async def autodetect_ha_entities(body: HaCredentialsRequest, request: Request) -
 @router.post("/ocpp/command")
 async def ocpp_commissioning_command(body: OcppCommandRequest, request: Request) -> dict:
     controller = request.app.state.controller
+    if controller.settings.smart.shadow_mode:
+        raise HTTPException(409, "Shadow mode is read-only")
     ocpp_drv = controller.ocpp_driver
     if ocpp_drv is None:
         return {"ok": False, "message": "OCPP driver not initialized"}

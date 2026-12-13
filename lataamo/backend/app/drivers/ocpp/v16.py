@@ -320,7 +320,7 @@ class WallboxOcpp16Handler(BaseChargePoint16):
         now = datetime.now(UTC)
         async with self._cmd_lock:
             # Rate limit non-urgent identical or rapid updates to protect Wallbox flash/relays
-            if not urgent and self._last_sent_amps == target_a:
+            if not urgent and self._last_sent_amps == target_a and self.offered_current_a == target_a:
                 return True
             if (
                 not urgent
@@ -328,7 +328,7 @@ class WallboxOcpp16Handler(BaseChargePoint16):
                 and (now - self._last_profile_sent_at).total_seconds()
                 < settings.control.min_profile_interval_s
                 and self._last_sent_amps is not None
-                and (target_a > 0) == (self._last_sent_amps > 0)
+                and 0 < self._last_sent_amps < target_a
             ):
                 return True
 
@@ -346,6 +346,8 @@ class WallboxOcpp16Handler(BaseChargePoint16):
                             "RemoteStopTransaction",
                             f"tx={self.transaction_id} -> {resp.status}",
                         )
+                        if str(resp.status).lower() != "accepted":
+                            return False
                         self._last_sent_amps = 0
                         self._last_profile_sent_at = now
                         self.offered_current_a = 0
@@ -375,8 +377,11 @@ class WallboxOcpp16Handler(BaseChargePoint16):
                         "RemoteStartTransaction",
                         f"idTag={settings.charger.ocpp_id_tag} -> {start_resp.status}",
                     )
+                    if str(start_resp.status).lower() != "accepted":
+                        return False
                 except Exception as exc:
                     self._log.add("sys", "RemoteStartTransaction", f"error: {exc}")
+                    return False
 
             # Primary Wallbox Pulsar Plus current limiting: SetChargingProfile
             use_tx_profile = self.transaction_id is not None

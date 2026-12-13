@@ -22,7 +22,6 @@ SLOT_HOURS = SLOT_MINUTES / 60.0
 class _GridCandidate:
     slot_start: datetime
     effective_price_c_kwh: float
-    grid_price_c_kwh: float
     capacity_kwh: float
     is_known: bool
 
@@ -56,7 +55,7 @@ def resolve_departure_time(departure_str: str, now_utc: datetime, tz_name: str) 
     minute = int(parts[1]) if len(parts) > 1 else 0
     now_local = now_utc.astimezone(tz)
     candidate_local = datetime.combine(now_local.date(), time(hour, minute), tzinfo=tz)
-    if candidate_local <= now_local + timedelta(minutes=5):
+    if candidate_local <= now_local:
         candidate_local = datetime.combine(
             now_local.date() + timedelta(days=1),
             time(hour, minute),
@@ -65,9 +64,7 @@ def resolve_departure_time(departure_str: str, now_utc: datetime, tz_name: str) 
     return candidate_local.astimezone(UTC)
 
 
-def _next_repeating_departure(
-    plan: RepeatingPlan, now_utc: datetime, tz_name: str
-) -> datetime | None:
+def _next_repeating_departure(plan: RepeatingPlan, now_utc: datetime, tz_name: str) -> datetime | None:
     if not plan.active or not plan.weekdays:
         return None
     tz = ZoneInfo(tz_name)
@@ -81,7 +78,7 @@ def _next_repeating_departure(
         if cand_date.weekday() not in plan.weekdays:
             continue
         cand_local = datetime.combine(cand_date, time(hour, minute), tzinfo=tz)
-        if cand_local > now_local + timedelta(minutes=5):
+        if cand_local > now_local:
             return cand_local.astimezone(UTC)
     return None
 
@@ -129,6 +126,7 @@ def compute_effective_slot_price(
     predicted_solar_w: float,
     charge_power_kw: float,
     settings: AppSettings,
+    feedin_c: float = 0,
 ) -> tuple[float, float]:
     if not settings.smart.solar_forecast_enabled or predicted_solar_w <= 0 or charge_power_kw <= 0:
         return round(grid_price_c_kwh, 3), 0.0
@@ -140,75 +138,16 @@ def compute_effective_slot_price(
         return round(grid_price_c_kwh, 3), 0.0
 
     grid_fraction = max(0.0, (charge_power_kw - surplus_kw) / charge_power_kw)
-    effective_c = grid_price_c_kwh * grid_fraction
+    effective_c = grid_price_c_kwh * grid_fraction + feedin_c * (1 - grid_fraction)
     return round(effective_c, 3), surplus_kw
 
 
-def _select_slots_by_strategy(
-    candidates: list[_GridCandidate],
-    needed_kwh: float,
-    strategy: PlanStrategy,
-) -> tuple[list[_GridCandidate], float, float]:
-    """Return (chosen_slots_sorted_by_time, remaining_unfilled_kwh, est_cost_cents)."""
-    if not candidates or needed_kwh <= 1e-6:
-        return [], max(0.0, needed_kwh), 0.0
-
-    if strategy == PlanStrategy.LATE:
-        # Fill backwards from departure so battery finishes warm right at departure
-        chosen: list[_GridCandidate] = []
-        remaining = needed_kwh
-        est_cents = 0.0
-        for cand in reversed(candidates):
-            if remaining <= 1e-6:
-                break
-            chosen.append(cand)
-            e = min(cand.capacity_kwh, remaining)
-            est_cents += e * cand.effective_price_c_kwh
-            remaining = max(0.0, remaining - e)
-        chosen.sort(key=lambda c: c.slot_start)
-        return chosen, remaining, est_cents
-
-    if strategy == PlanStrategy.CONTINUOUS:
-        # Find cheapest contiguous window that satisfies needed_kwh
-        n = len(candidates)
-        best_cost = float("inf")
-        best_window: list[_GridCandidate] | None = None
-        for i in range(n):
-            acc_kwh = 0.0
-            acc_cents = 0.0
-            win: list[_GridCandidate] = []
-            for j in range(i, n):
-                c = candidates[j]
-                win.append(c)
-                take = min(c.capacity_kwh, needed_kwh - acc_kwh)
-                acc_cents += take * c.effective_price_c_kwh
-                acc_kwh += take
-                if acc_kwh >= needed_kwh - 1e-6:
-                    if acc_cents < best_cost:
-                        best_cost = acc_cents
-                        best_window = win
-                    break
-        if best_window is not None:
-            return best_window, 0.0, best_cost
-        # Not enough total capacity -> take all
-        total_cap = sum(c.capacity_kwh for c in candidates)
-        est_cents = sum(c.capacity_kwh * c.effective_price_c_kwh for c in candidates)
-        return list(candidates), max(0.0, needed_kwh - total_cap), est_cents
-
-    # Default: CHEAPEST (split across lowest effective-cost 15-min slots)
-    ranked = sorted(candidates, key=lambda c: (c.effective_price_c_kwh, c.slot_start))
-    chosen = []
-    remaining = needed_kwh
-    est_cents = 0.0
-    for cand in ranked:
-        if remaining <= 1e-6:
-            break
-        chosen.append(cand)
-        e = min(cand.capacity_kwh, remaining)
-        est_cents += e * cand.effective_price_c_kwh
-        remaining = max(0.0, remaining - e)
-    chosen.sort(key=lambda c: c.slot_start)
-    return chosen, remaining, est_cents
+def estimate_price(prices: list[PriceSlot], fallback: float) -> float:
+    known = sorted(p.total_price_c_kwh for p in prices)
+    if not known:
+        return fallback
+    # Shrink the lower quartile toward the configured estimate until prices arrive.
+    return (known[len(known) // 4] + fallback) / 2
 
 
 def compute_charge_plan(
@@ -219,8 +158,18 @@ def compute_charge_plan(
     vehicle_soc_pct: float | None,
     active_phases: int,
     solar_forecast_w_by_slot: dict[datetime, float] | None = None,
+    *,
+    house_by_slot: dict[datetime, float] | None = None,
+    current_limit_a: int | None = None,
+    actual_surplus_w: float | None = None,
+    calibrated: bool = False,
+    measured_limit_a: int | None = None,
 ) -> ChargePlan:
     goal = resolve_active_goal(now_utc, settings)
+    if goal is not None and goal.departure_utc > now_utc + timedelta(days=8):
+        return ChargePlan(
+            generated_at=now_utc, deadline_warning=True, message="Departure exceeds 8 days"
+        )
     if goal is None:
         return ChargePlan(generated_at=now_utc, message="Departure planner disabled")
 
@@ -234,13 +183,20 @@ def compute_charge_plan(
             target_kwh_total = (goal.target_value / 100.0) * battery_capacity_kwh
             battery_kwh_remaining = (delta_soc / 100.0) * battery_capacity_kwh
         else:
-            target_kwh_total = (goal.target_value / 100.0) * battery_capacity_kwh
-            battery_kwh_remaining = max(0.0, target_kwh_total - session_kwh_charged)
+            return ChargePlan(
+                generated_at=now_utc,
+                departure_at=goal.departure_utc,
+                target_value=goal.target_value,
+                deadline_warning=True,
+                message="Vehicle SoC unavailable. Select a kWh goal.",
+            )
     else:
         target_kwh_total = goal.target_value
-        battery_kwh_remaining = max(0.0, target_kwh_total - session_kwh_charged)
+        battery_kwh_remaining = max(
+            0.0, target_kwh_total - session_kwh_charged * smart.charging_efficiency
+        )
 
-    if battery_kwh_remaining <= 0.05:
+    if battery_kwh_remaining <= 0.001:
         return ChargePlan(
             generated_at=now_utc,
             departure_at=goal.departure_utc,
@@ -257,127 +213,138 @@ def compute_charge_plan(
     total_kwh_needed = battery_kwh_remaining / smart.charging_efficiency
 
     max_a = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
-    safe_amps = min(
+    max_a = min(
         max_a,
-        max(
-            settings.charger.min_current_a,
-            int(settings.site.main_fuse_a * settings.site.fuse_safety_margin),
-        ),
+        measured_limit_a or max_a,
+        int(settings.site.main_fuse_a * settings.site.fuse_safety_margin),
     )
-    phases = max(1, min(3, active_phases or settings.charger.default_phases))
-    charge_power_kw = (safe_amps * settings.site.nominal_voltage_v * phases) / 1000.0
-    min_ev_kw = (settings.charger.min_current_a * settings.site.nominal_voltage_v * phases) / 1000.0
-    kwh_per_slot = charge_power_kw * SLOT_HOURS
-
-    current_slot_start = floor_to_slot(now_utc)
-    slot_lookup: dict[datetime, PriceSlot] = {
-        floor_to_slot(s.slot_start): s for s in price_slots
-    }
-
-    known_prices = [s.total_price_c_kwh for s in price_slots if s.slot_start >= current_slot_start]
-    if known_prices:
-        sorted_known = sorted(known_prices)
-        q25 = sorted_known[max(0, len(sorted_known) // 4 - 1)]
-        unknown_slot_price = min(settings.tariff.fallback_night_price_c, q25)
-    else:
-        unknown_slot_price = settings.tariff.fallback_night_price_c
-
-    solar_forecast = solar_forecast_w_by_slot or {}
-    expected_free_solar_kwh = 0.0
-    awaiting_tomorrow = False
-    effective_price_map: dict[datetime, float] = {}
-    candidates: list[_GridCandidate] = []
-
-    cursor = current_slot_start
+    min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
+    kw_per_a = settings.site.nominal_voltage_v * max(1, min(3, active_phases)) / 1000
+    start = floor_to_slot(now_utc)
+    step = timedelta(minutes=SLOT_MINUTES)
+    prices = {floor_to_slot(p.slot_start): p for p in price_slots if p.slot_end > now_utc}
+    estimate = estimate_price(list(prices.values()), settings.tariff.fallback_night_price_c)
+    forecast = solar_forecast_w_by_slot or {}
+    house = house_by_slot or {}
+    durations = {}
+    rates = {}
+    surplus = {}
+    limits = {}
+    effective = {}
+    candidates = []
+    cursor = start
     while cursor < goal.departure_utc:
-        known = slot_lookup.get(cursor)
-        if known is not None:
-            grid_price_c = known.total_price_c_kwh
-            is_known = True
-        else:
-            awaiting_tomorrow = True
-            grid_price_c = unknown_slot_price
-            is_known = False
-
-        predicted_w = solar_forecast.get(cursor, 0.0) if smart.solar_forecast_enabled else 0.0
-        blended_price_c, surplus_kw = compute_effective_slot_price(
-            grid_price_c_kwh=grid_price_c,
-            predicted_solar_w=predicted_w,
-            charge_power_kw=charge_power_kw,
-            settings=settings,
+        hours = (min(cursor + step, goal.departure_utc) - max(cursor, now_utc)).total_seconds() / 3600
+        durations[cursor] = hours
+        price = prices.get(cursor)
+        buy = price.total_price_c_kwh if price else estimate
+        sell = (
+            price.feedin_price_c_kwh
+            if price
+            else settings.tariff.feedin_fixed_c
+            if settings.tariff.feedin_mode == "fixed"
+            else 0
         )
-        effective_price_map[cursor] = blended_price_c
-
-        if surplus_kw >= min_ev_kw:
-            free_kwh_here = min(surplus_kw, charge_power_kw) * SLOT_HOURS
-            expected_free_solar_kwh += free_kwh_here
-            topup_kw = max(0.0, charge_power_kw - surplus_kw)
-            if topup_kw > 0.25:
+        rates[cursor] = (buy, sell)
+        pv = (
+            forecast.get(cursor, 0) * (1 if calibrated else smart.solar_forecast_confidence)
+            if smart.solar_forecast_enabled
+            else 0
+        )
+        extra = (pv - house.get(cursor, smart.expected_house_baseload_w)) / 1000
+        if cursor == start and actual_surplus_w is not None:
+            extra = actual_surplus_w / 1000
+        # Forecast balanced house loads. Live phase measurements take precedence.
+        import_a = max(0, -extra) * 1000 / (settings.site.nominal_voltage_v * settings.site.site_phases)
+        limit = min(
+            max_a, math.floor(settings.site.main_fuse_a * settings.site.fuse_safety_margin - import_a)
+        )
+        if cursor == start and current_limit_a is not None:
+            limit = min(max_a, current_limit_a)
+        limit = limit if limit >= min_a else 0
+        limits[cursor] = limit
+        peak = limit * kw_per_a
+        solar = surplus[cursor] = max(0, min(peak, extra))
+        effective[cursor] = round(buy - (buy - sell) * solar / peak, 3) if peak else buy
+        # The first block includes the minimum legal current. Rank subsequent amps by marginal cost.
+        if limit:
+            base = min(limit, max(min_a, math.floor(solar / kw_per_a + 1e-8)))
+            if goal.strategy != PlanStrategy.CHEAPEST or sell >= buy or not solar:
+                base = limit
+            for low, high in ((0, base), (base, min(limit, base + 1)), (min(limit, base + 1), limit)):
+                if high <= low:
+                    continue
+                power = (high - low) * kw_per_a
+                solar_kw = min(power, max(0, solar - low * kw_per_a))
+                cost = buy + (sell - buy) * solar_kw / power
                 candidates.append(
-                    _GridCandidate(
-                        slot_start=cursor,
-                        effective_price_c_kwh=grid_price_c,
-                        grid_price_c_kwh=grid_price_c,
-                        capacity_kwh=topup_kw * SLOT_HOURS,
-                        is_known=is_known,
-                    )
+                    _GridCandidate(cursor, round(cost, 6), power * hours, price is not None)
                 )
-        else:
-            candidates.append(
-                _GridCandidate(
-                    slot_start=cursor,
-                    effective_price_c_kwh=blended_price_c,
-                    grid_price_c_kwh=grid_price_c,
-                    capacity_kwh=kwh_per_slot,
-                    is_known=is_known,
-                )
-            )
-        cursor += timedelta(minutes=SLOT_MINUTES)
+        cursor += step
 
-    usable_free_solar_kwh = min(total_kwh_needed, expected_free_solar_kwh)
-    net_kwh_to_schedule = max(0.0, total_kwh_needed - usable_free_solar_kwh)
+    def fill(rows):
+        left = total_kwh_needed
+        allocation = {}
+        cost = 0
+        for row in rows:
+            if left < 1e-8:
+                break
+            take = min(row.capacity_kwh, left)
+            allocation[row.slot_start] = allocation.get(row.slot_start, 0) + take
+            cost += take * row.effective_price_c_kwh
+            left -= take
+        return left, cost, allocation
 
-    if net_kwh_to_schedule <= 0.05:
-        return ChargePlan(
-            generated_at=now_utc,
-            departure_at=goal.departure_utc,
-            source_plan_id=goal.source_plan_id,
-            strategy=goal.strategy,
-            target_type=goal.target_type,
-            target_value=goal.target_value,
-            target_kwh_total=round(target_kwh_total, 2),
-            target_kwh_remaining=round(battery_kwh_remaining, 2),
-            expected_solar_kwh=round(usable_free_solar_kwh, 2),
-            slots_required=0,
-            effective_price_by_slot=effective_price_map,
-            awaiting_tomorrow_prices=awaiting_tomorrow,
-            message=f"Predicted solar surplus ({usable_free_solar_kwh:.1f} kWh) covers target",
+    if goal.strategy == PlanStrategy.LATE:
+        remaining, _, allocation = fill(reversed(candidates))
+    elif goal.strategy == PlanStrategy.CONTINUOUS:
+        remaining, _, allocation = min(
+            (fill(candidates[i:]) for i in range(len(candidates) or 1)),
+            key=lambda result: (round(result[0], 6), result[1]),
+        )
+    else:
+        remaining, _, allocation = fill(
+            sorted(candidates, key=lambda c: (c.effective_price_c_kwh, not c.is_known, c.slot_start))
         )
 
-    chosen, remaining, est_cost_cents = _select_slots_by_strategy(
-        candidates, net_kwh_to_schedule, goal.strategy
-    )
-
-    deadline_warning = remaining > 0.1
-    selected_starts = [c.slot_start for c in chosen]
-    is_current_planned = current_slot_start in selected_starts
-    future_planned = [s for s in selected_starts if s >= current_slot_start]
-    next_planned_start = future_planned[0] if future_planned else None
-    estimated_finish = (
-        selected_starts[-1] + timedelta(minutes=SLOT_MINUTES) if selected_starts else None
-    )
-    slots_required = math.ceil(net_kwh_to_schedule / kwh_per_slot)
-
-    msg = f"Scheduled {len(selected_starts)} slots ({net_kwh_to_schedule:.1f} kWh grid"
-    if usable_free_solar_kwh >= 0.2:
-        msg += f" + {usable_free_solar_kwh:.1f} kWh solar forecast)"
+    amps = {}
+    solar_kwh = cost_c = 0.0
+    grid_slots = []
+    for ts, energy in sorted(allocation.items()):
+        amps[ts] = min(limits[ts], max(min_a, math.ceil(energy / (durations[ts] * kw_per_a) - 1e-8)))
+        solar_energy = energy * min(1, surplus[ts] / (amps[ts] * kw_per_a))
+        if energy - solar_energy > 1e-6:
+            grid_slots.append(ts)
+        solar_kwh += solar_energy
+        buy, sell = rates[ts]
+        cost_c += solar_energy * sell + (energy - solar_energy) * buy
+    latest = goal.departure_utc
+    outstanding = total_kwh_needed
+    for ts in reversed(durations):
+        peak = kw_per_a * limits[ts]
+        if peak and outstanding <= durations[ts] * peak:
+            latest -= timedelta(hours=outstanding / peak)
+            break
+        outstanding -= durations[ts] * peak
+        latest -= timedelta(hours=durations[ts])
     else:
-        msg += ")"
-    if deadline_warning:
-        msg = f"Deadline tight: short by {remaining:.1f} kWh before departure"
-    elif awaiting_tomorrow:
-        msg += " — awaiting tomorrow's spot prices"
-
+        latest = now_utc - timedelta(hours=outstanding / (kw_per_a * max_a))
+    unknown = any(ts not in prices for ts in durations)
+    warning = remaining > 0.01
+    message = f"Short by {remaining:.2f} kWh" if warning else f"{len(amps)} charging intervals"
+    if unknown:
+        message += " · provisional prices"
+    immediate = total_kwh_needed
+    baseline = 0
+    for ts, hours in durations.items():
+        take = min(immediate, hours * kw_per_a * limits[ts])
+        buy, sell = rates[ts]
+        peak = kw_per_a * limits[ts]
+        solar_now = take * surplus[ts] / peak if peak else 0
+        baseline += (take - solar_now) * buy + solar_now * sell
+        immediate -= take
+        if immediate <= 0:
+            break
     return ChargePlan(
         generated_at=now_utc,
         departure_at=goal.departure_utc,
@@ -386,16 +353,22 @@ def compute_charge_plan(
         target_type=goal.target_type,
         target_value=goal.target_value,
         target_kwh_total=round(target_kwh_total, 2),
-        target_kwh_remaining=round(battery_kwh_remaining, 2),
-        expected_solar_kwh=round(usable_free_solar_kwh, 2),
-        slots_required=slots_required,
-        selected_slot_starts=selected_starts,
-        effective_price_by_slot=effective_price_map,
-        is_current_slot_planned=is_current_planned,
-        next_planned_start=next_planned_start,
-        estimated_finish_at=estimated_finish,
-        estimated_cost=round(est_cost_cents / 100.0, 3),
-        deadline_warning=deadline_warning,
-        awaiting_tomorrow_prices=awaiting_tomorrow,
-        message=msg,
+        target_kwh_remaining=round(battery_kwh_remaining, 3),
+        expected_solar_kwh=round(solar_kwh, 3),
+        grid_kwh=round(sum(allocation.values()) - solar_kwh, 3),
+        amps_by_slot=amps,
+        energy_by_slot=allocation,
+        latest_start=latest,
+        shortfall_kwh=round(remaining, 3),
+        slots_required=len(grid_slots),
+        selected_slot_starts=grid_slots,
+        effective_price_by_slot=effective,
+        is_current_slot_planned=start in amps,
+        next_planned_start=max(now_utc, min(amps)) if amps else None,
+        estimated_finish_at=min(goal.departure_utc, max(amps) + step) if amps else None,
+        estimated_cost=round(cost_c / 100, 3),
+        estimated_savings=round((baseline - cost_c) / 100, 3),
+        deadline_warning=warning,
+        awaiting_tomorrow_prices=unknown,
+        message=message,
     )

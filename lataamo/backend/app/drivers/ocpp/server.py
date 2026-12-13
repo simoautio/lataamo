@@ -77,6 +77,11 @@ class OcppChargerDriver(ChargerDriver):
         cp_id = path.strip("/").split("/")[-1] or "wallbox-pulsar"
         subprotocol = websocket.subprotocol or "ocpp1.6"
 
+        settings = self._get_settings()
+        if settings.smart.shadow_mode or cp_id != settings.charger.ocpp_charge_point_id:
+            await websocket.close(code=1008, reason="Charge point disabled or unconfigured")
+            return
+
         if subprotocol != "ocpp1.6":
             self._log.add("sys", "Reject", f"{cp_id}: unsupported subprotocol {subprotocol}")
             await websocket.close(code=1002, reason=f"Unsupported subprotocol: {subprotocol}")
@@ -123,8 +128,7 @@ class OcppChargerDriver(ChargerDriver):
         preferred_id = self._get_settings().charger.ocpp_charge_point_id.strip()
         if preferred_id and preferred_id in self._sessions:
             return self._sessions[preferred_id][0]
-        # Fall back to first connected charge point so plug-and-play works even if ID differs
-        return next(iter(self._sessions.values()))[0]
+        return None
 
     async def get_state(self) -> ChargerState:
         settings = self._get_settings()

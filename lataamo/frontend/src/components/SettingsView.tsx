@@ -68,7 +68,7 @@ export function SettingsView({
   useEffect(() => {
     api.getSettings().then((s) => {
       setForm(s);
-      if (s.home_assistant.enabled && s.home_assistant.url && s.home_assistant.token) {
+      if (s.home_assistant.enabled && s.home_assistant.url) {
         loadHaEntities(s.home_assistant.url, s.home_assistant.token);
       }
     });
@@ -351,13 +351,14 @@ export function SettingsView({
                 <input
                   type="password"
                   value={form.home_assistant.token}
+                  autoComplete="new-password"
                   onChange={(e) =>
                     setForm({
                       ...form,
                       home_assistant: { ...form.home_assistant, token: e.target.value },
                     })
                   }
-                  placeholder="Auto-filled in HA Add-on"
+                  placeholder={fi?"Tyhjä säilyttää nykyisen avaimen":"Leave blank to keep saved token"}
                   className={inputCls}
                 />
               </div>
@@ -527,6 +528,13 @@ export function SettingsView({
                   categories={["battery_soc", "sensor"]}
                   placeholder="sensor.battery_soc"
                 />
+                <EntityPicker
+                  label={fi ? "Purun esto (ON estää purun)" : "Discharge lock switch (ON blocks discharge)"}
+                  value={form.battery.discharge_lock_entity}
+                  onChange={v => setForm({...form,battery:{...form.battery,discharge_lock_entity:v}})}
+                  entities={haEntities} categories={["switch"]}
+                  placeholder="switch.inverter_discharge_lock"
+                />
                 <div>
                   <label className="mb-1 block text-xs text-slate-500">
                     {fi ? "Kapasiteetti (kWh)" : "Capacity (kWh)"}
@@ -554,12 +562,20 @@ export function SettingsView({
         <div className="space-y-5">
           <section className="evcc-card rounded-2xl p-5">
             <h3 className="mb-4 text-sm font-semibold">{t.settings.charger.sectionTitle}</h3>
+            <label className="mb-4 flex items-start gap-3 text-sm">
+              <input type="checkbox" checked={form.smart.shadow_mode}
+                onChange={e => setForm({...form, smart:{...form.smart, shadow_mode:e.target.checked},
+                  charger:{...form.charger,driver:e.target.checked ? "ha_entity" : form.charger.driver}})} />
+              {fi ? "Varjotila · Seuraa Home Assistantin latausantureita lähettämättä ohjauskomentoja. Poistaminen palauttaa ohjauksen."
+                  : "Shadow mode · Observe Home Assistant charger sensors without sending commands. Unchecking enables live control."}
+            </label>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
               <div>
                 <label className="mb-1 block text-xs text-slate-500">
                   {t.settings.charger.activeDriver}
                 </label>
                 <select
+                  disabled={form.smart.shadow_mode}
                   value={form.charger.driver}
                   onChange={(e) =>
                     setForm({
@@ -786,6 +802,12 @@ export function SettingsView({
                   onChange={(v) => setForm({ ...form, charger: { ...form.charger, ha_power_entity: v } })}
                   entities={haEntities}
                   categories={["power", "sensor"]}
+                />
+                <EntityPicker
+                  label={fi ? "Laturin energiamittari (Wh tai kWh)" : "Charger energy meter (Wh or kWh)"}
+                  value={form.charger.ha_energy_entity}
+                  onChange={v => setForm({...form, charger:{...form.charger,ha_energy_entity:v}})}
+                  entities={haEntities} categories={["sensor"]}
                 />
                 <EntityPicker
                   label={t.settings.charger.haStatus}
@@ -1341,6 +1363,7 @@ export function SettingsView({
               <input
                 type="password"
                 value={form.mqtt.password}
+                autoComplete="new-password"
                 onChange={(e) =>
                   setForm({ ...form, mqtt: { ...form.mqtt, password: e.target.value } })
                 }

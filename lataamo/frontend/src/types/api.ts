@@ -53,6 +53,7 @@ export interface HomeBatterySettings {
   buffer_start_soc_pct: number;
   boost_min_soc_pct: number;
   boost_active: boolean;
+  discharge_lock_entity: string;
   grid_charge_lock: boolean;
 }
 
@@ -64,6 +65,11 @@ export interface PriceSlot {
   total_price_c_kwh: number;
   feedin_price_c_kwh?: number;
   effective_price_c_kwh?: number;
+  known?: boolean;
+  planned_w?: number;
+  house_w?: number;
+  battery_soc?: number | null;
+  vehicle_soc?: number | null;
   predicted_solar_w?: number;
   source?: string;
   is_planned?: boolean;
@@ -116,6 +122,11 @@ export interface ChargePlan {
   target_kwh_total: number;
   target_kwh_remaining: number;
   expected_solar_kwh: number;
+  amps_by_slot: Record<string, number>;
+  grid_kwh: number;
+  latest_start: string | null;
+  shortfall_kwh: number;
+  estimated_savings: number;
   slots_required: number;
   selected_slot_starts: string[];
   is_current_slot_planned: boolean;
@@ -193,6 +204,8 @@ export interface OcppDiagnostics {
 }
 
 export interface LiveSnapshot {
+  shadow_mode: boolean;
+  schedule_change: string;
   timestamp: string;
   mode: ChargeMode;
   control_state: ControlState;
@@ -339,6 +352,7 @@ export interface AppSettings {
     min_profile_interval_s: number;
   };
   smart: {
+    shadow_mode: boolean;
     active_mode: ChargeMode;
     price_threshold_enabled: boolean;
     price_threshold_c: number;

@@ -1,5 +1,5 @@
 name: "Lataamo EV Charger"
-version: "0.2.0"
+version: "0.3.0"
 slug: "lataamo"
 description: "Smart EV charger controller (evcc-inspired) with built-in OCPP 1.6J server for Wallbox Pulsar Plus, dynamic spot pricing, solar surplus, and house fuse protection."
 url: "https://github.com/simoautio/lataamo"
@@ -18,10 +18,8 @@ services:
   - mqtt:want
 ports:
   8887/tcp: 8887
-  7070/tcp: 7070
 ports_description:
   8887/tcp: "Built-in OCPP 1.6J WebSocket server for Wallbox Pulsar Plus"
-  7070/tcp: "Direct Web UI & REST API port (optional when using Ingress)"
 options:
   log_level: "INFO"
   auto_configure_ha: true

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+- Smart plans set current by quarter hour using import prices, export value, learned household demand and calibrated solar forecasts. The dashboard shows a 48-hour outlook, target shortfalls and provisional prices.
+- Added read-only shadow mode, 28-day replay and optional Home Assistant battery discharge locking.
+- Fixed clock-only plan rollover, duplicate energy counting, client restarts, invalid grid readings and unacknowledged commands.
+- The add-on uses Ingress only. Standalone deployments require a password. See [upgrade notes](DOCS.md).
+
 ## 0.2.0
 - **evcc-Style UI Overhaul:** Signature expandable twin-bar `Energyflow` header, unified `LoadpointCard`, interactive draggable `VehicleSocBar` (Limit SoC, Min SoC, Plan Goal pin, range & ETA), Light/Dark/System themes, and 100% localized Finnish & English dynamic status messages.
 - **Interactive Modals:** `ChargingPlanModal` (one-time + repeating weekly commute schedules, Cheapest/Continuous/Just-in-time strategies, live slot preview), `SmartCostModal` (live threshold slider), `ForecastModal` (48h Solar kWh + Grid/Feed-in prices + CO₂), `SavingsModal` (Today / 30d / 365d / Total + Solar Share donut), and `BatteryModal`.

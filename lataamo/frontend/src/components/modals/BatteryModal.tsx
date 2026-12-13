@@ -138,11 +138,15 @@ export function BatteryModal({
           </span>
           <input
             type="checkbox"
-            checked={gridLock}
+            disabled={!bat.discharge_lock_entity}
+            checked={!!bat.discharge_lock_entity && gridLock}
             onChange={(e) => setGridLock(e.target.checked)}
             className="h-4 w-4 accent-emerald-500"
           />
         </label>
+        {!bat.discharge_lock_entity && <p className="text-xs text-amber-600">{fi
+          ? "Määritä purun estokytkin asetuksissa."
+          : "Configure a discharge lock switch in Settings to use this option."}</p>}
       </div>
 
       <div className="mt-5 flex justify-end gap-2 border-t border-slate-200 pt-4 dark:border-slate-800">

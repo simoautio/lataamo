@@ -8,4 +8,4 @@ if [ -f /data/options.json ]; then
     export LATAAMO_LOG_LEVEL="${LOG_LEVEL}"
 fi
 
-exec uvicorn app.main:app --host "${LATAAMO_HTTP_HOST:-0.0.0.0}" --port "${LATAAMO_HTTP_PORT:-7070}" --proxy-headers --forwarded-allow-ips='*'
+exec uvicorn app.main:app --host "${LATAAMO_HTTP_HOST:-0.0.0.0}" --port "${LATAAMO_HTTP_PORT:-7070}" --no-proxy-headers

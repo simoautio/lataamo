@@ -90,3 +90,12 @@ class ControlEventRow(Base):
     to_state: Mapped[str] = mapped_column(String(32), default="")
     reason: Mapped[str] = mapped_column(Text, default="")
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
+
+
+class SiteSampleRow(Base):
+    __tablename__ = "site_samples"
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
+    house_w: Mapped[float] = mapped_column(Float)
+    solar_w: Mapped[float | None] = mapped_column(Float)
+    forecast_w: Mapped[float | None] = mapped_column(Float)
+    payload: Mapped[str] = mapped_column(Text)

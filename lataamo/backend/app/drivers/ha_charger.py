@@ -24,7 +24,9 @@ def _parse_float(raw: Any) -> float | None:
         return None
 
 
-def _map_ha_status(raw_state: str, power_w: float, switch_on: bool) -> tuple[ChargerHardwareStatus, bool]:
+def _map_ha_status(
+    raw_state: str, power_w: float, switch_on: bool
+) -> tuple[ChargerHardwareStatus, bool]:
     s = raw_state.strip().lower()
     if any(k in s for k in ("fault", "error")):
         return ChargerHardwareStatus.FAULTED, True
@@ -36,7 +38,9 @@ def _map_ha_status(raw_state: str, power_w: float, switch_on: bool) -> tuple[Cha
         return ChargerHardwareStatus.CHARGING, True
     if any(k in s for k in ("paused", "waiting", "scheduled", "locked", "suspended")):
         return (
-            ChargerHardwareStatus.SUSPENDED_EVSE if not switch_on else ChargerHardwareStatus.SUSPENDED_EV,
+            ChargerHardwareStatus.SUSPENDED_EVSE
+            if not switch_on
+            else ChargerHardwareStatus.SUSPENDED_EV,
             True,
         )
     if any(k in s for k in ("connected", "preparing", "plugged", "finishing", "complete")):
@@ -67,7 +71,6 @@ class HAChargerDriver(ChargerDriver):
         self._get_settings = get_settings
         self._get_ha = get_ha_client
         self._last_sent_amps: int | None = None
-        self._last_switch_on: bool | None = None
 
     async def start(self) -> None:
         pass
@@ -139,6 +142,7 @@ class HAChargerDriver(ChargerDriver):
             active_phases=ch.default_phases,
             offered_current_a=offered_a,
             energy_session_wh=round(energy_wh, 2),
+            meter_available=bool(ch.ha_energy_entity),
             meter_total_wh=round(energy_wh, 2),
             charge_point_id=ch.ha_status_entity or ch.ha_switch_entity or "ha-charger",
             vendor="Home Assistant",
@@ -153,25 +157,31 @@ class HAChargerDriver(ChargerDriver):
         ha = self._get_ha()
         target_a = 0 if amps < ch.min_current_a else min(amps, ch.max_current_a)
 
+        if not ch.ha_switch_entity or (amps and not ch.ha_current_entity):
+            return False
         ok = True
         want_on = target_a >= ch.min_current_a
 
-        if want_on and ch.ha_current_entity and (urgent or self._last_sent_amps != target_a):
+        reported = _parse_float((ha.get_entity_state(ch.ha_current_entity) or {}).get("state"))
+        switch = (ha.get_entity_state(ch.ha_switch_entity) or {}).get("state")
+        if want_on and (urgent or reported != target_a):
             domain = ch.ha_current_entity.split(".")[0]
             ok &= await ha.call_service(
                 domain, "set_value", {"entity_id": ch.ha_current_entity, "value": target_a}
             )
-            if ok:
-                self._last_sent_amps = target_a
+            if not ok:
+                await ha.call_service(
+                    ch.ha_switch_entity.split(".")[0], "turn_off", {"entity_id": ch.ha_switch_entity}
+                )
+                return False
+            self._last_sent_amps = target_a
 
-        if ch.ha_switch_entity and (urgent or self._last_switch_on != want_on):
+        if urgent or switch != ("on" if want_on else "off"):
             domain = ch.ha_switch_entity.split(".")[0]
             service = "turn_on" if want_on else "turn_off"
             ok &= await ha.call_service(domain, service, {"entity_id": ch.ha_switch_entity})
-            if ok:
-                self._last_switch_on = want_on
-                if not want_on:
-                    self._last_sent_amps = 0
+            if ok and not want_on:
+                self._last_sent_amps = 0
 
         return ok
 

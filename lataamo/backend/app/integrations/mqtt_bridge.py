@@ -4,7 +4,9 @@ import asyncio
 import json
 import logging
 from collections.abc import Callable
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import aiomqtt
 
@@ -233,6 +235,13 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
 
 def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[str, Any]:
     sess = snapshot.active_session
+    departure = settings.smart.planner_departure_time
+    if "T" in departure:
+        departure = (
+            datetime.fromisoformat(departure)
+            .astimezone(ZoneInfo(settings.site.timezone))
+            .strftime("%H:%M")
+        )
     return {
         "mode": snapshot.mode.value,
         "control_state": snapshot.control_state.value,
@@ -242,15 +251,14 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
         "target_current_a": snapshot.target_current_a,
         "fuse_limit_a": snapshot.fuse_limit_a,
         "active_price_c_kwh": (
-            round(snapshot.current_price.total_price_c_kwh, 2)
-            if snapshot.current_price
-            else None
+            round(snapshot.current_price.total_price_c_kwh, 2) if snapshot.current_price else None
         ),
         "planner_enabled": settings.smart.planner_enabled,
         "price_threshold_enabled": settings.smart.price_threshold_enabled,
         "price_threshold_c": settings.smart.price_threshold_c,
         "planner_target_value": settings.smart.planner_target_value,
-        "planner_departure_time": settings.smart.planner_departure_time,
+        "planner_departure_time": departure,
+        "shadow_mode": snapshot.shadow_mode,
         "max_current_a": settings.charger.max_current_a,
         "session_energy_kwh": round(sess.total_kwh, 3) if sess else 0.0,
         "session_solar_share_pct": round(sess.solar_share_pct, 1) if sess else 0.0,
@@ -295,9 +303,10 @@ class MqttBridge:
             self._task = None
         self._connected = False
 
-    def restart(self) -> None:
+    async def restart(self) -> None:
         if self._task is not None and not self._task.done():
             self._task.cancel()
+            await asyncio.gather(self._task, return_exceptions=True)
         self._connected = False
         self._last_payload_json = ""
         self.start()

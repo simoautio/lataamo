@@ -3,8 +3,9 @@ from __future__ import annotations
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 
 class ChargeMode(StrEnum):
@@ -85,10 +86,26 @@ class RepeatingPlan(BaseModel):
     id: str
     active: bool = True
     weekdays: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])  # 0=Mon..6=Sun
-    departure_time: str = "07:00"  # HH:MM local
+    departure_time: str = Field(
+        default="07:00", pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$"
+    )  # HH:MM local
     target_type: PlannerTargetType = PlannerTargetType.SOC
     target_value: float = Field(default=80.0, ge=1.0, le=150.0)
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
+
+    @field_validator("weekdays")
+    @classmethod
+    def validate_days(cls, value):
+        if any(day not in range(7) for day in value):
+            raise ValueError("Invalid weekday")
+        return value
+
+    @field_validator("target_value")
+    @classmethod
+    def validate_target(cls, value, info):
+        if info.data.get("target_type") == PlannerTargetType.SOC and value > 100:
+            raise ValueError("Invalid charge percentage")
+        return value
 
 
 class HomeBatterySettings(BaseModel):
@@ -102,6 +119,8 @@ class HomeBatterySettings(BaseModel):
     buffer_start_soc_pct: int = Field(default=90, ge=0, le=100)
     boost_min_soc_pct: int = Field(default=20, ge=5, le=90)
     boost_active: bool = False
+    discharge_lock_owned: bool = False
+    discharge_lock_entity: str = Field(default="", pattern=r"^(switch[.][a-z0-9_]+)?$")
     grid_charge_lock: bool = True  # Prevent battery discharge during cheap grid charging
 
 
@@ -146,7 +165,9 @@ class TariffSettings(BaseModel):
     # Feed-in / Export tariff (for true solar economics & negative-price dumping)
     feedin_mode: Literal["fixed", "spot"] = "spot"
     feedin_fixed_c: float = Field(default=0.0, ge=-50.0, le=100.0)
-    feedin_deduction_c: float = Field(default=0.30, ge=0.0, le=20.0)  # Seller commission + export transfer
+    feedin_deduction_c: float = Field(
+        default=0.30, ge=0.0, le=20.0
+    )  # Seller commission + export transfer
     smart_feedin_negative_price: bool = True  # Charge EV from solar/grid if spot sell price < 0
 
 
@@ -161,6 +182,15 @@ class SiteSettings(BaseModel):
     nominal_voltage_v: float = Field(default=230.0, ge=110.0, le=260.0)
     site_phases: int = Field(default=3, ge=1, le=3)
     failsafe_current_a: int = Field(default=0, ge=0, le=32)
+
+    @field_validator("timezone")
+    @classmethod
+    def validate_zone(cls, value):
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError as e:
+            raise ValueError("Invalid timezone") from e
+        return value
 
 
 class ChargerSettings(BaseModel):
@@ -192,6 +222,7 @@ class ControlSettings(BaseModel):
 
 
 class SmartSettings(BaseModel):
+    shadow_mode: bool = False
     active_mode: ChargeMode = ChargeMode.SMART
     price_threshold_enabled: bool = True
     price_threshold_c: float = Field(default=8.0, ge=-50.0, le=500.0)
@@ -202,12 +233,23 @@ class SmartSettings(BaseModel):
     planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
     repeating_plans: list[RepeatingPlan] = Field(default_factory=list)
     active_vehicle_id: str = "default-ev"
-    limit_energy_kwh: float = Field(default=0.0, ge=0.0, le=200.0)  # For guest / no-SoC vehicles (0 = unlimited)
+    limit_energy_kwh: float = Field(
+        default=0.0, ge=0.0, le=200.0
+    )  # For guest / no-SoC vehicles (0 = unlimited)
     vehicle_battery_kwh: float = Field(default=64.0, ge=5.0, le=200.0)
     charging_efficiency: float = Field(default=0.90, ge=0.70, le=1.0)
     solar_forecast_enabled: bool = True
     solar_forecast_confidence: float = Field(default=0.80, ge=0.10, le=1.0)
     expected_house_baseload_w: float = Field(default=800.0, ge=0.0, le=15000.0)
+
+    @field_validator("planner_departure_time")
+    @classmethod
+    def validate_time(cls, value):
+        if "T" in value:
+            datetime.fromisoformat(value)
+        else:
+            datetime.strptime(value, "%H:%M")
+        return value
 
 
 class MqttSettings(BaseModel):
@@ -293,6 +335,7 @@ class SiteTelemetry(BaseModel):
     vehicle_odometer_km: float | None = None
     co2_g_kwh: float | None = None
     solar_forecast_w_by_slot: dict[datetime, float] = Field(default_factory=dict)
+    solar_valid: bool = False
     sensor_age_s: float = 0.0
     ha_connected: bool = False
 
@@ -306,6 +349,7 @@ class ChargerState(BaseModel):
     active_phases: int = 3
     offered_current_a: int = 0
     energy_session_wh: float = 0.0
+    meter_available: bool = True
     meter_total_wh: float = 0.0
     transaction_id: int | None = None
     charge_point_id: str | None = None
@@ -327,6 +371,12 @@ class ChargePlan(BaseModel):
     target_kwh_remaining: float = 0.0
     expected_solar_kwh: float = 0.0
     slots_required: int = 0
+    amps_by_slot: dict[datetime, int] = Field(default_factory=dict)
+    energy_by_slot: dict[datetime, float] = Field(default_factory=dict)
+    latest_start: datetime | None = None
+    shortfall_kwh: float = 0
+    grid_kwh: float = 0
+    estimated_savings: float = 0
     selected_slot_starts: list[datetime] = Field(default_factory=list)
     effective_price_by_slot: dict[datetime, float] = Field(default_factory=dict)
     is_current_slot_planned: bool = False
@@ -391,6 +441,8 @@ class ControlEventRecord(BaseModel):
 
 
 class LiveSnapshot(BaseModel):
+    shadow_mode: bool = False
+    schedule_change: str = ""
     timestamp: datetime
     mode: ChargeMode
     control_state: ControlState

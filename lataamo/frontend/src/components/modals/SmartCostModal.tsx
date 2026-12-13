@@ -30,7 +30,7 @@ export function SmartCostModal({
         price_threshold_c: limitC,
         slots: prices.slots.map((s) => ({
           ...s,
-          below_threshold: enabled && s.total_price_c_kwh <= limitC,
+          below_threshold: enabled && s.known !== false && s.total_price_c_kwh <= limitC,
         })),
       }
     : null;
@@ -59,8 +59,8 @@ export function SmartCostModal({
       title={fi ? "Älykäs hintaraja" : "Smart Cost Limit"}
       subtitle={
         fi
-          ? "Älykäs-tilassa auto lataa automaattisesti, kun kokonaishinta (sis. siirto & vero) alittaa rajan."
-          : "In Smart mode, charging starts automatically whenever total price falls at or below this limit."
+          ? "Ilman lähtösuunnitelmaa Älykäs-tila lataa, kun kokonaishinta on enintään tämä raja."
+          : "Without a departure plan, Smart mode charges at or below this price."
       }
       onClose={onClose}
     >

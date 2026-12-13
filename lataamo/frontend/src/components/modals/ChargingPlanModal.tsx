@@ -38,7 +38,20 @@ export function ChargingPlanModal({
     settings.smart.planner_target_type
   );
   const [targetValue, setTargetValue] = useState(settings.smart.planner_target_value);
-  const [departure, setDeparture] = useState(settings.smart.planner_departure_time || "07:00");
+  const [departure, setDeparture] = useState(() => {
+    const local = (d: Date) => new Intl.DateTimeFormat("sv-SE", {
+      timeZone:settings.site.timezone, year:"numeric", month:"2-digit", day:"2-digit",
+      hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+    }).format(d).replace(" ", "T");
+    const saved = settings.smart.planner_departure_time;
+    if (saved.includes("T") && Date.parse(saved) > Date.now()) return local(new Date(saved));
+    const time = saved.includes("T") ? local(new Date(saved)).slice(-5) : saved;
+    const today = local(new Date());
+    const date = new Date(today.slice(0,10));
+    if (time <= today.slice(-5)) date.setUTCDate(date.getUTCDate()+1);
+    return date.toISOString().slice(0,10)+"T"+time;
+  });
+  const [error,setError] = useState("");
   const [strategy, setStrategy] = useState<PlanStrategy>(
     settings.smart.planner_strategy || "cheapest"
   );
@@ -50,6 +63,9 @@ export function ChargingPlanModal({
   // Live preview as user tweaks target / departure / strategy
   useEffect(() => {
     let active = true;
+    setPreview(null);
+    setError("");
+    if (!departure) return;
     api
       .previewPlanner({
         target_type: targetType,
@@ -61,7 +77,7 @@ export function ChargingPlanModal({
       .then((res) => {
         if (active) setPreview(res);
       })
-      .catch(() => {});
+      .catch(() => { if (active) setError(fi ? "Tarkista tavoite ja valitse lähtö seuraavan kahdeksan päivän aikana." : "Check the target and choose a departure in the next eight days."); });
     return () => {
       active = false;
     };
@@ -74,7 +90,7 @@ export function ChargingPlanModal({
         slots: prices.slots.map((s) => ({
           ...s,
           is_planned: preview
-            ? preview.selected_slot_starts.some(
+            ? Object.keys(preview.amps_by_slot).some(
                 (p) => Math.abs(new Date(p).getTime() - new Date(s.slot_start).getTime()) < 60_000
               )
             : s.is_planned,
@@ -124,6 +140,8 @@ export function ChargingPlanModal({
       });
       onSaved(next);
       onClose();
+    } catch {
+      setError(fi ? "Tarkista lähtöaika ja tavoite." : "Check the departure date, time and target.");
     } finally {
       setSaving(false);
     }
@@ -142,6 +160,7 @@ export function ChargingPlanModal({
       }
       onClose={onClose}
     >
+      {error && <p role="alert">{error}</p>}
       {/* Tabs: One-Time vs Repeating Weekly */}
       <div className="evcc-inset mb-4 grid grid-cols-2 gap-1 rounded-xl p-1 text-xs font-semibold">
         <button
@@ -212,8 +231,9 @@ export function ChargingPlanModal({
                 {fi ? "Lähtöaika" : "Departure Time"}
               </label>
               <input
-                type="time"
-                value={departure.length === 5 ? departure : "07:00"}
+                type="datetime-local"
+                aria-label={fi ? "Lähtöaika" : "Departure"}
+                value={departure}
                 onChange={(e) => setDeparture(e.target.value)}
                 className={inputCls}
               />
@@ -264,13 +284,13 @@ export function ChargingPlanModal({
               >
                 <span className="flex items-center gap-1.5 font-medium">
                   {preview.deadline_warning && <AlertTriangle className="h-4 w-4 text-amber-500" />}
-                  {preview.slots_required === 0 && preview.expected_solar_kwh > 0
+                  {preview.deadline_warning ? (fi ? (preview.shortfall_kwh > 0 ? "Energiaa puuttuu " + preview.shortfall_kwh.toFixed(2) + " kWh" : "Varaustieto puuttuu. Valitse kWh.") : preview.message) : preview.slots_required === 0 && preview.expected_solar_kwh > 0
                     ? fi
                       ? `Aurinkoennuste (+${preview.expected_solar_kwh.toFixed(1)} kWh) kattaa tavoitteen`
                       : preview.message
                     : fi
-                      ? `Arvioitu kustannus €${preview.estimated_cost.toFixed(2)} • ${preview.selected_slot_starts.length} × 15 min jaksoa`
-                      : `Est. cost €${preview.estimated_cost.toFixed(2)} • ${preview.selected_slot_starts.length} × 15-min slots`}
+                      ? `Arvioitu kustannus €${preview.estimated_cost.toFixed(2)} • ${Object.keys(preview.amps_by_slot).length} × 15 min jaksoa`
+                      : `Est. cost €${preview.estimated_cost.toFixed(2)} • ${Object.keys(preview.amps_by_slot).length} × 15-min slots`}
                 </span>
                 <div className="flex items-center gap-3 text-slate-500 dark:text-slate-400">
                   {preview.expected_solar_kwh > 0.1 && (
@@ -417,7 +437,7 @@ export function ChargingPlanModal({
         </button>
         <button
           type="button"
-          disabled={saving}
+          disabled={saving || (enabled && (!departure || !preview?.departure_at))}
           onClick={save}
           className="rounded-xl bg-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
         >

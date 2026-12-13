@@ -5,7 +5,13 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 
-from app.core.planner import SLOT_HOURS, compute_effective_slot_price, floor_to_slot
+from app.core.models import PriceSlot
+from app.core.planner import (
+    SLOT_HOURS,
+    compute_effective_slot_price,
+    estimate_price,
+    floor_to_slot,
+)
 
 router = APIRouter(prefix="/api/prices", tags=["prices"])
 
@@ -20,23 +26,20 @@ async def get_prices(request: Request) -> dict:
     local_today = now.astimezone(tz).date()
     local_tomorrow = local_today + timedelta(days=1)
 
-    window_start = floor_to_slot(now) - timedelta(hours=3)
-    window_end = floor_to_slot(now) + timedelta(hours=42)
-
-    planned_set = set()
-    if snapshot and snapshot.plan:
-        planned_set = {floor_to_slot(dt) for dt in snapshot.plan.selected_slot_starts}
-
+    window_start = floor_to_slot(now)
+    plan = snapshot.plan if snapshot else None
+    soc = snapshot.telemetry.vehicle_soc_pct if snapshot else None
+    solar, house, battery = (
+        controller.profiles.predict(now, settings, snapshot.telemetry, plan=plan)
+        if snapshot
+        else ({}, {}, {})
+    )
     solar_map = snapshot.telemetry.solar_forecast_w_by_slot if snapshot else {}
     active_phases = (
         snapshot.charger.active_phases
         if snapshot and snapshot.charger.active_phases
         else settings.charger.default_phases
     )
-    charge_power_kw = (
-        settings.charger.max_current_a * settings.site.nominal_voltage_v * active_phases
-    ) / 1000.0
-
     # Daily predicted solar totals (kWh) for ForecastModal
     today_solar_kwh = 0.0
     tomorrow_solar_kwh = 0.0
@@ -48,21 +51,46 @@ async def get_prices(request: Request) -> dict:
             tomorrow_solar_kwh += (watts / 1000.0) * SLOT_HOURS
 
     slots_out = []
-    for s in controller.price_slots:
-        st = floor_to_slot(s.slot_start)
-        if st < window_start or st >= window_end:
-            continue
-        predicted_solar_w = solar_map.get(st, 0.0)
-        eff_price_c, _ = compute_effective_slot_price(
-            grid_price_c_kwh=s.total_price_c_kwh,
-            predicted_solar_w=predicted_solar_w,
-            charge_power_kw=charge_power_kw,
-            settings=settings,
-        )
-        below_threshold = (
-            settings.smart.price_threshold_enabled
-            and s.total_price_c_kwh <= settings.smart.price_threshold_c
-        )
+    prices = {p.slot_start: p for p in controller.price_slots if p.slot_end > now}
+    estimate = estimate_price(list(prices.values()), settings.tariff.fallback_night_price_c)
+    threshold = settings.smart.price_threshold_enabled and not plan
+    for i in range(192):
+        st = window_start + timedelta(minutes=15 * i)
+        s = prices.get(st)
+        known = s is not None
+        if not s:
+            s = PriceSlot(
+                slot_start=st,
+                slot_end=st + timedelta(minutes=15),
+                source="estimate",
+                spot_price_c_kwh=estimate,
+                fees_c_kwh=0,
+                total_price_c_kwh=estimate,
+                feedin_price_c_kwh=settings.tariff.feedin_fixed_c
+                if settings.tariff.feedin_mode == "fixed"
+                else 0,
+            )
+        predicted_solar_w = solar.get(st, 0)
+        amps = plan.amps_by_slot.get(st, 0) if plan else 0
+        if plan and soc is not None:
+            soc = min(
+                100,
+                soc
+                + plan.energy_by_slot.get(st, 0)
+                * settings.smart.charging_efficiency
+                * 100
+                / settings.get_active_vehicle().capacity_kwh,
+            )
+        eff_price_c = plan.effective_price_by_slot.get(st) if plan else None
+        if eff_price_c is None:
+            eff_price_c, _ = compute_effective_slot_price(
+                s.total_price_c_kwh,
+                solar_map.get(st, 0),
+                active_phases * settings.charger.max_current_a * settings.site.nominal_voltage_v / 1000,
+                settings,
+                s.feedin_price_c_kwh,
+            )
+        below_threshold = known and threshold and s.total_price_c_kwh <= settings.smart.price_threshold_c
         slots_out.append(
             {
                 "slot_start": s.slot_start.isoformat(),
@@ -73,7 +101,12 @@ async def get_prices(request: Request) -> dict:
                 "feedin_price_c_kwh": s.feedin_price_c_kwh,
                 "effective_price_c_kwh": eff_price_c,
                 "predicted_solar_w": round(predicted_solar_w, 1),
-                "is_planned": st in planned_set,
+                "is_planned": bool(amps),
+                "known": known,
+                "house_w": house.get(st),
+                "battery_soc": battery.get(st),
+                "vehicle_soc": soc,
+                "planned_w": amps * active_phases * settings.site.nominal_voltage_v,
                 "below_threshold": below_threshold,
                 "is_current": st == floor_to_slot(now),
             }
@@ -82,7 +115,7 @@ async def get_prices(request: Request) -> dict:
     return {
         "currency": settings.tariff.currency,
         "timezone": settings.site.timezone,
-        "price_threshold_enabled": settings.smart.price_threshold_enabled,
+        "price_threshold_enabled": threshold,
         "price_threshold_c": settings.smart.price_threshold_c,
         "solar_forecast_enabled": settings.smart.solar_forecast_enabled,
         "today_solar_kwh": round(today_solar_kwh, 1),

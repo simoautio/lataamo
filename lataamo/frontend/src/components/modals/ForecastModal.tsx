@@ -16,7 +16,7 @@ export function ForecastModal({
   const { lang } = useI18n();
   const fi = lang === "fi";
   const slots = prices?.slots ?? [];
-  const upcoming = slots.filter((s) => new Date(s.slot_end) >= new Date());
+  const upcoming = slots.filter((s) => s.known && new Date(s.slot_end) >= new Date());
   const minSlot = upcoming.length
     ? upcoming.reduce((best, s) => (s.total_price_c_kwh < best.total_price_c_kwh ? s : best))
     : null;

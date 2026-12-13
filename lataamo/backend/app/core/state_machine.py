@@ -8,6 +8,7 @@ from app.core.models import (
     AppSettings,
     ChargeMode,
     ChargePlan,
+    ChargerDriverType,
     ChargerHardwareStatus,
     ChargerState,
     ControlDecision,
@@ -16,6 +17,7 @@ from app.core.models import (
     PriceSlot,
     SiteTelemetry,
 )
+from app.core.planner import floor_to_slot
 
 
 class ControlStateMachine:
@@ -48,7 +50,7 @@ class ControlStateMachine:
         veh = settings.get_active_vehicle()
         min_a = max(settings.charger.min_current_a, veh.min_current_a or settings.charger.min_current_a)
         max_a = min(settings.charger.max_current_a, veh.max_current_a or settings.charger.max_current_a)
-        return min_a, max(min_a, max_a)
+        return min_a, max_a
 
     def compute_fuse_limit_a(
         self,
@@ -146,9 +148,7 @@ class ControlStateMachine:
             reason_code: str,
             reason_params: dict[str, Any] | None = None,
             urgent: bool = False,
-            source: Literal[
-                "none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"
-            ] = "none",
+            source: Literal["none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"] = "none",
             countdown_s: int = 0,
         ) -> ControlDecision:
             self.state = next_state
@@ -229,13 +229,24 @@ class ControlStateMachine:
             )
 
         # 5. Stale grid/fuse sensor fail-safe
-        ha_grid_monitored = settings.home_assistant.enabled and bool(
-            settings.home_assistant.grid_power_entity
-            or settings.home_assistant.phase_l1_current_entity
+        ha_grid_monitored = (
+            settings.charger.driver != ChargerDriverType.MOCK
+            or settings.home_assistant.enabled
+            and bool(
+                settings.home_assistant.grid_power_entity
+                or settings.home_assistant.phase_l1_current_entity
+            )
         )
-        if ha_grid_monitored and telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s:
+        if ha_grid_monitored and (
+            telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
+            or not settings.home_assistant.enabled
+        ):
             self.reset_timers()
-            failsafe_a = settings.site.failsafe_current_a
+            failsafe_a = (
+                min(fuse_limit_a, settings.site.failsafe_current_a)
+                if settings.home_assistant.enabled
+                else 0
+            )
             if 0 < failsafe_a < min_a:
                 failsafe_a = 0
             return make_decision(
@@ -249,9 +260,9 @@ class ControlStateMachine:
 
         # 6. Determine immediate charging triggers (Min SoC, Battery Boost, Now, Min+PV, Smart price/plan/negative feed-in)
         immediate_wanted = False
-        immediate_source: Literal[
-            "none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"
-        ] = "none"
+        immediate_source: Literal["none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"] = (
+            "none"
+        )
         immediate_reason = ""
         immediate_code = "charging_now"
         immediate_params: dict[str, Any] = {"amps": fuse_limit_a}
@@ -272,9 +283,47 @@ class ControlStateMachine:
                 "min_soc": vehicle.min_soc_pct,
                 "amps": fuse_limit_a,
             }
-            immediate_reason = (
-                f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {fuse_limit_a}A"
+            immediate_reason = f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {fuse_limit_a}A"
+        elif mode == ChargeMode.SMART and plan and (plan.departure_at or plan.is_current_slot_planned):
+            if not plan.is_current_slot_planned:
+                if fuse_limit_a < min_a and plan.target_kwh_remaining > 0:
+                    self.reset_timers()
+                    return make_decision(
+                        ControlState.FUSE_PAUSED,
+                        0,
+                        "Insufficient fuse headroom",
+                        "fuse_paused",
+                        {"headroom_a": fuse_limit_a, "min_a": min_a},
+                        urgent=True,
+                    )
+                self.reset_timers()
+                if plan.next_planned_start:
+                    return make_decision(
+                        ControlState.CONNECTED_STANDBY,
+                        0,
+                        f"Waiting for planned charging at {plan.next_planned_start.isoformat()}",
+                        "standby_smart_plan",
+                        {"next_start": plan.next_planned_start.isoformat()},
+                    )
+                if plan.deadline_warning:
+                    return make_decision(
+                        ControlState.FUSE_PAUSED if fuse_limit_a < min_a else ControlState.FAULT,
+                        0,
+                        plan.message,
+                        "plan_blocked",
+                        urgent=True,
+                    )
+                return make_decision(
+                    ControlState.CONNECTED_STANDBY, 0, "Plan target reached", "plan_complete"
+                )
+            immediate_wanted = True
+            immediate_target_a = min(
+                fuse_limit_a, plan.amps_by_slot.get(floor_to_slot(now), fuse_limit_a)
             )
+            immediate_source = "pv" if pv_surplus_a >= immediate_target_a else "price"
+            immediate_params = {"amps": immediate_target_a}
+            immediate_code = "charging_plan_slot"
+            immediate_reason = f"Departure plan at {immediate_target_a}A"
         # 6b. Home Battery Boost override
         elif (
             settings.battery.enabled
@@ -314,25 +363,21 @@ class ControlStateMachine:
                 and current_price is not None
                 and current_price.total_price_c_kwh <= settings.smart.price_threshold_c
             )
-            plan_hit = plan is not None and plan.is_current_slot_planned
             neg_feedin_hit = (
                 settings.tariff.smart_feedin_negative_price
                 and current_price is not None
                 and current_price.feedin_price_c_kwh < 0.0
-                and telemetry.solar_power_w > 500.0
+                and pv_surplus_a >= min_a
             )
-            if price_hit or plan_hit or neg_feedin_hit:
+            if price_hit or neg_feedin_hit:
                 immediate_wanted = True
                 immediate_source = "price"
                 immediate_target_a = fuse_limit_a
-                if plan_hit:
-                    immediate_code = "charging_plan_slot"
-                    immediate_params = {"amps": fuse_limit_a}
-                    immediate_reason = "Smart: planned cheap slot active"
-                elif neg_feedin_hit:
+                if neg_feedin_hit and not price_hit:
+                    immediate_target_a = min(fuse_limit_a, math.floor(pv_surplus_a))
                     immediate_code = "charging_negative_feedin"
                     immediate_params = {
-                        "amps": fuse_limit_a,
+                        "amps": immediate_target_a,
                         "feedin": round(current_price.feedin_price_c_kwh, 2) if current_price else 0,
                     }
                     immediate_reason = "Smart: negative export price — absorbing solar into EV"

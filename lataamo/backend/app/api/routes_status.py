@@ -1,6 +1,9 @@
 from __future__ import annotations
 
-from fastapi import APIRouter, Request
+import asyncio
+from datetime import timedelta
+
+from fastapi import APIRouter, Query, Request
 from pydantic import BaseModel
 
 from app.core.log_buffer import memory_log_handler
@@ -12,6 +15,8 @@ from app.core.models import (
     PlanStrategy,
     RepeatingPlan,
 )
+from app.core.planner import floor_to_slot
+from app.core.replay import replay
 
 router = APIRouter(prefix="/api", tags=["status"])
 
@@ -66,6 +71,15 @@ class MockSimUpdateRequest(BaseModel):
     solar_w: float | None = None
     house_base_w: float | None = None
     sauna_spike_w: float | None = None
+
+
+@router.get("/replay")
+async def historical_replay(request: Request, days: int = Query(7, ge=1, le=28)) -> dict:
+    controller = request.app.state.controller
+    now = controller.clock.now()
+    rows = await controller.repo.site_history(now - timedelta(days=days), replay=True)
+    rows = [row for row in rows if row[0] < floor_to_slot(now)]
+    return {"runs": await asyncio.to_thread(replay, rows, controller.settings.model_copy(deep=True))}
 
 
 @router.get("/health")

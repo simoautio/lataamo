@@ -5,6 +5,10 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
+
+from fastapi import HTTPException
+from pydantic import ValidationError
 
 from app.core.clock import Clock, SystemClock
 from app.core.energy_accounting import (
@@ -18,6 +22,7 @@ from app.core.models import (
     ChargerDriverType,
     ChargerState,
     ControlDecision,
+    ControlState,
     LiveSnapshot,
     PlannerTargetType,
     PlanStrategy,
@@ -26,7 +31,13 @@ from app.core.models import (
     SessionSummary,
     SiteTelemetry,
 )
-from app.core.planner import compute_charge_plan, floor_to_slot, resolve_active_goal
+from app.core.planner import (
+    compute_charge_plan,
+    floor_to_slot,
+    resolve_active_goal,
+    resolve_departure_time,
+)
+from app.core.prediction import Profiles
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
@@ -72,6 +83,12 @@ class ChargingController:
             on_prices_updated=self._on_prices_updated,
         )
 
+        self.profiles = Profiles()
+        self._profile_day = None
+        self._last_record = None
+        self._schedule_change = ""
+        self._measured_limit: int | None = None
+        self._underpowered_since: datetime | None = None
         self._price_slots: list[PriceSlot] = []
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
@@ -93,13 +110,21 @@ class ChargingController:
         self._tick_lock = asyncio.Lock()
 
     @property
+    def demo(self) -> bool:
+        return (
+            not self.settings.home_assistant.enabled
+            and self.settings.charger.driver == ChargerDriverType.MOCK
+        )
+
+    @property
     def active_driver(self) -> ChargerDriver:
         drv = self.settings.charger.driver
-        if drv == ChargerDriverType.OCPP and self.ocpp_driver is not None:
-            return self.ocpp_driver
-        if drv == ChargerDriverType.HA_ENTITY and self.ha_charger_driver is not None:
-            return self.ha_charger_driver
-        return self.mock_driver
+        if drv == ChargerDriverType.MOCK:
+            return self.mock_driver
+        driver = self.ocpp_driver if drv == ChargerDriverType.OCPP else self.ha_charger_driver
+        if driver is None:
+            raise RuntimeError(f"Configured driver {drv} unavailable")
+        return driver
 
     @property
     def last_snapshot(self) -> LiveSnapshot | None:
@@ -131,23 +156,29 @@ class ChargingController:
         start = floor_to_slot(now) - timedelta(hours=24)
         end = floor_to_slot(now) + timedelta(hours=48)
         cached = await self.repo.get_price_slots(start, end)
-        if cached:
-            self._price_slots = cached
-        elif not self.settings.home_assistant.enabled:
+        self._price_slots = (
+            [s for s in cached if s.source != "demo_nordpool"]
+            if self.settings.home_assistant.enabled
+            else []
+        )
+        if self.demo:
             demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
-            await self.repo.upsert_price_slots(demo)
             self._price_slots = demo
 
     async def start(self) -> None:
         self.settings = await self.repo.load_settings()
         self.settings, auto_changed = await apply_supervisor_autoconfig(self.settings)
-        if auto_changed:
+        if self._pin_departure(self.settings) or auto_changed:
             await self.repo.save_settings(self.settings)
         await self._reload_price_cache()
         self._active_session = await self.repo.get_active_session()
+        if self._active_session and self._active_session.driver != self.active_driver.name:
+            await self._close_session(self.clock.now())
+        if self._active_session:
+            self._last_meter_wh = await self.repo.get_session_meter(self._active_session.id)
 
         await self.mock_driver.start()
-        if self.ocpp_driver is not None:
+        if self.ocpp_driver is not None and not self.settings.smart.shadow_mode:
             await self.ocpp_driver.start()
         if self.ha_charger_driver is not None:
             await self.ha_charger_driver.start()
@@ -174,6 +205,8 @@ class ChargingController:
 
         await self._flush_pending_sample(self.clock.now(), None, None, None)
 
+        if self.settings.battery.discharge_lock_owned:
+            await self._battery_lock(False)
         if self.mqtt_bridge is not None:
             await self.mqtt_bridge.stop()
         await self.ha_client.stop()
@@ -184,28 +217,112 @@ class ChargingController:
         await self.mock_driver.stop()
 
     async def update_settings(self, new_settings: AppSettings) -> AppSettings:
+        async with self._tick_lock:
+            return await self._save(new_settings)
+
+    def _pin_departure(self, settings: AppSettings) -> bool:
+        smart = settings.smart
+        if smart.planner_enabled and (
+            "T" not in smart.planner_departure_time
+            or datetime.fromisoformat(smart.planner_departure_time).tzinfo is None
+        ):
+            smart.planner_departure_time = resolve_departure_time(
+                smart.planner_departure_time, self.clock.now(), settings.site.timezone
+            ).isoformat()
+            return True
+        return False
+
+    def _validate_goal(self, settings):
+        smart = settings.smart
+        now = self.clock.now()
+        try:
+            departure = resolve_departure_time(smart.planner_departure_time, now, settings.site.timezone)
+        except (ValueError, TypeError, OverflowError) as exc:
+            raise HTTPException(422, "Invalid departure") from exc
+        max_value = 100 if smart.planner_target_type == PlannerTargetType.SOC else 150
+        if not (
+            now < departure <= now + timedelta(days=8) and 1 <= smart.planner_target_value <= max_value
+        ):
+            raise HTTPException(422, "Check the target and choose a departure in the next eight days")
+
+    async def _save(self, new_settings: AppSettings) -> AppSettings:
+        try:
+            new_settings = AppSettings.model_validate(new_settings.model_dump())
+        except ValidationError as exc:
+            raise HTTPException(422, "Invalid settings") from exc
+        self._pin_departure(new_settings)
+        if new_settings.smart.planner_enabled:
+            self._validate_goal(new_settings)
+        old_zone = self.settings.site.timezone
+        old_charger = self.settings.charger
         old_ha = self.settings.home_assistant
         old_mqtt = self.settings.mqtt
         old_tariff = self.settings.tariff
         old_bat = self.settings.battery
         old_vehicles = self.settings.vehicles
 
+        if (
+            new_settings.charger.driver == ChargerDriverType.OCPP
+            and self.ocpp_driver is None
+            or new_settings.charger.driver == ChargerDriverType.HA_ENTITY
+            and self.ha_charger_driver is None
+        ):
+            raise HTTPException(422, "Charger driver unavailable")
+        shadow_changed = new_settings.smart.shadow_mode != self.settings.smart.shadow_mode
+        if new_settings.smart.shadow_mode and new_settings.charger.driver != ChargerDriverType.HA_ENTITY:
+            raise HTTPException(422, "Shadow mode requires the read-only Home Assistant charger sensors")
+        if (
+            not self.settings.smart.shadow_mode
+            and old_charger.driver != ChargerDriverType.MOCK
+            and (shadow_changed or old_charger.driver != new_settings.charger.driver)
+            and self._last_snapshot
+            and self._last_snapshot.charger.connected
+            and (self._last_snapshot.target_current_a or self._last_snapshot.charger.power_w > 50)
+        ):
+            raise HTTPException(409, "Pause charging before handing control to another driver")
+        if old_bat.discharge_lock_owned and (
+            shadow_changed or old_bat != new_settings.battery or old_ha != new_settings.home_assistant
+        ):
+            if not await self._battery_lock(False):
+                raise HTTPException(409, "Cannot confirm battery discharge lock release")
+        if (
+            old_charger.driver != new_settings.charger.driver
+            or shadow_changed
+            or old_charger.ha_energy_entity != new_settings.charger.ha_energy_entity
+        ):
+            await self._close_session(self.clock.now())
+            self._measured_limit = None
+            self._last_tick_at = None
+            self.state_machine = ControlStateMachine()
+        new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
         self.settings = await self.repo.save_settings(new_settings)
+        if shadow_changed and self.ocpp_driver is not None:
+            if new_settings.smart.shadow_mode:
+                await self.ocpp_driver.stop()
+            else:
+                await self.ocpp_driver.start()
+        self._profile_day = None
 
         if (
-            new_settings.home_assistant != old_ha
+            new_settings.charger != old_charger
+            or new_settings.tariff != old_tariff
+            or new_settings.site.timezone != old_zone
+            or new_settings.home_assistant != old_ha
             or new_settings.battery != old_bat
             or new_settings.vehicles != old_vehicles
         ):
-            self.ha_client.restart()
+            await self.ha_client.restart()
         if new_settings.mqtt != old_mqtt and self.mqtt_bridge is not None:
-            self.mqtt_bridge.restart()
-        if new_settings.tariff != old_tariff and not new_settings.home_assistant.enabled:
-            demo = generate_demo_price_slots(
-                self.clock.now(), new_settings.tariff, new_settings.site.timezone
-            )
-            await self.repo.upsert_price_slots(demo)
-            self._price_slots = demo
+            await self.mqtt_bridge.restart()
+        if (
+            new_settings.tariff != old_tariff
+            or new_settings.home_assistant != old_ha
+            or old_zone != new_settings.site.timezone
+            or old_charger.driver != new_settings.charger.driver
+        ):
+            self._price_slots = []
+            if self.demo:
+                await self._reload_price_cache()
 
         self.trigger_tick()
         return self.settings
@@ -305,24 +422,21 @@ class ChargingController:
         if solar_forecast_enabled is not None:
             temp.smart.solar_forecast_enabled = solar_forecast_enabled
 
+        self._validate_goal(temp)
         snap = self._last_snapshot
-        session_kwh = snap.active_session.total_kwh if snap and snap.active_session else 0.0
-        soc = snap.telemetry.vehicle_soc_pct if snap else None
-        phases = snap.charger.active_phases if snap else temp.charger.default_phases
-        solar_fc = snap.telemetry.solar_forecast_w_by_slot if snap else {}
-
-        return compute_charge_plan(
-            now_utc=now,
-            settings=temp,
-            price_slots=self._price_slots,
-            session_kwh_charged=session_kwh,
-            vehicle_soc_pct=soc,
-            active_phases=phases,
-            solar_forecast_w_by_slot=solar_fc,
-        )
+        if snap:
+            return self._plan(
+                now,
+                temp,
+                snap.telemetry,
+                snap.charger,
+                snap.active_session.total_kwh if snap.active_session else 0,
+            )
+        return compute_charge_plan(now, temp, self._price_slots, 0, None, temp.charger.default_phases)
 
     async def _control_loop(self) -> None:
         while not self._stop_event.is_set():
+            self._wake_event.clear()
             try:
                 await self.run_once()
             except asyncio.CancelledError:
@@ -330,7 +444,6 @@ class ChargingController:
             except Exception as exc:
                 logger.exception("Control loop tick error: %s", exc)
 
-            self._wake_event.clear()
             timeout = max(1.0, self.settings.control.tick_interval_s)
             try:
                 await asyncio.wait_for(self._wake_event.wait(), timeout=timeout)
@@ -356,7 +469,7 @@ class ChargingController:
         self._last_tick_at = now
         vehicle = self.settings.get_active_vehicle()
 
-        if charger.connected and charger.vehicle_plugged:
+        if charger.connected and (charger.vehicle_plugged or self._active_session is not None):
             if self._active_session is None:
                 adopted = None
                 if charger.transaction_id is not None:
@@ -379,13 +492,19 @@ class ChargingController:
                 self._last_flush_at = now
 
             ev_kwh_delta = 0.0
-            if self._last_meter_wh is not None and charger.meter_total_wh > self._last_meter_wh:
+            if charger.meter_available and self._last_meter_wh is not None:
                 delta_wh = charger.meter_total_wh - self._last_meter_wh
-                if delta_wh < 1000.0:
+                if delta_wh > 0 and (self._last_meter_wh > 0 or delta_wh < 1000):
                     ev_kwh_delta = delta_wh / 1000.0
-            elif charger.power_w > 50.0 and dt_s > 0:
+            elif (
+                not charger.meter_available
+                and charger.power_w > 50.0
+                and dt_s > 0
+                and now > self._active_session.started_at
+            ):
                 ev_kwh_delta = (charger.power_w * (dt_s / 3600.0)) / 1000.0
-            self._last_meter_wh = charger.meter_total_wh
+            if charger.meter_total_wh > 0 or self._last_meter_wh is None:
+                self._last_meter_wh = charger.meter_total_wh
 
             price_total = (
                 current_price.total_price_c_kwh
@@ -413,32 +532,36 @@ class ChargingController:
             )
             if should_flush and self._pending_sample_kwh > 0:
                 await self._flush_pending_sample(now, charger, telemetry, current_price)
-        else:
-            if self._active_session is not None and charger.connected:
-                await self._flush_pending_sample(now, charger, telemetry, current_price)
-                max_kw = (
-                    self.settings.charger.max_current_a
-                    * self.settings.site.nominal_voltage_v
-                    * self.settings.charger.default_phases
-                    / 1000.0
-                )
-                baseline = compute_immediate_baseline_cost(
-                    started_at=self._active_session.started_at,
-                    total_kwh=self._active_session.total_kwh,
-                    max_charge_kw=max_kw,
-                    price_slots=self._price_slots,
-                    fallback_price_c_kwh=self.settings.tariff.fallback_night_price_c,
-                )
-                await self.repo.close_session(
-                    session_id=self._active_session.id,
-                    ended_at=now,
-                    status="completed",
-                    baseline_immediate_cost=baseline,
-                    end_soc_pct=telemetry.vehicle_soc_pct,
-                )
-                self._active_session = None
-                self._last_meter_wh = None
-                self._savings_cached_at = None
+        if charger.connected and not charger.vehicle_plugged:
+            await self._close_session(now, charger, telemetry, current_price)
+
+    async def _close_session(self, now, charger=None, telemetry=None, current_price=None):
+        if self._active_session is None:
+            return
+        await self._flush_pending_sample(now, charger, telemetry, current_price)
+        max_kw = (
+            self.settings.charger.max_current_a
+            * self.settings.site.nominal_voltage_v
+            * self.settings.charger.default_phases
+            / 1000.0
+        )
+        baseline = compute_immediate_baseline_cost(
+            started_at=self._active_session.started_at,
+            total_kwh=self._active_session.total_kwh,
+            max_charge_kw=max_kw,
+            price_slots=self._price_slots,
+            fallback_price_c_kwh=self.settings.tariff.fallback_night_price_c,
+        )
+        await self.repo.close_session(
+            session_id=self._active_session.id,
+            ended_at=now,
+            status="completed",
+            baseline_immediate_cost=baseline,
+            end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
+        )
+        self._active_session = None
+        self._last_meter_wh = None
+        self._savings_cached_at = None
 
     async def _flush_pending_sample(
         self,
@@ -479,7 +602,7 @@ class ChargingController:
             cost_delta=self._pending_cost,
             offered_current_a=charger.offered_current_a if charger else 0,
             mode=self.settings.smart.active_mode.value,
-            meter_wh=charger.meter_total_wh if charger else 0.0,
+            meter_wh=self._last_meter_wh or 0.0,
             baseline_immediate_cost=baseline,
             end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
             ocpp_transaction_id=charger.transaction_id if charger else None,
@@ -494,45 +617,176 @@ class ChargingController:
         self._last_flush_at = now
         self._savings_cached_at = None
 
+    async def _record_site(self, now, telemetry, charger, decision, price, session_kwh, plan):
+        slot = floor_to_slot(now)
+        data = dict(
+            forecast=telemetry.solar_forecast_w_by_slot.get(slot),
+            shadow=self.settings.smart.shadow_mode,
+            observed_w=charger.power_w,
+            meter=charger.meter_total_wh if charger.meter_available else None,
+            vehicle=self.settings.smart.active_vehicle_id,
+            driver=self.settings.charger.driver.value,
+            requested_a=decision.target_current_a,
+            connected=charger.vehicle_plugged,
+            soc=telemetry.vehicle_soc_pct,
+            limit=decision.fuse_limit_a,
+            phases=charger.active_phases,
+            kwh=session_kwh,
+            buy=price.total_price_c_kwh if price else None,
+            sell=price.feedin_price_c_kwh if price else None,
+        )
+        if (
+            plan
+            and plan.departure_at
+            and charger.vehicle_plugged
+            and self.settings.smart.active_mode == ChargeMode.SMART
+        ):
+            solar, house, _ = self.profiles.predict(now, self.settings, telemetry)
+            data.update(
+                departure=plan.departure_at.isoformat(),
+                target=plan.target_value,
+                kind=plan.target_type.value,
+                strategy=plan.strategy.value,
+                capacity=self.settings.get_active_vehicle().capacity_kwh,
+                efficiency=self.settings.smart.charging_efficiency,
+                voltage=self.settings.site.nominal_voltage_v,
+                prices=[
+                    (
+                        (p.slot_start - slot) // timedelta(minutes=15),
+                        p.total_price_c_kwh,
+                        p.feedin_price_c_kwh,
+                    )
+                    for p in self._price_slots
+                    if slot <= p.slot_start < plan.departure_at
+                ],
+                pv=[round(v, 1) for v in solar.values()],
+                load=[round(v, 1) for v in house.values()],
+            )
+        await self.repo.record_site(now, telemetry, data)
+
+    async def _battery_lock(self, wanted: bool) -> bool:
+        bat = self.settings.battery
+        entity = bat.discharge_lock_entity
+        if not entity or self.settings.smart.shadow_mode:
+            return not bat.discharge_lock_owned
+        if not wanted and not bat.discharge_lock_owned:
+            return True
+        ha = self.ha_client
+        if not ha.connected:
+            return False
+        state = (ha.get_entity_state(entity) or {}).get("state")
+        if state not in ("on", "off"):
+            return False
+        desired = "on" if wanted else "off"
+        if state != desired:
+            if wanted and not bat.discharge_lock_owned:
+                bat.discharge_lock_owned = True
+                await self.repo.save_settings(self.settings)
+            if not await ha.call_service("switch", f"turn_{desired}", {"entity_id": entity}):
+                return False
+        if not wanted:
+            bat.discharge_lock_owned = False
+            await self.repo.save_settings(self.settings)
+        return True
+
+    def _plan(self, now, settings, telemetry, charger, session_kwh):
+        solar, house, _ = self.profiles.predict(now, settings, telemetry)
+        limit = self.state_machine.compute_fuse_limit_a(settings, telemetry, charger)
+        surplus = self.state_machine.compute_pv_surplus_a(settings, telemetry, charger)
+        return compute_charge_plan(
+            now,
+            settings,
+            self._price_slots,
+            session_kwh,
+            telemetry.vehicle_soc_pct,
+            charger.active_phases,
+            solar,
+            house_by_slot=house,
+            measured_limit_a=self._measured_limit,
+            current_limit_a=limit,
+            actual_surplus_w=surplus * settings.site.nominal_voltage_v * charger.active_phases,
+            calibrated=True,
+        )
+
     async def run_once(self) -> LiveSnapshot:
         async with self._tick_lock:
             now = self.clock.now()
+            smart = self.settings.smart
+            if (
+                smart.planner_enabled
+                and "T" in smart.planner_departure_time
+                and resolve_departure_time(
+                    smart.planner_departure_time, now, self.settings.site.timezone
+                )
+                <= now
+            ):
+                smart.planner_departure_time = (
+                    datetime.fromisoformat(smart.planner_departure_time)
+                    .astimezone(ZoneInfo(self.settings.site.timezone))
+                    .strftime("%H:%M")
+                )
+                smart.planner_enabled = False
+                await self.repo.save_settings(self.settings)
             driver = self.active_driver
             charger = await driver.get_state()
 
             if self.settings.home_assistant.enabled:
                 telemetry = self.ha_client.build_telemetry(now, charger.power_w)
+            elif self.settings.charger.driver != ChargerDriverType.MOCK:
+                telemetry = SiteTelemetry(timestamp=now, sensor_age_s=9999)
             else:
                 telemetry = self.mock_driver.build_simulated_telemetry(
                     now, charger, self.settings.site.timezone
                 )
 
             current_price = self._current_price_slot(now)
-            if current_price is None and not self.settings.home_assistant.enabled:
-                demo = generate_demo_price_slots(
-                    now, self.settings.tariff, self.settings.site.timezone
-                )
-                await self.repo.upsert_price_slots(demo)
+            if current_price is None and self.demo:
+                demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
                 self._price_slots = demo
                 current_price = self._current_price_slot(now)
 
             session_kwh = (
                 (self._active_session.total_kwh + self._pending_sample_kwh)
                 if self._active_session
-                else (charger.energy_session_wh / 1000.0)
+                else 0.0
             )
 
+            if self._profile_day != now.date():
+                self.profiles = Profiles(
+                    await self.repo.site_history(now - timedelta(days=28)), self.settings.site.timezone
+                )
+                self._profile_day = now.date()
+            if (
+                not charger.vehicle_plugged
+                or self._last_snapshot
+                and floor_to_slot(self._last_snapshot.timestamp) != floor_to_slot(now)
+            ):
+                self._measured_limit = None
+                self._underpowered_since = None
+            if charger.power_w > 1000 and charger.offered_current_a > 0 and not smart.shadow_mode:
+                measured = charger.power_w / (
+                    charger.active_phases * self.settings.site.nominal_voltage_v
+                )
+                if measured + 1.5 < charger.offered_current_a:
+                    self._underpowered_since = self._underpowered_since or now
+                    if now - self._underpowered_since >= timedelta(seconds=60):
+                        self._measured_limit = max(self.settings.charger.min_current_a, round(measured))
+                else:
+                    self._underpowered_since = None
+                    if self._measured_limit and measured > self._measured_limit + 1:
+                        self._measured_limit = None
+            else:
+                self._underpowered_since = None
             plan: ChargePlan | None = None
             if resolve_active_goal(now, self.settings) is not None:
-                plan = compute_charge_plan(
-                    now_utc=now,
-                    settings=self.settings,
-                    price_slots=self._price_slots,
-                    session_kwh_charged=session_kwh,
-                    vehicle_soc_pct=telemetry.vehicle_soc_pct,
-                    active_phases=charger.active_phases,
-                    solar_forecast_w_by_slot=telemetry.solar_forecast_w_by_slot,
-                )
+                plan = self._plan(now, self.settings, telemetry, charger, session_kwh)
+                previous = self._last_snapshot.plan if self._last_snapshot else None
+                if not previous or previous.departure_at != plan.departure_at:
+                    self._schedule_change = "departure"
+                elif previous.awaiting_tomorrow_prices and not plan.awaiting_tomorrow_prices:
+                    self._schedule_change = "prices"
+                elif previous.amps_by_slot != plan.amps_by_slot:
+                    self._schedule_change = "capacity" if plan.deadline_warning else "energy"
 
             decision = self.state_machine.evaluate(
                 now=now,
@@ -544,9 +798,55 @@ class ChargingController:
                 session_kwh=session_kwh,
             )
 
-            if charger.connected:
-                await driver.set_current_limit(decision.target_current_a, urgent=decision.urgent)
-                charger = await driver.get_state()
+            battery = self.settings.battery
+            shadow = smart.shadow_mode
+            if not shadow:
+                lock = (
+                    self.settings.charger.driver != ChargerDriverType.MOCK
+                    and battery.enabled
+                    and battery.grid_charge_lock
+                    and bool(battery.discharge_lock_entity)
+                    and decision.charge_source == "price"
+                    and decision.target_current_a > 0
+                )
+                if not await self._battery_lock(lock):
+                    decision = decision.model_copy(
+                        update=dict(
+                            state=ControlState.FAULT,
+                            target_current_a=0,
+                            reason_code="battery_lock_failed",
+                            reason="Battery switch not confirmed",
+                            urgent=True,
+                        )
+                    )
+                if charger.connected:
+                    try:
+                        accepted = await driver.set_current_limit(
+                            decision.target_current_a, urgent=decision.urgent
+                        )
+                    except Exception:
+                        logger.exception("Charger command failed")
+                        accepted = False
+                    if not accepted:
+                        decision = decision.model_copy(
+                            update=dict(
+                                state=ControlState.FAULT,
+                                reason_code="command_failed",
+                                reason="Charger command not acknowledged",
+                            )
+                        )
+                        self.state_machine.state = ControlState.FAULT
+                    charger = await driver.get_state()
+            if (
+                self.settings.charger.driver != ChargerDriverType.MOCK
+                and telemetry.ha_connected
+                and telemetry.sensor_age_s <= self.settings.control.stale_sensor_timeout_s
+                and self._last_record != floor_to_slot(now)
+            ):
+                await self._record_site(
+                    now, telemetry, charger, decision, current_price, session_kwh, plan
+                )
+                self._last_record = floor_to_slot(now)
 
             if decision.state != decision.previous_state:
                 await self.repo.add_control_event(
@@ -593,9 +893,7 @@ class ChargingController:
 
             vehicle = self.settings.get_active_vehicle()
             session_duration_s = (
-                int(max(0.0, (now - live_session.started_at).total_seconds()))
-                if live_session
-                else 0
+                int(max(0.0, (now - live_session.started_at).total_seconds())) if live_session else 0
             )
 
             # Estimate remaining charging seconds to active vehicle limit SoC / plan target
@@ -605,15 +903,21 @@ class ChargingController:
                 if telemetry.vehicle_soc_pct is not None:
                     target_soc = vehicle.limit_soc_pct
                     if plan and plan.target_type == PlannerTargetType.SOC and plan.departure_at:
-                        target_soc = max(target_soc, int(round(plan.target_value)))
+                        target_soc = plan.target_value
                     delta_soc = max(0.0, target_soc - telemetry.vehicle_soc_pct)
-                    rem_kwh = (delta_soc / 100.0) * vehicle.capacity_kwh / self.settings.smart.charging_efficiency
+                    rem_kwh = (
+                        (delta_soc / 100.0)
+                        * vehicle.capacity_kwh
+                        / self.settings.smart.charging_efficiency
+                    )
                 elif self.settings.smart.limit_energy_kwh > 0:
                     rem_kwh = max(0.0, self.settings.smart.limit_energy_kwh - session_kwh)
                 if rem_kwh is not None and rem_kwh > 0:
                     est_remaining_s = int((rem_kwh / (charger.power_w / 1000.0)) * 3600)
 
             snapshot = LiveSnapshot(
+                shadow_mode=shadow,
+                schedule_change=self._schedule_change if plan else "",
                 timestamp=now,
                 mode=self.settings.smart.active_mode,
                 control_state=decision.state,

@@ -1,12 +1,17 @@
 from __future__ import annotations
 
-from app.main import create_app
 from fastapi.testclient import TestClient
 
+from app.config import runtime_config
+from app.main import create_app
 
-def test_api_status_mode_planner_and_sessions(tmp_path) -> None:
+
+def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
     app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
     with TestClient(app) as client:
+        assert client.get("/api/settings").status_code == 401
+        client.auth = ("lataamo", "test")
         r = client.get("/api/health")
         assert r.status_code == 200
         assert r.json()["status"] == "ok"
@@ -47,4 +52,4 @@ def test_api_status_mode_planner_and_sessions(tmp_path) -> None:
         index_resp = client.get("/")
         assert index_resp.status_code == 200
         assert "Lataamo" in index_resp.text
-        assert "frame-ancestors *" in index_resp.headers.get("content-security-policy", "")
+        assert "frame-ancestors 'self'" in index_resp.headers.get("content-security-policy", "")

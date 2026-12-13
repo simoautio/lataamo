@@ -26,9 +26,12 @@ When running as a Home Assistant Add-on:
 
 ```bash
 cp .env.example .env
+# Set a unique LATAAMO_PASSWORD in .env before starting
 docker compose up -d --build
 ```
-Open **http://localhost:7070** in your browser.
+Open **http://localhost:7070** and sign in as `lataamo` with that password. The Compose UI binds to loopback. Use TLS and preserve the original Host header if proxying it. Keep the unencrypted OCPP port on a trusted network.
+
+See the [upgrade and shadow-mode guide](lataamo/DOCS.md) before connecting a live charger. The add-on uses Ingress exclusively. Standalone API and WebSocket clients must send HTTP Basic credentials.
 
 ## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
 1. Open Lataamo → **Settings → Charger & OCPP**, select **Built-in OCPP 1.6J**, and save.
@@ -46,7 +49,8 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -e ".[dev]"
 pytest -v
-uvicorn app.main:app --reload --port 7070
+# Set LATAAMO_PASSWORD in the environment or backend/.env
+uvicorn app.main:app --reload --port 7070 --no-proxy-headers
 ```
 
 ### Frontend

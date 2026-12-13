@@ -30,6 +30,10 @@ export function formatStatusReason(snapshot: LiveSnapshot, lang: Lang, locale: s
   const p = snapshot.reason_params || {};
   const cd = snapshot.countdown_s > 0 ? formatCountdown(snapshot.countdown_s) : "";
 
+  if (code === "command_failed") return lang === "fi" ? "Laturi ei vahvistanut komentoa" : snapshot.reason;
+  if (code === "battery_lock_failed") return lang === "fi" ? "Akun purun estoa ei vahvistettu" : snapshot.reason;
+  if (code === "plan_complete") return lang === "fi" ? "Tavoite saavutettu" : snapshot.reason;
+  if (code === "plan_blocked") return lang === "fi" ? "Suunnitelmaa ei voi toteuttaa" : snapshot.reason;
   if (lang === "fi") {
     switch (code) {
       case "charger_offline":

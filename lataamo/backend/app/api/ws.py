@@ -4,6 +4,7 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from app.api.access import authorized
 from app.core.models import LiveSnapshot
 
 router = APIRouter()
@@ -11,6 +12,9 @@ router = APIRouter()
 
 @router.websocket("/api/ws")
 async def websocket_live(ws: WebSocket) -> None:
+    if not authorized(ws):
+        await ws.close(code=1008)
+        return
     await ws.accept()
     controller = ws.app.state.controller
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=4)

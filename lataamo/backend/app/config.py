@@ -11,6 +11,7 @@ class RuntimeConfig(BaseSettings):
     model_config = SettingsConfigDict(env_prefix="LATAAMO_", env_file=".env", extra="ignore")
 
     db_path: Path = Path("./data/lataamo.db")
+    password: str = ""
     http_host: str = "0.0.0.0"
     http_port: int = 7070
     ocpp_host: str = "0.0.0.0"

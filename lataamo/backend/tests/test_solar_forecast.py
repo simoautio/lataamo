@@ -128,6 +128,8 @@ def test_planner_prefers_partial_solar_slot_when_blended_cost_beats_night() -> N
         active_phases=3,
         solar_forecast_w_by_slot=solar_fc,
     )
-    assert len(plan.selected_slot_starts) == 4
-    # Must pick hour 11:00 (blended 6.39 c/kWh) instead of hour 10:00 (7.5 c/kWh)
-    assert all(s.hour == 11 for s in plan.selected_slot_starts)
+    # Six amps harvest all 3.2 kW. Buy the remaining energy in the cheaper hour.
+    assert [a for ts,a in plan.amps_by_slot.items() if ts.hour == 11] == [6]*4
+    assert plan.expected_solar_kwh == 3.2
+    assert plan.estimated_cost == 0.524
+    assert abs(sum(plan.energy_by_slot.values()) - 10) < 1e-6

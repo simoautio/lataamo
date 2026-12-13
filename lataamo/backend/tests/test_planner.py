@@ -68,6 +68,7 @@ def test_planner_does_not_burn_expensive_afternoon_when_tomorrow_prices_missing(
     settings.site.timezone = "UTC"
     settings.tariff.fallback_night_price_c = 5.0
     settings.smart.planner_enabled = True
+    settings.smart.planner_target_type = PlannerTargetType.KWH
     settings.smart.planner_target_value = 15.0
     settings.smart.planner_departure_time = "06:00"
 

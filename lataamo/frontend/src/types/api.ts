@@ -323,6 +323,7 @@ export interface LogEntry {
 }
 
 export interface AppSettings {
+  readonly ha_supervisor_managed: boolean;
   home_assistant: {
     enabled: boolean;
     url: string;

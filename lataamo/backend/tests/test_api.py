@@ -257,3 +257,23 @@ def test_setup_flag_on_new_install_and_settings_put(tmp_path, monkeypatch) -> No
         assert body["smart"]["charging_efficiency"] == 0.85
         del form["site"]["setup_complete"]  # a tab opened before the upgrade
         assert client.put("/api/settings", json=form).json()["site"]["setup_complete"] is True
+
+
+def test_settings_report_supervisor_management_without_exposing_credentials(tmp_path, monkeypatch):
+    from app.api.routes_settings import public_settings
+    from app.integrations.supervisor import SUPERVISOR_CORE_URL
+
+    options = tmp_path / "options.json"
+    options.write_text("{}")
+    monkeypatch.setenv("LATAAMO_HA_OPTIONS_PATH", str(options))
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "secret")
+    settings = AppSettings()
+    assert not public_settings(settings).ha_supervisor_managed
+    settings.home_assistant.url = SUPERVISOR_CORE_URL
+    settings.home_assistant.token = "secret"
+    result = public_settings(settings)
+    assert result.ha_supervisor_managed
+    assert result.home_assistant.token == ""
+    assert settings.home_assistant.token == "secret"
+    options.write_text('{"auto_configure_ha": false}')
+    assert not public_settings(settings).ha_supervisor_managed

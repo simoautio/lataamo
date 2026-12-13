@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { api } from "../../api/client";
 import type { AppSettings, HaEntityItem, SetupHints, VehicleProfile } from "../../types/api";
 
-export type Section = Exclude<keyof AppSettings, "vehicles">;
+export type Section = Exclude<keyof AppSettings, "vehicles" | "ha_supervisor_managed">;
 export type Patch = <K extends Section>(section: K, partial: Partial<AppSettings[K]>) => void;
 export type SectionProps = {
   form: AppSettings;

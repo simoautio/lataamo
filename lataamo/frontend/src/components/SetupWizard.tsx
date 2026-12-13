@@ -257,19 +257,13 @@ export function SetupWizard({ snapshot, onDone }: {
         {id === "welcome" && (
           <>
             <GeneralSection {...sp} />
-            {snapshot?.telemetry.ha_connected ? (
-              <p className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                {s.haConnected}
-              </p>
-            ) : (
-              <HaConnection
-                {...sp}
-                onTested={(ok) =>
-                  ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)
-                }
-              />
-            )}
+            <HaConnection
+              {...sp}
+              snapshot={snapshot}
+              onTested={(ok) =>
+                ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)
+              }
+            />
           </>
         )}
         {id === "charger" && (

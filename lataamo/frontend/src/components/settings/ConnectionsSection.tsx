@@ -9,7 +9,8 @@ import type { HaValidationResult, LiveSnapshot } from "../../types/api";
 
 const btnCls = "rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
 
-export function HaConnection({ form, patch, entities, wizard, onTested, onAutodetect }: SectionProps & {
+export function HaConnection({ form, patch, entities, wizard, snapshot, onTested, onAutodetect }: SectionProps & {
+  snapshot: LiveSnapshot | null;
   onTested: (ok: boolean) => void;
   /** Settings mode only; resolves with the number of sensors filled in. */
   onAutodetect?: () => Promise<number>;
@@ -61,21 +62,36 @@ export function HaConnection({ form, patch, entities, wizard, onTested, onAutode
     }
   };
 
+  const managed = form.ha_supervisor_managed;
+  const connected = ha.enabled && (snapshot?.telemetry.ha_connected || entities.length > 0 || validation?.ok);
+  const status = (
+    <p className="flex items-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3.5 py-2.5 text-xs font-medium text-emerald-700 dark:text-emerald-300">
+      <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+      {managed ? t.setup.haAutoConnected : t.setup.haConnected}
+    </p>
+  );
+  if (wizard && (managed ? connected : snapshot?.telemetry.ha_connected)) return status;
+
   return (
     <div className="space-y-4">
       {!wizard && <CheckField {...t.fields.haEnabled} checked={ha.enabled}
         onChange={(v) => patch("home_assistant", { enabled: v })} />}
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field {...t.fields.haUrl}>
-          <input value={ha.url} placeholder="http://supervisor/core" className={inputCls}
-            onChange={(e) => edit({ url: e.target.value })} />
-        </Field>
-        <Field {...t.fields.haToken}>
-          <input type="password" autoComplete="new-password" value={ha.token} className={inputCls}
-            placeholder={t.settings.keepSaved}
-            onChange={(e) => edit({ token: e.target.value })} />
-        </Field>
-      </div>
+      {managed && (connected ? status : (
+        <p className="text-sm text-[var(--evcc-muted)]">{t.setup.haManaged}</p>
+      ))}
+      {!managed && (
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field {...t.fields.haUrl}>
+            <input value={ha.url} placeholder="http://supervisor/core" className={inputCls}
+              onChange={(e) => edit({ url: e.target.value })} />
+          </Field>
+          <Field {...t.fields.haToken}>
+            <input type="password" autoComplete="new-password" value={ha.token} className={inputCls}
+              placeholder={t.settings.keepSaved}
+              onChange={(e) => edit({ token: e.target.value })} />
+          </Field>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" disabled={testing} onClick={test}
           className={`${btnCls} border-sky-500/40 bg-sky-500/10 text-sky-600 hover:bg-sky-500/20 dark:text-sky-300`}>

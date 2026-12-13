@@ -7,6 +7,11 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.models import AppSettings, ChargerDriverType
+from app.integrations.supervisor import (
+    SUPERVISOR_CORE_URL,
+    is_running_in_supervisor,
+    load_addon_options,
+)
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -26,8 +31,17 @@ class OcppCommandRequest(BaseModel):
     action: str
 
 
-def public_settings(settings: AppSettings) -> AppSettings:
-    result = settings.model_copy(deep=True)
+class PublicSettings(AppSettings):
+    ha_supervisor_managed: bool
+
+
+def public_settings(settings: AppSettings) -> PublicSettings:
+    managed = (
+        settings.home_assistant.url.rstrip("/") == SUPERVISOR_CORE_URL
+        and is_running_in_supervisor()
+        and load_addon_options().get("auto_configure_ha", True)
+    )
+    result = PublicSettings(**settings.model_dump(), ha_supervisor_managed=managed)
     result.home_assistant.token = ""
     result.mqtt.password = ""
     return result
@@ -42,14 +56,14 @@ async def get_hints(request: Request) -> dict[str, str | None]:
 async def export_settings_json(request: Request) -> Response:
     sanitized = public_settings(request.app.state.controller.settings)
     return Response(
-        content=sanitized.model_dump_json(indent=2),
+        content=sanitized.model_dump_json(indent=2, exclude={"ha_supervisor_managed"}),
         media_type="application/json; charset=utf-8",
         headers={"Content-Disposition": 'attachment; filename="lataamo-settings.json"'},
     )
 
 
-@router.get("", response_model=AppSettings)
-async def get_settings(request: Request) -> AppSettings:
+@router.get("", response_model=PublicSettings)
+async def get_settings(request: Request) -> PublicSettings:
     return public_settings(request.app.state.controller.settings)
 
 
@@ -57,8 +71,8 @@ SETTINGS_PAGE_SMART = ("shadow_mode", "solar_forecast_confidence", "expected_hou
 SETTINGS_PAGE_BATTERY = ("enabled", "power_entity", "soc_entity", "capacity_kwh", "discharge_lock_entity", "power_inverted")
 
 
-@router.put("", response_model=AppSettings)
-async def put_settings(body: AppSettings, request: Request) -> AppSettings:
+@router.put("", response_model=PublicSettings)
+async def put_settings(body: AppSettings, request: Request) -> PublicSettings:
     controller = request.app.state.controller
     old = controller.settings
     # The Settings page loads once and sends everything back. Take only the fields it edits;
@@ -87,7 +101,7 @@ class Appearance(BaseModel):
 
 
 @router.patch("/appearance")
-async def appearance(body: Appearance, request: Request) -> AppSettings:
+async def appearance(body: Appearance, request: Request) -> PublicSettings:
     controller = request.app.state.controller
     updated = controller.settings.model_copy(deep=True)
     if body.language:

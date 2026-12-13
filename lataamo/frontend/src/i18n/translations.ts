@@ -72,7 +72,7 @@ export const translations = {
       driverOcpp: { label: "Built-in OCPP (recommended)", help: "Lataamo talks to the charger directly over OCPP." },
       driverHa: { label: "Home Assistant entities", help: "Control the charger through its Home Assistant entities." },
       driverShadow: { label: "Shadow mode", help: "Only watch the Home Assistant charger sensors; no commands are sent." },
-      driverMock: { label: "Demo", help: "The mock driver; nothing is controlled." },
+      driverMock: { label: "Demo", help: "Try Lataamo out; nothing is controlled." },
       minCurrent: { label: "Min current (A)", help: "Lowest current the charger can run at, usually 6 A." },
       maxCurrent: { label: "Max current (A)", help: "Highest current the charger and its cable allow." },
       phases: { label: "Phases", help: "How many phases the charger is wired to." },
@@ -92,7 +92,7 @@ export const translations = {
     setup: {
       ocppWaiting: "Waiting for the charger to connect…",
       ocppConnected: "Connected",
-      ocppNotListening: "OCPP server is not running (shadow mode or another driver is active).",
+      ocppNotListening: "OCPP server is off in shadow mode.",
     },
     settings: {
       sections: {
@@ -252,7 +252,7 @@ export const translations = {
       driverOcpp: { label: "Sisäänrakennettu OCPP (suositeltu)", help: "Lataamo ohjaa laturia suoraan OCPP:llä." },
       driverHa: { label: "Home Assistant -entiteetit", help: "Ohjaa laturia sen Home Assistant -entiteettien kautta." },
       driverShadow: { label: "Varjotila", help: "Seuraa vain Home Assistantin latausantureita; komentoja ei lähetetä." },
-      driverMock: { label: "Demo", help: "Mock-ajuri; mitään ei ohjata." },
+      driverMock: { label: "Demo", help: "Kokeile Lataamoa; mitään ei ohjata." },
       minCurrent: { label: "Minimivirta (A)", help: "Pienin virta, jolla laturi toimii, yleensä 6 A." },
       maxCurrent: { label: "Maksimivirta (A)", help: "Suurin virta, jonka laturi ja kaapeli sallivat." },
       phases: { label: "Vaiheet", help: "Kuinka monta vaihetta laturi on kytketty." },
@@ -272,7 +272,7 @@ export const translations = {
     setup: {
       ocppWaiting: "Odotetaan laturin yhdistämistä…",
       ocppConnected: "Yhdistetty",
-      ocppNotListening: "OCPP-palvelin ei ole käynnissä (varjotila tai toinen ajuri on käytössä).",
+      ocppNotListening: "OCPP-palvelin on pois päältä varjotilassa.",
     },
     settings: {
       sections: {

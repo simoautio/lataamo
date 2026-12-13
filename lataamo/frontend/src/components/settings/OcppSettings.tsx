@@ -30,7 +30,7 @@ export function OcppConnect({ charger, diag, lanHost, onChange, onIdBlur }: {
       >
         {diag?.connected
           ? `✓ ${t.setup.ocppConnected}: ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
-          : !diag?.listening ? t.setup.ocppNotListening : t.setup.ocppWaiting}
+          : diag && !diag.listening ? t.setup.ocppNotListening : t.setup.ocppWaiting}
       </span>
       <div>
         <div className="evcc-inset rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">

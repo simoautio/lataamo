@@ -37,8 +37,8 @@ async def get_settings(request: Request) -> AppSettings:
     return public_settings(request.app.state.controller.settings)
 
 
-SETTINGS_PAGE_SMART = ("shadow_mode", "solar_forecast_confidence", "expected_house_baseload_w")
-SETTINGS_PAGE_BATTERY = ("enabled", "power_entity", "soc_entity", "capacity_kwh", "discharge_lock_entity")
+SETTINGS_PAGE_SMART = ("shadow_mode", "solar_forecast_confidence", "expected_house_baseload_w", "charging_efficiency")
+SETTINGS_PAGE_BATTERY = ("enabled", "power_entity", "soc_entity", "capacity_kwh", "discharge_lock_entity", "power_inverted")
 
 
 @router.put("", response_model=AppSettings)
@@ -51,6 +51,8 @@ async def put_settings(body: AppSettings, request: Request) -> AppSettings:
     body.battery = old.battery.model_copy(
         update={k: getattr(body.battery, k) for k in SETTINGS_PAGE_BATTERY}
     )
+    if "setup_complete" not in body.site.model_fields_set:
+        body.site.setup_complete = old.site.setup_complete
     if body.home_assistant.url == old.home_assistant.url and not body.home_assistant.token:
         body.home_assistant.token = old.home_assistant.token
     if (body.mqtt.host, body.mqtt.port, body.mqtt.username) == (

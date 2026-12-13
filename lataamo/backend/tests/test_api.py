@@ -1,8 +1,16 @@
 from __future__ import annotations
 
+import json
+from datetime import UTC, datetime
+
+import pytest
 from fastapi.testclient import TestClient
 
 from app.config import runtime_config
+from app.core.models import AppSettings, ChargerDriverType
+from app.db.database import Database
+from app.db.models import SettingsRow
+from app.db.repository import Repository
 from app.main import create_app
 
 
@@ -100,14 +108,6 @@ def test_ocpp_listener_and_shadow_isolation(tmp_path, monkeypatch):
 
 
 async def test_old_settings_payload_loads_with_invalid_fields_reset(tmp_path) -> None:
-    import json
-    from datetime import UTC, datetime
-
-    from app.core.models import AppSettings, ChargerDriverType
-    from app.db.database import Database
-    from app.db.models import SettingsRow
-    from app.db.repository import Repository
-
     db = Database(tmp_path / "old.db")
     await db.init()
     old = json.loads(AppSettings().model_dump_json())
@@ -223,3 +223,37 @@ async def test_savings_periods_and_lifetime_totals() -> None:
     assert vehicle_a["session_count"] == 3 and vehicle_a["total_kwh"] == 30.0
     assert recent["session_count"] == 2
     assert empty["session_count"] == 0 and empty["avg_price_c_kwh"] == 0.0
+
+
+@pytest.mark.parametrize("needs_salvage", [False, True])
+async def test_settings_from_before_the_wizard_count_as_set_up(tmp_path, needs_salvage) -> None:
+    db = Database(tmp_path / "old.db")
+    await db.init()
+    old = json.loads(AppSettings().model_dump_json())
+    del old["site"]["setup_complete"]
+    if needs_salvage:
+        old["charger"]["ocpp_id_tag"] = ""
+    async with db.session_factory() as session:
+        session.add(SettingsRow(id=1, schema_version=2, payload_json=json.dumps(old), updated_at=datetime.now(UTC)))
+        await session.commit()
+    try:
+        assert (await Repository(db).load_settings()).site.setup_complete is True
+    finally:
+        await db.close()
+
+
+def test_setup_flag_on_new_install_and_settings_put(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
+    with TestClient(create_app(db_path=tmp_path / "test.db", enable_ocpp=False)) as client:
+        client.auth = ("lataamo", "test")
+        form = client.get("/api/settings").json()
+        assert form["site"]["setup_complete"] is False
+        form["site"]["setup_complete"] = True
+        form["battery"]["power_inverted"] = True
+        form["smart"]["charging_efficiency"] = 0.85
+        body = client.put("/api/settings", json=form).json()
+        assert body["site"]["setup_complete"] is True
+        assert body["battery"]["power_inverted"] is True
+        assert body["smart"]["charging_efficiency"] == 0.85
+        del form["site"]["setup_complete"]  # a tab opened before the upgrade
+        assert client.put("/api/settings", json=form).json()["site"]["setup_complete"] is True

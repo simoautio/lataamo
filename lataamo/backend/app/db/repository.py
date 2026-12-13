@@ -30,9 +30,8 @@ from app.db.models import (
 logger = logging.getLogger(__name__)
 
 
-def _salvage_settings(payload: str) -> AppSettings:
+def _salvage_settings(data: dict) -> AppSettings:
     """Reset only the fields a newer release rejects, so an upgrade never blocks startup."""
-    data = json.loads(payload)
     for _ in range(50):
         try:
             return AppSettings.model_validate(data)
@@ -122,10 +121,14 @@ class Repository:
                 settings = AppSettings()
                 await self.save_settings(settings)
                 return settings
+            data = json.loads(row.payload_json)
+            # Settings stored before the setup wizard existed belong to an installation already in use.
+            if isinstance(data.get("site"), dict):
+                data["site"].setdefault("setup_complete", True)
             try:
-                return AppSettings.model_validate_json(row.payload_json)
+                return AppSettings.model_validate(data)
             except ValidationError:
-                return _salvage_settings(row.payload_json)
+                return _salvage_settings(data)
 
     async def save_settings(self, settings: AppSettings) -> AppSettings:
         payload = settings.model_dump_json()

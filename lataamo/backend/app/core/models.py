@@ -181,6 +181,7 @@ class SiteSettings(BaseModel):
     nominal_voltage_v: float = Field(default=230.0, ge=110.0, le=260.0)
     site_phases: int = Field(default=3, ge=1, le=3)
     failsafe_current_a: int = Field(default=0, ge=0, le=32)
+    setup_complete: bool = False
 
     @field_validator("timezone")
     @classmethod

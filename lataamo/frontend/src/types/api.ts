@@ -343,6 +343,7 @@ export interface AppSettings {
     nominal_voltage_v: number;
     site_phases: number;
     failsafe_current_a: number;
+    setup_complete: boolean;
   };
   charger: {
     driver: ChargerDriverType;

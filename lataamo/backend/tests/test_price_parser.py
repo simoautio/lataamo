@@ -114,3 +114,10 @@ def test_price_units_per_mwh_and_per_entity_guess() -> None:
     # Without a unit the guess is made once per entity, not per value.
     assert _spots("", 0.4, 5.2) == [0.4, 5.2]
     assert _spots("", 0.04, 0.12) == [4.0, 12.0]
+
+
+def test_explicit_eur_mwh_unit_override() -> None:
+    tariff = TariffSettings(ha_price_includes_vat=True, ha_price_unit="eur_mwh")
+    attrs = {"raw_today": _hours(50, 120)}  # sensor reports no unit
+    slots = parse_ha_price_entity({"state": "0", "attributes": attrs}, tariff, "Europe/Helsinki")
+    assert [s.spot_price_c_kwh for s in slots[::4]] == [5.0, 12.0]

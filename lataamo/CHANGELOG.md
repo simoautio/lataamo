@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.7
+- Settings → Tariff has a spot price unit select. Auto shows the unit read from the configured price sensor, and EUR/kWh, EUR/MWh or c/kWh can be set by hand when the sensor reports no unit or a wrong one.
+
 ## 0.4.6
 - Smart mode with a departure plan now also charges from unexpected solar surplus between planned slots. The same start and stop delays as PV mode (60 s and 180 s by default) prevent a passing cloud from switching the charger on and off.
 

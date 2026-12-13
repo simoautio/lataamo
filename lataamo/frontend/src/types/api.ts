@@ -320,7 +320,7 @@ export interface AppSettings {
     currency: string;
     vat_percent: number;
     ha_price_includes_vat: boolean;
-    ha_price_unit: "auto" | "eur_kwh" | "c_kwh";
+    ha_price_unit: "auto" | "eur_kwh" | "eur_mwh" | "c_kwh";
     grid_transfer_day_c: number;
     grid_transfer_night_c: number;
     night_start_hour: number;

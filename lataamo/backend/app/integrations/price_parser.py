@@ -33,6 +33,8 @@ def _unit_scale(unit_hint: str, tariff: TariffSettings, attrs: dict[str, Any]) -
         return 100.0
     if tariff.ha_price_unit == "c_kwh":
         return 1.0
+    if tariff.ha_price_unit == "eur_mwh":
+        return 0.1
     u = unit_hint.lower()
     if any(tok in u for tok in ("c/", "snt", "cent", "¢", "öre", "ore")):
         base = 1.0

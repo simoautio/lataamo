@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "lataamo"
-version = "0.4.6"
+version = "0.4.7"
 description = "Self-hosted smart EV charger controller (evcc-inspired) with OCPP and Home Assistant"
 requires-python = ">=3.12"
 dependencies = [

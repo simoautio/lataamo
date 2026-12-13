@@ -154,7 +154,7 @@ class TariffSettings(BaseModel):
     currency: str = "EUR"
     vat_percent: float = Field(default=25.5, ge=0.0, le=50.0)
     ha_price_includes_vat: bool = True
-    ha_price_unit: Literal["auto", "eur_kwh", "c_kwh"] = "auto"
+    ha_price_unit: Literal["auto", "eur_kwh", "eur_mwh", "c_kwh"] = "auto"
     grid_transfer_day_c: float = Field(default=4.5, ge=0.0)
     grid_transfer_night_c: float = Field(default=2.5, ge=0.0)
     night_start_hour: int = Field(default=22, ge=0, le=23)

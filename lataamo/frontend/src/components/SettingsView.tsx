@@ -258,6 +258,10 @@ export function SettingsView({
 
   const inputCls =
     "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
+  // undefined = price entity not in the loaded HA list; "" = entity has no unit.
+  const detectedPriceUnit = haEntities.find(
+    (e) => e.entity_id === form.home_assistant.price_entity,
+  )?.unit;
 
   return (
     <div className="space-y-5">
@@ -1322,6 +1326,34 @@ export function SettingsView({
               }
               className={inputCls}
             />
+          </div>
+          <div>
+            <label htmlFor="ha-price-unit" className="mb-1 block text-xs text-slate-500">
+              {t.settings.tariff.priceUnit}
+            </label>
+            <select
+              id="ha-price-unit"
+              value={form.tariff.ha_price_unit}
+              onChange={(e) =>
+                setForm({
+                  ...form,
+                  tariff: {
+                    ...form.tariff,
+                    ha_price_unit: e.target.value as AppSettings["tariff"]["ha_price_unit"],
+                  },
+                })
+              }
+              className={inputCls}
+            >
+              <option value="auto">
+                {t.settings.tariff.priceUnitAuto}
+                {detectedPriceUnit !== undefined &&
+                  ` (${t.settings.tariff.priceUnitDetected}: ${detectedPriceUnit || t.settings.tariff.priceUnitNone})`}
+              </option>
+              <option value="eur_kwh">EUR/kWh</option>
+              <option value="eur_mwh">EUR/MWh</option>
+              <option value="c_kwh">c/kWh</option>
+            </select>
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-500">

@@ -222,6 +222,10 @@ export const translations = {
         supplierMargin: "Supplier Margin (c/kWh)",
         vat: "VAT (%)",
         includesVat: "HA spot price already includes VAT",
+        priceUnit: "HA spot price unit",
+        priceUnitAuto: "Auto",
+        priceUnitDetected: "detected",
+        priceUnitNone: "no unit",
       },
       mqtt: {
         enable: "Enable Home Assistant MQTT Auto-Discovery",
@@ -457,6 +461,10 @@ export const translations = {
         supplierMargin: "Myyjän marginaali (snt/kWh)",
         vat: "ALV (%)",
         includesVat: "HA:n pörssihinta sisältää jo ALV:n",
+        priceUnit: "HA:n pörssihinnan yksikkö",
+        priceUnitAuto: "Automaattinen",
+        priceUnitDetected: "tunnistettu",
+        priceUnitNone: "ei yksikköä",
       },
       mqtt: {
         enable: "Ota Home Assistant MQTT Auto-Discovery käyttöön",

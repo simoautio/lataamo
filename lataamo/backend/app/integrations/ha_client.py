@@ -7,6 +7,7 @@ import math
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 import websockets
@@ -14,6 +15,7 @@ import websockets
 from app.core.models import AppSettings, PriceSlot, SiteTelemetry
 from app.integrations.price_parser import parse_ha_price_entity
 from app.integrations.solar_forecast_parser import parse_ha_solar_forecast_entity
+from app.integrations.supervisor import is_running_in_supervisor
 
 logger = logging.getLogger(__name__)
 
@@ -124,6 +126,42 @@ class HomeAssistantClient:
         if u.startswith("http://"):
             return "ws://" + u[len("http://") :] + ws_suffix
         return f"ws://{u}{ws_suffix}"
+
+    async def setup_hints(self) -> dict[str, str | None]:
+        hints: dict[str, str | None] = {"time_zone": None, "lan_host": None}
+        ha = self._get_settings().home_assistant
+        if not ha.url or not ha.token:
+            return hints
+        config: dict[str, Any] = {}
+        try:
+            resp = await self._http.get(f"{ha.url.rstrip('/')}/api/config", headers=self._headers(ha.token))
+            resp.raise_for_status()
+            config = resp.json()
+        except Exception:
+            pass
+        hints["time_zone"] = config.get("time_zone") or None
+        if is_running_in_supervisor():
+            url = await self._network_internal_url(ha.url, ha.token) or config.get("internal_url")
+            hints["lan_host"] = (urlsplit(url).hostname if url else None) or None
+        return hints
+
+    async def _network_internal_url(self, url: str, token: str) -> str | None:
+        # Unverified whether the Supervisor proxy token may call the admin-only
+        # network/url command, so callers must treat None as normal.
+        try:
+            async with asyncio.timeout(5):
+                async with websockets.connect(self._ws_url(url)) as ws:
+                    if json.loads(await ws.recv()).get("type") == "auth_required":
+                        await ws.send(json.dumps({"type": "auth", "access_token": token}))
+                        if json.loads(await ws.recv()).get("type") != "auth_ok":
+                            return None
+                    await ws.send(json.dumps({"id": 1, "type": "network/url"}))
+                    msg = json.loads(await ws.recv())
+                    if msg.get("success"):
+                        return (msg.get("result") or {}).get("internal") or None
+        except Exception:
+            pass
+        return None
 
     def _watched_entities(self, settings: AppSettings) -> set[str]:
         ha = settings.home_assistant

@@ -10,6 +10,7 @@ import type {
   PlannerTargetType,
   PlanStrategy,
   PricesResponse,
+  SetupHints,
   RepeatingPlan,
   SessionSummary,
   SessionsResponse,
@@ -142,6 +143,7 @@ export const api = {
       `./api/sessions/export.csv?period=${encodeURIComponent(period)}&vehicle_id=${encodeURIComponent(vehicle_id)}`
     ),
   getSettings: () => apiFetch<AppSettings>("./api/settings"),
+  getHints: () => apiFetch<SetupHints>("./api/settings/hints"),
   appearance: (patch: Partial<Pick<AppSettings["site"], "language" | "theme">>) =>
     apiFetch<AppSettings>("./api/settings/appearance", {method:"PATCH",body:JSON.stringify(patch)}),
   saveSettings: (settings: AppSettings) =>

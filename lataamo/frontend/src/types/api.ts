@@ -403,6 +403,8 @@ export interface AppSettings {
   };
 }
 
+export type SetupHints = { time_zone: string | null; lan_host: string | null };
+
 export interface HaValidationResult {
   ok: boolean;
   ha_message: string;

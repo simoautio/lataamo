@@ -85,3 +85,47 @@ async def test_supervisor_autoconfig_refreshes_rotated_token() -> None:
     )
     assert changed is True
     assert updated.home_assistant.token == "fresh-rotated-token"
+
+
+async def test_setup_hints_follow_the_fallback_order(monkeypatch) -> None:
+    settings = AppSettings()
+    settings.home_assistant.url, settings.home_assistant.token = "http://supervisor/core", "t"
+    config = {"time_zone": "Europe/Stockholm", "internal_url": "http://ha.lan:8123"}
+    ws_internal = "http://192.168.1.20:8123"
+
+    async def network_url(url, token):
+        return ws_internal
+
+    client = HomeAssistantClient(get_settings=lambda: settings)
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=config)))
+    monkeypatch.setattr(client, "_network_internal_url", network_url)
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
+    assert await client.setup_hints() == {"time_zone": "Europe/Stockholm", "lan_host": "192.168.1.20"}
+    ws_internal = None
+    assert (await client.setup_hints())["lan_host"] == "ha.lan"
+    config["internal_url"] = None
+    assert (await client.setup_hints())["lan_host"] is None
+    ws_internal, config["internal_url"] = "http://192.168.1.20:8123", "http://ha.lan:8123"
+    monkeypatch.delenv("SUPERVISOR_TOKEN")
+    assert await client.setup_hints() == {"time_zone": "Europe/Stockholm", "lan_host": None}
+    await client._http.aclose()
+
+
+async def test_setup_hints_survive_unreachable_ha(monkeypatch) -> None:
+    settings = AppSettings()
+    settings.home_assistant.url, settings.home_assistant.token = "http://supervisor/core", "t"
+
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    async def no_url(url, token):
+        return None
+
+    client = HomeAssistantClient(get_settings=lambda: settings)
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    monkeypatch.setattr(client, "_network_internal_url", no_url)
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
+    assert await client.setup_hints() == {"time_zone": None, "lan_host": None}
+    settings.home_assistant.token = ""
+    assert await client.setup_hints() == {"time_zone": None, "lan_host": None}
+    await client._http.aclose()

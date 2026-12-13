@@ -32,6 +32,11 @@ def public_settings(settings: AppSettings) -> AppSettings:
     return result
 
 
+@router.get("/hints")
+async def get_hints(request: Request) -> dict[str, str | None]:
+    return await request.app.state.controller.ha_client.setup_hints()
+
+
 @router.get("", response_model=AppSettings)
 async def get_settings(request: Request) -> AppSettings:
     return public_settings(request.app.state.controller.settings)

@@ -6,8 +6,7 @@ import { useI18n } from "../../i18n/I18nContext";
 import type { LogEntry } from "../../types/api";
 
 export function LogsTab({ timeZone }: { timeZone?: string }) {
-  const { t, lang, locale } = useI18n();
-  const fi = lang === "fi";
+  const { t, locale } = useI18n();
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logCategory, setLogCategory] = useState("all");
 
@@ -60,7 +59,7 @@ export function LogsTab({ timeZone }: { timeZone?: string }) {
       <div className="evcc-inset max-h-96 space-y-1 overflow-y-auto rounded-xl p-3 font-mono text-caption">
         {logs.length === 0 ? (
           <div className="py-8 text-center text-slate-500">
-            {fi ? "Ei lokimerkintöjä" : "No log entries yet"}
+            {t.settings.noLogs}
           </div>
         ) : (
           logs.map((entry, idx) => (

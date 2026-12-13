@@ -69,6 +69,7 @@ export function HaConnection({ form, patch, entities, wizard, onTested, onAutode
         </Field>
         <Field {...t.fields.haToken}>
           <input type="password" autoComplete="new-password" value={ha.token} className={inputCls}
+            placeholder={t.settings.keepSaved}
             onChange={(e) => edit({ token: e.target.value })} />
         </Field>
       </div>
@@ -144,6 +145,7 @@ export function MqttSection({ form, patch, snapshot }: SectionProps & { snapshot
         </Field>
         <Field {...t.fields.mqttPassword}>
           <input type="password" autoComplete="new-password" value={m.password} className={inputCls}
+            placeholder={t.settings.keepSaved}
             onChange={(e) => patch("mqtt", { password: e.target.value })} />
         </Field>
       </div>
@@ -170,7 +172,10 @@ export function ConnectionsSection(props: SectionProps & {
   const c = t.settings.sections.connections;
   return (
     <Card title={c.title} purpose={c.purpose}>
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t.settings.haSection}</h4>
       <HaConnection {...props} />
+      <hr className="border-slate-500/20" />
+      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t.settings.mqttSection}</h4>
       <MqttSection {...props} />
     </Card>
   );

@@ -40,7 +40,7 @@ export function ChargerSection({
     <div className="space-y-5">
       <Card title={t.settings.sections.charger.title} purpose={t.settings.sections.charger.purpose}>
         <fieldset className="space-y-2">
-          <legend className="sr-only">{t.settings.sections.charger.title}</legend>
+          <legend className="mb-2 text-sm font-medium">{t.fields.driverQuestion}</legend>
           {CHOICES.map(({ id, key }) => (
             <label key={id} className="flex items-start gap-3 text-sm">
               <input type="radio" name="charger-driver" className="mt-1 h-4 w-4 accent-emerald-500"

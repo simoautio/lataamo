@@ -23,6 +23,7 @@ import { Field, inputCls } from "./settings/Field";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
+import { FuseSection } from "./settings/FuseSection";
 import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
@@ -32,7 +33,7 @@ import type {
   ThemeMode,
 } from "../types/api";
 
-type Tab = "ha" | "charger" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
+type Tab = "ha" | "charger" | "fuse" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
 
 export function SettingsView({
   snapshot,
@@ -146,6 +147,7 @@ export function SettingsView({
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "ha", label: t.settings.tabs.ha, icon: <Home className="h-3.5 w-3.5" /> },
     { id: "charger", label: t.settings.tabs.charger, icon: <Cpu className="h-3.5 w-3.5" /> },
+    { id: "fuse", label: t.settings.tabs.fuse, icon: <Shield className="h-3.5 w-3.5" /> },
     { id: "vehicles", label: fi ? "Autot" : "Vehicles", icon: <Car className="h-3.5 w-3.5" /> },
     { id: "site", label: t.settings.tabs.site, icon: <Shield className="h-3.5 w-3.5" /> },
     { id: "tariff", label: t.settings.tabs.tariff, icon: <Zap className="h-3.5 w-3.5" /> },
@@ -278,14 +280,6 @@ export function SettingsView({
               </Field>
 
               <EntityPicker
-                label={t.settings.ha.gridPower}
-                value={form.home_assistant.grid_power_entity}
-                onChange={(v) => patch("home_assistant", { grid_power_entity: v })}
-                entities={haEntities}
-                categories={["power", "sensor"]}
-                placeholder="sensor.shelly_3em_total_power"
-              />
-              <EntityPicker
                 label={t.settings.ha.solarPower}
                 value={form.home_assistant.solar_power_entity}
                 onChange={(v) => patch("home_assistant", { solar_power_entity: v })}
@@ -326,32 +320,6 @@ export function SettingsView({
                 placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
               />
             </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              {(["phase_l1_current_entity", "phase_l2_current_entity", "phase_l3_current_entity"] as const).map(
-                (field, idx) => (
-                  <EntityPicker
-                    key={field}
-                    label={`L${idx + 1} ${t.settings.ha.phaseCurrent}`}
-                    value={form.home_assistant[field]}
-                    onChange={(v) => patch("home_assistant", { [field]: v })}
-                    entities={haEntities}
-                    categories={["current", "sensor"]}
-                    placeholder={`sensor.meter_current_l${idx + 1}`}
-                  />
-                )
-              )}
-            </div>
-
-            <label className="flex items-center gap-2 text-xs">
-              <input
-                type="checkbox"
-                checked={form.home_assistant.grid_power_inverted}
-                onChange={(e) => patch("home_assistant", { grid_power_inverted: e.target.checked })}
-                className="h-4 w-4 accent-emerald-500"
-              />
-              {t.settings.ha.invertGrid}
-            </label>
 
             {validation && (
               <div className="evcc-inset rounded-xl p-4 text-xs">
@@ -439,6 +407,8 @@ export function SettingsView({
       )}
 
       {/* TAB: Vehicles Manager */}
+      {tab === "fuse" && <FuseSection form={form} patch={patch} entities={haEntities} />}
+
       {tab === "vehicles" && (
         <div className="space-y-4">
           {form.vehicles.map((veh, idx) => (
@@ -600,28 +570,6 @@ export function SettingsView({
               <option value="light">{fi ? "Vaalea" : "Light"}</option>
             </select>
           </Field>
-          <Field label={t.settings.site.mainFuse}>
-            <NumberField
-              value={form.site.main_fuse_a}
-              onChange={(v) => patch("site", { main_fuse_a: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.safetyMargin}>
-            <NumberField
-              step="0.01"
-              value={form.site.fuse_safety_margin}
-              onChange={(v) => patch("site", { fuse_safety_margin: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.failsafeCurrent}>
-            <NumberField
-              value={form.site.failsafe_current_a}
-              onChange={(v) => patch("site", { failsafe_current_a: v })}
-              className={inputCls}
-            />
-          </Field>
           <Field label={t.settings.site.enableDelay}>
             <NumberField
               value={form.control.enable_delay_s}
@@ -633,13 +581,6 @@ export function SettingsView({
             <NumberField
               value={form.control.disable_delay_s}
               onChange={(v) => patch("control", { disable_delay_s: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.fuseRecovery}>
-            <NumberField
-              value={form.control.fuse_recovery_delay_s}
-              onChange={(v) => patch("control", { fuse_recovery_delay_s: v })}
               className={inputCls}
             />
           </Field>

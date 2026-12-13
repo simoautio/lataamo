@@ -71,12 +71,12 @@ export function Energyflow({
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") setExpanded((v) => !v);
         }}
-        className="cursor-pointer px-5 py-4 select-none"
+        className="cursor-pointer px-3 sm:px-5 py-4 select-none"
       >
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-3">
-            <span className="text-sm font-semibold tracking-tight">
-              {fi ? "In" : "In"} {formatPower(solarW + batDischargeW + gridImportW)}
+            <span className="text-lg font-medium">
+              {fi ? "Tulo" : "Input"} {formatPower(solarW + batDischargeW + gridImportW)}
             </span>
             <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/15 px-2.5 py-0.5 text-xs font-semibold text-emerald-600 dark:text-emerald-400">
               <Sun className="h-3 w-3" />
@@ -293,7 +293,7 @@ export function Energyflow({
                   )}
                   {fi ? "Pääsulakesuoja" : "Main Fuse Guard"}
                 </span>
-                <span className="font-mono text-[11px] text-slate-500 dark:text-slate-400">
+                <span className="font-mono text-caption text-slate-500 dark:text-slate-400">
                   EV max {snapshot.fuse_limit_a} A / {mainFuseA} A
                 </span>
               </div>
@@ -311,11 +311,11 @@ export function Energyflow({
                     width >= 90 ? "bg-rose-500" : width >= 75 ? "bg-amber-400" : "bg-emerald-500";
                   return (
                     <div key={p.label} className="flex items-center gap-2">
-                      <span className="w-7 font-mono text-[11px] text-slate-500">{p.label}</span>
+                      <span className="w-7 font-mono text-caption text-slate-500">{p.label}</span>
                       <div className="h-2 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
                         <div className={`h-full rounded-full ${color}`} style={{ width: `${width}%` }} />
                       </div>
-                      <span className="w-12 text-right font-mono text-[11px]">{p.amps.toFixed(1)} A</span>
+                      <span className="w-16 text-right font-mono text-caption">{p.amps.toFixed(1)} A</span>
                     </div>
                   );
                 })}

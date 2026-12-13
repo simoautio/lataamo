@@ -1,24 +1,45 @@
 @import "tailwindcss";
 @custom-variant dark (&:where(.dark, .dark *));
 
+@theme {
+  --font-sans: Roboto, system-ui, sans-serif;
+  --text-caption: 0.8125rem;
+  --text-caption--line-height: 1.125rem;
+  --text-xs: 0.875rem;
+  --text-xs--line-height: 1.25rem;
+  --text-sm: 1rem;
+  --text-sm--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --color-slate-500: #596570;
+  --color-slate-400: #a4afb9;
+}
+
 :root {
   --evcc-green: #0ea94b;
-  --evcc-bg: #f3f5f8;
+  --evcc-bg: #f5f5f5;
   --evcc-surface: #ffffff;
-  --evcc-surface-alt: #f8fafc;
-  --evcc-border: #e2e8f0;
-  --evcc-text: #0f172a;
-  --evcc-muted: #64748b;
+  --evcc-surface-alt: #f4f6f7;
+  --evcc-border: #dcdfe1;
+  --evcc-text: #212121;
+  --evcc-muted: #596570;
 }
 
 .dark {
+  color-scheme: dark;
+  --color-slate-500: var(--evcc-muted);
   --evcc-green: #0fde41;
-  --evcc-bg: #101216;
-  --evcc-surface: #181b21;
-  --evcc-surface-alt: #12151a;
-  --evcc-border: #262b35;
-  --evcc-text: #f8fafc;
-  --evcc-muted: #94a3b8;
+  --evcc-bg: #111111;
+  --evcc-surface: #1c1c1c;
+  --evcc-surface-alt: #262626;
+  --evcc-border: #383838;
+  --evcc-text: #f4f6f7;
+  --evcc-muted: #a4afb9;
+}
+
+@layer base {
+  button:enabled {
+    cursor: pointer;
+  }
 }
 
 body {

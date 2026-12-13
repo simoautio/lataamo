@@ -100,11 +100,11 @@ export function EntityPicker({
               >
                 <div className="min-w-0">
                   <div className="truncate font-medium">{item.friendly_name}</div>
-                  <div className="truncate font-mono text-[10px] text-slate-500">
+                  <div className="truncate font-mono text-caption text-slate-500">
                     {item.entity_id}
                   </div>
                 </div>
-                <span className="shrink-0 font-mono text-[11px] text-emerald-600 dark:text-emerald-400">
+                <span className="shrink-0 font-mono text-caption text-emerald-600 dark:text-emerald-400">
                   {item.state} {item.unit}
                 </span>
               </button>

@@ -95,7 +95,7 @@ export function SavingsModal({
             </svg>
             <div className="-mt-24 text-center">
               <div className="text-2xl font-bold text-emerald-500">{pct.toFixed(0)}%</div>
-              <div className="text-[11px] text-slate-500">{fi ? "aurinkosähköä" : "solar"}</div>
+              <div className="text-caption text-slate-500">{fi ? "aurinkosähköä" : "solar"}</div>
             </div>
             <div className="mt-10 text-xs text-slate-500">
               {stats.solar_kwh.toFixed(1)} kWh ☀ · {stats.grid_kwh.toFixed(1)} kWh{" "}

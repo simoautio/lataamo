@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.1
+- Increased text sizes and improved contrast across the dashboard, settings and session history.
+- Added Home Assistant-style navigation with visible tab labels on phones and larger charging controls.
+
 ## 0.4.0
 - Added automatic OCPP 2.0.1 and 1.6J negotiation, optional experimental 2.1 and version restrictions on the existing port.
 - Added authenticated WSS, persistent transaction recovery, serialized commands and a pause request on stale charging telemetry.

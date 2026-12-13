@@ -99,23 +99,22 @@ export default function App() {
 
   return (
     <div className="min-h-screen">
-      {/* Minimalist evcc-inspired Top Navigation */}
-      <header className="sticky top-0 z-20 border-b border-slate-200/80 bg-[var(--evcc-bg)]/90 backdrop-blur dark:border-slate-800/80">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-2 px-4 py-3">
+      <header className="sticky top-0 z-20 border-b border-[var(--evcc-border)] bg-[var(--evcc-surface)]">
+        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-x-2 px-3 sm:px-4">
           <button
             type="button"
             onClick={() => setPage("dashboard")}
-            className="flex items-center gap-2.5 text-left"
+            className="flex h-14 min-w-0 flex-1 items-center gap-2.5 text-left"
           >
-            <img src="./favicon.png" alt="Lataamo" className="h-8 w-8 rounded-lg shadow-sm" />
-            <div>
-              <h1 className="text-base font-bold tracking-tight">
+            <img src="./favicon.png" alt="" className="h-8 w-8 rounded-lg shadow-sm" />
+            <div className="min-w-0">
+              <h1 className="truncate text-lg font-medium">
                 {settings?.site.title || "Lataamo"}
               </h1>
             </div>
           </button>
 
-          <nav className="evcc-card flex items-center gap-1 rounded-xl p-1">
+          <nav className="order-last flex w-full md:order-none md:w-auto">
             {(
               [
                 { id: "dashboard", label: t.app.dashboard, icon: Activity },
@@ -130,29 +129,30 @@ export default function App() {
                   key={item.id}
                   type="button"
                   onClick={() => setPage(item.id)}
-                  className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition sm:px-3 ${
+                  aria-current={active ? "page" : undefined}
+                  className={`flex h-11 flex-1 items-center justify-center gap-2 border-b-2 text-xs font-medium transition md:h-14 md:px-3 ${
                     active
-                      ? "bg-emerald-500 text-slate-950 font-semibold"
-                      : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white"
+                      ? "border-sky-500 text-sky-700 dark:text-sky-400"
+                      : "border-transparent text-[var(--evcc-muted)] hover:bg-sky-500/10"
                   }`}
                 >
-                  <Icon className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">{item.label}</span>
+                  <Icon className="hidden size-5 min-[380px]:block" />
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-1 sm:gap-2">
             {/* Forecast quick button */}
             {snapshot && (
               <button
                 type="button"
                 onClick={() => setModal("forecast")}
                 title={lang === "fi" ? "Ennuste" : "Forecast"}
-                className="evcc-card rounded-lg p-1.5 text-slate-500 hover:text-emerald-500"
+                className="rounded-full p-2 text-[var(--evcc-muted)] hover:bg-sky-500/10"
               >
-                <TrendingUp className="h-4 w-4" />
+                <TrendingUp className="size-5" />
               </button>
             )}
 
@@ -161,22 +161,22 @@ export default function App() {
               type="button"
               onClick={toggleTheme}
               title={theme === "dark" ? "Light mode" : "Dark mode"}
-              className="evcc-card rounded-lg p-1.5 text-slate-500 hover:text-emerald-500"
+              className="rounded-full p-2 text-[var(--evcc-muted)] hover:bg-sky-500/10"
             >
-              {theme === "dark" ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+              {theme === "dark" ? <Sun className="size-5" /> : <Moon className="size-5" />}
             </button>
 
             {/* Language Switcher (FI / EN) */}
-            <div className="evcc-card flex items-center rounded-lg p-0.5 text-[11px] font-semibold">
+            <div className="evcc-inset flex items-center rounded-full p-0.5 text-caption font-medium">
               {(["fi", "en"] as const).map((code) => (
                 <button
                   key={code}
                   type="button"
                   onClick={() => switchLang(code)}
-                  className={`rounded-md px-2 py-0.5 uppercase transition ${
+                  className={`rounded-full px-2 py-1.5 uppercase transition ${
                     lang === code
-                      ? "bg-emerald-500 text-slate-950"
-                      : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
+                      ? "bg-sky-500/15 text-sky-800 dark:text-sky-300"
+                      : "text-[var(--evcc-muted)]"
                   }`}
                 >
                   {code}
@@ -189,9 +189,9 @@ export default function App() {
               title={wsConnected ? t.app.wsConnectedTitle : t.app.wsReconnectingTitle}
             >
               {wsConnected ? (
-                <Wifi className="h-4 w-4 text-emerald-500" />
+                <Wifi className="size-5 text-emerald-500" />
               ) : (
-                <WifiOff className="h-4 w-4 text-amber-500" />
+                <WifiOff className="size-5 text-amber-500" />
               )}
             </div>
           </div>
@@ -199,7 +199,7 @@ export default function App() {
       </header>
 
       {/* Main Content — Clean, airy evcc single-column focal design */}
-      <main className="mx-auto max-w-4xl px-4 py-5">
+      <main className="mx-auto max-w-4xl px-2 py-3 sm:px-4 sm:py-5">
         {error && (
           <div className="mb-4 rounded-xl border border-rose-500/40 bg-rose-500/10 px-4 py-3 text-xs text-rose-500">
             {t.app.backendError}: {error}

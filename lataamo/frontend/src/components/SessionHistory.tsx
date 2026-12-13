@@ -183,7 +183,7 @@ export function SessionHistory({ vehicles = [] }: { vehicles?: VehicleProfile[] 
             <h2 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
               {fi ? "Ladattu energia (Aurinko vs. Verkko)" : "Charged Energy (Solar vs. Grid)"}
             </h2>
-            <div className="flex items-center gap-3 text-[11px] text-slate-500">
+            <div className="flex items-center gap-3 text-caption text-slate-500">
               <span className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> {fi ? "Aurinko" : "Solar"}
               </span>
@@ -215,7 +215,7 @@ export function SessionHistory({ vehicles = [] }: { vehicles?: VehicleProfile[] 
                       <div className="w-full bg-emerald-500" style={{ height: `${solH}%` }} />
                     )}
                   </div>
-                  <span className="truncate text-[10px] font-mono text-slate-500">
+                  <span className="truncate text-caption font-mono text-slate-500">
                     {pt.label.slice(-5)}
                   </span>
                 </div>
@@ -284,13 +284,13 @@ export function SessionHistory({ vehicles = [] }: { vehicles?: VehicleProfile[] 
                       ) : (
                         <div>
                           <div className="font-medium">{s.vehicle_name || s.vehicle_id || "—"}</div>
-                          {s.notes && <div className="text-[10px] text-slate-500">{s.notes}</div>}
+                          {s.notes && <div className="text-caption text-slate-500">{s.notes}</div>}
                         </div>
                       )}
                     </td>
                     <td className="py-3 pr-3">
                       <span
-                        className={`rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        className={`rounded-full px-2 py-0.5 text-caption font-medium ${
                           s.status === "active"
                             ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300"
                             : "bg-slate-200 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
@@ -323,7 +323,7 @@ export function SessionHistory({ vehicles = [] }: { vehicles?: VehicleProfile[] 
                         <button
                           type="button"
                           onClick={() => saveEdit(s.id)}
-                          className="rounded bg-emerald-500 px-2 py-1 text-[11px] font-semibold text-slate-950"
+                          className="rounded bg-emerald-500 px-2 py-1 text-caption font-semibold text-slate-950"
                         >
                           {fi ? "Tallenna" : "Save"}
                         </button>

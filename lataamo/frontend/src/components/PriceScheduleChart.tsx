@@ -125,7 +125,7 @@ export function PriceScheduleChart({
           )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="flex flex-wrap items-center gap-3 text-caption text-slate-500 dark:text-slate-400">
           <span className="flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-sm bg-emerald-500" /> {t.chart.legendPlanned}
           </span>
@@ -165,7 +165,7 @@ export function PriceScheduleChart({
             className="pointer-events-none absolute right-0 left-0 z-20 border-t border-dashed border-amber-500/80"
             style={{ bottom: `${Math.min(98, Math.max(2, thresholdPct))}%` }}
           >
-            <span className="evcc-card absolute -top-4 right-0 rounded px-1.5 text-[10px] font-medium text-amber-600 dark:text-amber-300">
+            <span className="evcc-card absolute -top-4 right-0 rounded px-1.5 text-caption font-medium text-amber-600 dark:text-amber-300">
               {t.chart.threshold} {prices.price_threshold_c.toFixed(1)} {t.chart.centShort}
             </span>
           </div>
@@ -199,7 +199,7 @@ export function PriceScheduleChart({
         </div>
       </div>
 
-      <div className="mt-1.5 flex justify-between text-[10px] font-mono text-slate-500">
+      <div className="mt-1.5 flex justify-between text-caption font-mono text-slate-500">
         {[0, Math.floor(bars.length / 3), Math.floor((bars.length * 2) / 3), bars.length - 1].map(
           (idx) => {
             const item = bars[idx];

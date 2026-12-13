@@ -57,7 +57,7 @@ export function VehicleSocBar({
     const clampedSoc = Math.max(0, Math.min(100, soc));
     return (
       <div className="space-y-2.5">
-        <div className="flex items-baseline justify-between gap-2">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
           <div className="flex items-baseline gap-2.5">
             <span className="text-3xl font-bold tracking-tight">{Math.round(clampedSoc)}%</span>
             {rangeKm !== null && (
@@ -145,7 +145,7 @@ export function VehicleSocBar({
         </div>
 
         {/* Bottom scale markers */}
-        <div className="flex items-center justify-between text-[11px] text-slate-500 dark:text-slate-400">
+        <div className="flex items-center justify-between text-caption text-slate-500 dark:text-slate-400">
           <span>
             {minSoc > 0
               ? `Min ${minSoc}%`
@@ -170,7 +170,7 @@ export function VehicleSocBar({
 
   return (
     <div className="space-y-2.5">
-      <div className="flex items-baseline justify-between">
+      <div className="flex flex-wrap items-baseline justify-between">
         <div className="flex items-baseline gap-2">
           <span className="text-2xl font-bold tracking-tight">{chargedKwh.toFixed(1)} kWh</span>
           <span className="text-xs text-slate-500 dark:text-slate-400">

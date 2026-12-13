@@ -38,7 +38,7 @@ export function ForecastModal({
         {/* Top forecast KPI strip */}
         <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           <div className="evcc-inset rounded-xl p-3">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <div className="flex items-center gap-1.5 text-caption text-slate-500">
               <Zap className="h-3.5 w-3.5 text-sky-400" />
               {fi ? "Nyt (osto)" : "Now (grid)"}
             </div>
@@ -48,7 +48,7 @@ export function ForecastModal({
                 : "—"}
             </div>
             {snapshot.current_price?.feedin_price_c_kwh !== undefined && (
-              <div className="text-[11px] text-slate-500">
+              <div className="text-caption text-slate-500">
                 {fi ? "Myynti" : "Feed-in"}: {snapshot.current_price.feedin_price_c_kwh.toFixed(1)}{" "}
                 {fi ? "snt" : "c"}
               </div>
@@ -56,7 +56,7 @@ export function ForecastModal({
           </div>
 
           <div className="evcc-inset rounded-xl p-3">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <div className="flex items-center gap-1.5 text-caption text-slate-500">
               <TrendingDown className="h-3.5 w-3.5 text-emerald-500" />
               {fi ? "Halvin / Kallein" : "Min / Max"}
             </div>
@@ -64,22 +64,22 @@ export function ForecastModal({
               {minSlot ? `${minSlot.total_price_c_kwh.toFixed(1)}` : "—"} /{" "}
               {maxSlot ? `${maxSlot.total_price_c_kwh.toFixed(1)}` : "—"}
             </div>
-            <div className="text-[11px] text-slate-500">{fi ? "snt/kWh" : "c/kWh"}</div>
+            <div className="text-caption text-slate-500">{fi ? "snt/kWh" : "c/kWh"}</div>
           </div>
 
           <div className="evcc-inset rounded-xl p-3">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <div className="flex items-center gap-1.5 text-caption text-slate-500">
               <Sun className="h-3.5 w-3.5 text-amber-400" />
               {fi ? "Aurinko tänään" : "Solar today"}
             </div>
             <div className="mt-1 text-lg font-bold text-amber-500">
               {(prices?.today_solar_kwh ?? 0).toFixed(1)} kWh
             </div>
-            <div className="text-[11px] text-slate-500">{fi ? "ennuste" : "predicted"}</div>
+            <div className="text-caption text-slate-500">{fi ? "ennuste" : "predicted"}</div>
           </div>
 
           <div className="evcc-inset rounded-xl p-3">
-            <div className="flex items-center gap-1.5 text-[11px] text-slate-500">
+            <div className="flex items-center gap-1.5 text-caption text-slate-500">
               <Sun className="h-3.5 w-3.5 text-amber-300" />
               {fi ? "Aurinko huomenna" : "Solar tomorrow"}
             </div>
@@ -87,7 +87,7 @@ export function ForecastModal({
               {(prices?.tomorrow_solar_kwh ?? 0).toFixed(1)} kWh
             </div>
             {snapshot.telemetry.co2_g_kwh !== null && (
-              <div className="text-[11px] text-slate-500">
+              <div className="text-caption text-slate-500">
                 CO₂: {Math.round(snapshot.telemetry.co2_g_kwh)} g/kWh
               </div>
             )}

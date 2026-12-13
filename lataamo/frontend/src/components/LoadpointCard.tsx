@@ -108,7 +108,7 @@ export function LoadpointCard({
 
   return (
     <section className="evcc-card overflow-hidden rounded-2xl shadow-sm">
-      <div className="p-5 sm:p-6">
+      <div className="p-3 sm:p-5">
         {/* Loadpoint Header: Name + Vehicle Selector + Quick Controls */}
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-2.5">
@@ -123,7 +123,7 @@ export function LoadpointCard({
                       : "bg-slate-400"
               }`}
             />
-            <h2 className="text-lg font-bold tracking-tight">
+            <h2 className="text-lg font-medium">
               {settings?.site.loadpoint_name || "Wallbox Pulsar Plus"}
             </h2>
           </div>
@@ -180,7 +180,7 @@ export function LoadpointCard({
         </div>
 
         {/* Clean 5-Mode evcc Segmented Control */}
-        <div className="evcc-inset mt-5 grid grid-cols-5 gap-1 rounded-xl p-1">
+        <div className="evcc-inset mt-5 flex flex-wrap gap-1 rounded-xl p-1">
           {modes.map((m) => {
             const active = snapshot.mode === m.id;
             return (
@@ -189,12 +189,12 @@ export function LoadpointCard({
                 type="button"
                 disabled={busy}
                 onClick={() => handleMode(m.id)}
-                className={`rounded-lg py-2.5 text-xs font-semibold transition sm:text-sm ${
+                className={`flex-1 rounded-lg px-1 py-2.5 text-xs font-medium transition sm:text-sm ${
                   active
                     ? m.id === "off"
                       ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
                       : m.id === "now"
-                        ? "bg-sky-500 text-white shadow-sm"
+                        ? "bg-sky-700 text-white shadow-sm"
                         : "bg-emerald-500 text-slate-950 shadow-sm"
                     : "text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-slate-100"
                 }`}
@@ -206,12 +206,12 @@ export function LoadpointCard({
         </div>
 
         {/* 3-Column Live Metrics Strip (evcc classic) */}
-        <div className="mt-5 grid grid-cols-3 gap-3 border-t border-slate-200 pt-4 dark:border-slate-800">
+        <div className="mt-5 grid grid-cols-3 gap-2 wrap-anywhere border-t border-slate-200 pt-4 dark:border-slate-800">
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
               {fi ? "Teho" : "Power"}
             </div>
-            <div className="mt-0.5 text-lg font-bold tracking-tight">
+            <div className="mt-0.5 text-base sm:text-lg font-medium">
               {formatPower(snapshot.charger.power_w)}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
@@ -220,10 +220,10 @@ export function LoadpointCard({
           </div>
 
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
               {fi ? "Ladattu" : "Charged"}
             </div>
-            <div className="mt-0.5 text-lg font-bold tracking-tight">
+            <div className="mt-0.5 text-base sm:text-lg font-medium">
               {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
             </div>
             <div className="text-xs text-emerald-600 dark:text-emerald-400">
@@ -233,16 +233,16 @@ export function LoadpointCard({
           </div>
 
           <div>
-            <div className="text-[11px] uppercase tracking-wider text-slate-500 dark:text-slate-400">
+            <div className="text-xs text-slate-500 dark:text-slate-400">
               {fi ? "Kesto" : "Duration"}
             </div>
-            <div className="mt-0.5 text-lg font-bold tracking-tight">
+            <div className="mt-0.5 text-base sm:text-lg font-medium">
               {formatDuration(snapshot.session_duration_s)}
             </div>
             <div className="text-xs text-slate-500 dark:text-slate-400">
               {snapshot.estimated_remaining_s
                 ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
-                : snapshot.charger.status}
+                : snapshot.charger.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
             </div>
           </div>
         </div>
@@ -395,7 +395,7 @@ export function LoadpointCard({
       <button
         type="button"
         onClick={onOpenSavingsModal}
-        className="flex w-full items-center justify-between border-t border-slate-200 bg-slate-50/80 px-5 py-3 text-xs transition hover:bg-slate-100/90 dark:border-slate-800 dark:bg-slate-900/50 dark:hover:bg-slate-800/60"
+        className="flex w-full items-center justify-between border-t border-slate-200 bg-[var(--evcc-surface-alt)] px-3 py-3 text-xs transition hover:bg-sky-500/10 sm:px-5 dark:border-[var(--evcc-border)]"
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-slate-600 dark:text-slate-300">
           <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">

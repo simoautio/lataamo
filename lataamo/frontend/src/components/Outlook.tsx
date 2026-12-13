@@ -196,7 +196,7 @@ export function Outlook({ prices, snapshot }: { prices: PricesResponse; snapshot
         aria-valuetext={time(slots[i].slot_start)}
         onChange={(e) => select(Number(e.target.value))}
       />
-      <div className="flex justify-between text-[11px] opacity-70">
+      <div className="flex justify-between text-caption opacity-70">
         {[0, Math.floor(n / 2), n - 1].map((k) => (
           <span key={k}>{time(slots[k].slot_start)}</span>
         ))}

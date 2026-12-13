@@ -251,15 +251,15 @@ export function SettingsView({
     <div className="space-y-5">
       {/* Sub-navigation + Save */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="evcc-card flex flex-wrap gap-1 rounded-xl p-1">
+        <div className="evcc-card flex w-full flex-wrap gap-1 rounded-xl p-1 md:flex-1">
           {tabs.map((item) => (
             <button
               key={item.id}
               type="button"
               onClick={() => setTab(item.id)}
-              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium transition ${
+              className={`flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-xs font-medium transition ${
                 tab === item.id
-                  ? "bg-emerald-500 text-slate-950"
+                  ? "bg-sky-500/15 text-sky-800 dark:text-sky-300"
                   : "text-slate-500 hover:text-slate-900 dark:hover:text-white"
               }`}
             >
@@ -273,7 +273,7 @@ export function SettingsView({
           type="button"
           disabled={saving}
           onClick={save}
-          className="flex items-center gap-2 rounded-xl bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-emerald-400 disabled:opacity-50"
+          className="flex items-center gap-2 rounded-full bg-sky-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
           {saving ? t.settings.saving : t.settings.save}
@@ -305,7 +305,7 @@ export function SettingsView({
                 />
                 {t.settings.ha.enable}
                 {haEntities.length > 0 && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[11px] font-medium text-emerald-600 dark:text-emerald-400">
+                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-caption font-medium text-emerald-600 dark:text-emerald-400">
                     {haEntities.length} {fi ? "entiteettiä ladattu" : "entities loaded"}
                   </span>
                 )}
@@ -850,7 +850,7 @@ export function SettingsView({
                     placeholder={fi ? "Suodata" : "Filter"} aria-label={fi ? "Suodata lokia" : "Filter logs"}
                     value={ocppFilter} onChange={e => setOcppFilter(e.target.value)} />
                 </div>
-                <div className="max-h-40 space-y-1 overflow-y-auto font-mono text-[11px]">
+                <div className="max-h-40 space-y-1 overflow-y-auto font-mono text-caption">
                   {diag.logs.filter(entry => Object.values(entry).join(" ").toLowerCase().includes(ocppFilter.toLowerCase())).map((entry, idx) => (
                     <div key={idx} className="flex gap-2">
                       <span className="text-slate-500">
@@ -929,7 +929,7 @@ export function SettingsView({
                 <div className="flex items-center gap-2 font-semibold">
                   <Car className="h-4 w-4 text-emerald-500" />
                   <span>{veh.name}</span>
-                  <span className="font-mono text-[11px] text-slate-500">({veh.id})</span>
+                  <span className="font-mono text-caption text-slate-500">({veh.id})</span>
                 </div>
                 {form.vehicles.length > 1 && veh.id !== "guest" && (
                   <button
@@ -1502,7 +1502,7 @@ export function SettingsView({
             </button>
           </div>
 
-          <div className="evcc-inset max-h-96 space-y-1 overflow-y-auto rounded-xl p-3 font-mono text-[11px]">
+          <div className="evcc-inset max-h-96 space-y-1 overflow-y-auto rounded-xl p-3 font-mono text-caption">
             {logs.length === 0 ? (
               <div className="py-8 text-center text-slate-500">
                 {fi ? "Ei lokimerkintöjä" : "No log entries yet"}

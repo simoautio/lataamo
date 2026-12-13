@@ -1,0 +1,53 @@
+import { useI18n } from "../../i18n/I18nContext";
+import { Card, Field, inputCls } from "./Field";
+import type { SectionProps } from "./useSettingsForm";
+import type { Lang } from "../../i18n/translations";
+import type { ThemeMode } from "../../types/api";
+
+export function GeneralSection({ form, patch, wizard, onRunSetup }: SectionProps & { onRunSetup?: () => void }) {
+  const { t, lang, setLang } = useI18n();
+  const g = t.settings.sections.general;
+  return (
+    <Card title={g.title} purpose={g.purpose}>
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field {...t.fields.language}>
+          <select value={form.site.language ?? lang} className={inputCls}
+            onChange={(e) => {
+              const next = e.target.value as Lang;
+              setLang(next);
+              patch("site", { language: next });
+            }}>
+            <option value="fi">Suomi</option>
+            <option value="en">English</option>
+          </select>
+        </Field>
+        <Field {...t.fields.timezone}>
+          <input value={form.site.timezone} className={inputCls}
+            onChange={(e) => patch("site", { timezone: e.target.value })} />
+        </Field>
+        {!wizard && (
+          <>
+            <Field {...t.fields.theme}>
+              <select value={form.site.theme} className={inputCls}
+                onChange={(e) => patch("site", { theme: e.target.value as ThemeMode })}>
+                <option value="system">{t.settings.themeSystem}</option>
+                <option value="dark">{t.settings.themeDark}</option>
+                <option value="light">{t.settings.themeLight}</option>
+              </select>
+            </Field>
+            <Field {...t.fields.loadpointName}>
+              <input value={form.site.loadpoint_name} className={inputCls}
+                onChange={(e) => patch("site", { loadpoint_name: e.target.value })} />
+            </Field>
+          </>
+        )}
+      </div>
+      {!wizard && onRunSetup && (
+        <button type="button" onClick={onRunSetup}
+          className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold hover:border-emerald-500">
+          {t.settings.runSetup}
+        </button>
+      )}
+    </Card>
+  );
+}

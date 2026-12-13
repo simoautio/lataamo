@@ -1,62 +1,39 @@
 import { useState } from "react";
-import {
-  Battery,
-  Car,
-  CheckCircle2,
-  Cpu,
-  FileText,
-  Home,
-  Radio,
-  Save,
-  Shield,
-  Sparkles,
-  XCircle,
-  Zap,
-} from "lucide-react";
+import { Car, Cpu, FileText, Plug, Save, Shield, SlidersHorizontal, Sun, Zap } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
-import { NumberField } from "./NumberField";
-import { Field, inputCls } from "./settings/Field";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
 import { VehicleSection } from "./settings/VehicleSection";
 import { FuseSection } from "./settings/FuseSection";
+import { ConnectionsSection } from "./settings/ConnectionsSection";
+import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
-import type { Lang } from "../i18n/translations";
-import type {
-  AppSettings,
-  ChargerDriverType,
-  HaValidationResult,
-  LiveSnapshot,
-  ThemeMode,
-} from "../types/api";
+import type { AppSettings, LiveSnapshot } from "../types/api";
 
-type Tab = "ha" | "charger" | "fuse" | "price" | "vehicles" | "site" | "solar" | "mqtt" | "logs";
+type Tab = "charger" | "fuse" | "price" | "solar" | "vehicles" | "connections" | "general" | "logs";
 
 export function SettingsView({
   snapshot,
   timeZone,
   onSettingsSaved,
+  onRunSetup,
 }: {
   snapshot: LiveSnapshot | null;
   /** Saved site timezone, not the one being edited. */
   timeZone?: string;
   onSettingsSaved: (s: AppSettings) => void;
+  onRunSetup?: () => void;
 }) {
-  const { t, lang, setLang } = useI18n();
-  const fi = lang === "fi";
-  const [tab, setTab] = useState<Tab>("ha");
+  const { t } = useI18n();
+  const [tab, setTab] = useState<Tab>("charger");
   const {
     form, loadError, patch, patchVehicle, setVehicles, save, saving, error,
     entities: haEntities, reloadEntities: loadHaEntities, applySuggestions, hints,
   } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-  const [validation, setValidation] = useState<HaValidationResult | null>(null);
-  const [validating, setValidating] = useState(false);
-  const [detecting, setDetecting] = useState(false);
-  const [detectMsg, setDetectMsg] = useState<string | null>(null);
 
   if (!form) {
     return (
@@ -77,64 +54,23 @@ export function SettingsView({
   const saveFailed = !!error;
   const statusMsg = error ? `${t.settings.saveFailed}: ${error}` : savedMsg;
 
-  const validateHa = async () => {
-    setValidating(true);
-    try {
-      const res = await api.validateHa(form.home_assistant.url, form.home_assistant.token, {
-        grid_power: form.home_assistant.grid_power_entity,
-        phase_l1: form.home_assistant.phase_l1_current_entity,
-        phase_l2: form.home_assistant.phase_l2_current_entity,
-        phase_l3: form.home_assistant.phase_l3_current_entity,
-        solar_power: form.home_assistant.solar_power_entity,
-        spot_price: form.home_assistant.price_entity,
-        solar_forecast_today: form.home_assistant.solar_forecast_entity,
-        solar_forecast_tomorrow: form.home_assistant.solar_forecast_tomorrow_entity,
-        battery_soc: form.battery.soc_entity,
-        battery_power: form.battery.power_entity,
-      });
-      setValidation(res);
-      if (res.ok) {
-        await loadHaEntities(form.home_assistant.url, form.home_assistant.token);
-      }
-    } finally {
-      setValidating(false);
-    }
-  };
-
   const autodetectHa = async () => {
-    setDetecting(true);
-    setDetectMsg(null);
-    try {
-      await loadHaEntities(form.home_assistant.url, form.home_assistant.token);
-      const res = await api.autodetectHaEntities(form.home_assistant.url, form.home_assistant.token);
-      const s = res.suggestions || {};
-      const count = applySuggestions(s);
-      setDetectMsg(
-        count === 0
-          ? fi
-            ? "Ei löydetty uusia sensoreita — tarkista HA-yhteys tai valitse listasta."
-            : "No new sensors auto-detected — check HA connection or pick from the dropdown."
-          : fi
-            ? `Löydettiin ${count} sensoria automaattisesti! Tarkista ja tallenna asetukset.`
-            : `Auto-detected ${count} Home Assistant sensors! Review and click Save.`
-      );
-    } finally {
-      setDetecting(false);
-    }
+    const { url, token } = form.home_assistant;
+    await loadHaEntities(url, token);
+    const res = await api.autodetectHaEntities(url, token);
+    return applySuggestions(res.suggestions || {});
   };
 
-  const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
-    { id: "ha", label: t.settings.tabs.ha, icon: <Home className="h-3.5 w-3.5" /> },
-    { id: "charger", label: t.settings.tabs.charger, icon: <Cpu className="h-3.5 w-3.5" /> },
-    { id: "fuse", label: t.settings.tabs.fuse, icon: <Shield className="h-3.5 w-3.5" /> },
-    { id: "price", label: t.settings.tabs.price, icon: <Zap className="h-3.5 w-3.5" /> },
-    { id: "vehicles", label: fi ? "Autot" : "Vehicles", icon: <Car className="h-3.5 w-3.5" /> },
-    { id: "solar", label: t.settings.tabs.solar, icon: <Battery className="h-3.5 w-3.5" /> },
-    { id: "site", label: t.settings.tabs.site, icon: <Shield className="h-3.5 w-3.5" /> },
-    { id: "mqtt", label: t.settings.tabs.mqtt, icon: <Radio className="h-3.5 w-3.5" /> },
-    { id: "logs", label: fi ? "Lokit" : "Logs", icon: <FileText className="h-3.5 w-3.5" /> },
+  const tabs: { id: Tab; icon: React.ReactNode }[] = [
+    { id: "charger", icon: <Cpu className="h-3.5 w-3.5" /> },
+    { id: "fuse", icon: <Shield className="h-3.5 w-3.5" /> },
+    { id: "price", icon: <Zap className="h-3.5 w-3.5" /> },
+    { id: "solar", icon: <Sun className="h-3.5 w-3.5" /> },
+    { id: "vehicles", icon: <Car className="h-3.5 w-3.5" /> },
+    { id: "connections", icon: <Plug className="h-3.5 w-3.5" /> },
+    { id: "general", icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
+    { id: "logs", icon: <FileText className="h-3.5 w-3.5" /> },
   ];
-
 
   return (
     <div className="space-y-5">
@@ -153,7 +89,7 @@ export function SettingsView({
               }`}
             >
               {item.icon}
-              {item.label}
+              {t.settings.sections[item.id].title}
             </button>
           ))}
         </div>
@@ -182,111 +118,6 @@ export function SettingsView({
         </div>
       )}
 
-      {/* TAB: Home Assistant + Live Entity Picker + Auto-Detect + Home Battery */}
-      {tab === "ha" && (
-        <div className="space-y-5">
-          <section className="evcc-card space-y-4 rounded-2xl p-5">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <label className="flex items-center gap-2 text-sm font-semibold">
-                <input
-                  type="checkbox"
-                  checked={form.home_assistant.enabled}
-                  onChange={(e) => patch("home_assistant", { enabled: e.target.checked })}
-                  className="h-4 w-4 accent-emerald-500"
-                />
-                {t.settings.ha.enable}
-                {haEntities.length > 0 && (
-                  <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-caption font-medium text-emerald-600 dark:text-emerald-400">
-                    {haEntities.length} {fi ? "entiteettiä ladattu" : "entities loaded"}
-                  </span>
-                )}
-              </label>
-
-              <div className="flex flex-wrap gap-2">
-                <button
-                  type="button"
-                  disabled={detecting}
-                  onClick={autodetectHa}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-3 py-1.5 text-xs font-semibold text-emerald-600 hover:bg-emerald-500/20 dark:text-emerald-300"
-                >
-                  <Sparkles className="h-3.5 w-3.5" />
-                  {detecting
-                    ? fi
-                      ? "Tunnistetaan..."
-                      : "Detecting..."
-                    : fi
-                      ? "Tunnista HA-sensorit"
-                      : "Auto-Detect Sensors"}
-                </button>
-                <button
-                  type="button"
-                  disabled={validating}
-                  onClick={validateHa}
-                  className="rounded-xl border border-sky-500/40 bg-sky-500/10 px-3 py-1.5 text-xs font-semibold text-sky-600 hover:bg-sky-500/20 dark:text-sky-300"
-                >
-                  {validating ? t.settings.ha.testing : t.settings.ha.testBtn}
-                </button>
-              </div>
-            </div>
-
-            {detectMsg && (
-              <div className="rounded-xl border border-sky-500/30 bg-sky-500/10 px-3.5 py-2 text-xs text-sky-600 dark:text-sky-300">
-                {detectMsg}
-              </div>
-            )}
-
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Field label={t.settings.ha.url}>
-                <input
-                  value={form.home_assistant.url}
-                  onChange={(e) => patch("home_assistant", { url: e.target.value })}
-                  placeholder="http://supervisor/core"
-                  className={inputCls}
-                />
-              </Field>
-              <Field label={t.settings.ha.token}>
-                <input
-                  type="password"
-                  value={form.home_assistant.token}
-                  autoComplete="new-password"
-                  onChange={(e) => patch("home_assistant", { token: e.target.value })}
-                  placeholder={fi?"Tyhjä säilyttää nykyisen avaimen":"Leave blank to keep saved token"}
-                  className={inputCls}
-                />
-              </Field>
-
-            </div>
-
-            {validation && (
-              <div className="evcc-inset rounded-xl p-4 text-xs">
-                <div className="mb-2 flex items-center gap-2 font-medium">
-                  {validation.ok ? (
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  ) : (
-                    <XCircle className="h-4 w-4 text-rose-500" />
-                  )}
-                  <span>{validation.ha_message}</span>
-                </div>
-                <div className="space-y-1">
-                  {Object.entries(validation.entities).map(([key, info]) => (
-                    <div key={key} className="flex items-center justify-between">
-                      <span className="font-mono text-slate-500">{info.entity_id}</span>
-                      {info.valid ? (
-                        <span className="text-emerald-600 dark:text-emerald-400">
-                          OK: {info.state} {info.unit}
-                        </span>
-                      ) : (
-                        <span className="text-rose-500">{info.error}</span>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
-        </div>
-      )}
-
       {/* TAB: Charger & Built-in OCPP */}
       {tab === "charger" && (
         <ChargerSection form={form} patch={patch} entities={haEntities} snapshot={snapshot}
@@ -306,108 +137,12 @@ export function SettingsView({
         <VehicleSection vehicles={form.vehicles} patchVehicle={patchVehicle} setVehicles={setVehicles} entities={haEntities} />
       )}
 
-      {/* TAB: Site, Fuse, Solar Forecast Confidence & Theme */}
-      {tab === "site" && (
-        <section className="evcc-card grid gap-4 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label={fi ? "Latauspisteen nimi" : "Loadpoint Name"}>
-            <input
-              value={form.site.loadpoint_name}
-              onChange={(e) => patch("site", { loadpoint_name: e.target.value })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.language}>
-            <select
-              value={form.site.language ?? lang}
-              onChange={(e) => {
-                const next = e.target.value as Lang;
-                setLang(next);
-                patch("site", { language: next });
-              }}
-              className={inputCls}
-            >
-              <option value="fi">Suomi (Finnish)</option>
-              <option value="en">English</option>
-            </select>
-          </Field>
-          <Field label={fi ? "Teema" : "Theme"}>
-            <select
-              value={form.site.theme}
-              onChange={(e) => patch("site", { theme: e.target.value as ThemeMode })}
-              className={inputCls}
-            >
-              <option value="system">{fi ? "Järjestelmä" : "System"}</option>
-              <option value="dark">{fi ? "Tumma" : "Dark"}</option>
-              <option value="light">{fi ? "Vaalea" : "Light"}</option>
-            </select>
-          </Field>
-          <Field label={t.settings.site.timezone}>
-            <input
-              value={form.site.timezone}
-              onChange={(e) => patch("site", { timezone: e.target.value })}
-              className={inputCls}
-            />
-          </Field>
-        </section>
+      {tab === "connections" && (
+        <ConnectionsSection form={form} patch={patch} entities={haEntities} snapshot={snapshot}
+          onAutodetect={autodetectHa}
+          onTested={(ok) => { if (ok) void loadHaEntities(form.home_assistant.url, form.home_assistant.token); }} />
       )}
-
-      {/* TAB: MQTT Auto-Discovery */}
-      {tab === "mqtt" && (
-        <section className="evcc-card space-y-4 rounded-2xl p-5">
-          <div className="flex items-center justify-between">
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={form.mqtt.enabled}
-                onChange={(e) => patch("mqtt", { enabled: e.target.checked })}
-                className="h-4 w-4 accent-emerald-500"
-              />
-              {t.settings.mqtt.enable}
-            </label>
-            <span
-              className={`rounded-full px-3 py-1 text-xs ${
-                snapshot?.mqtt_connected
-                  ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300"
-                  : "evcc-inset text-slate-500"
-              }`}
-            >
-              {snapshot?.mqtt_connected ? t.settings.mqtt.connected : t.settings.mqtt.disconnected}
-            </span>
-          </div>
-          <div className="grid gap-4 sm:grid-cols-2">
-            <Field label={t.settings.mqtt.host}>
-              <input
-                value={form.mqtt.host}
-                onChange={(e) => patch("mqtt", { host: e.target.value })}
-                className={inputCls}
-              />
-            </Field>
-            <Field label={t.settings.mqtt.port}>
-              <NumberField
-                value={form.mqtt.port}
-                onChange={(v) => patch("mqtt", { port: v })}
-                className={inputCls}
-              />
-            </Field>
-            <Field label={t.settings.mqtt.username}>
-              <input
-                value={form.mqtt.username}
-                onChange={(e) => patch("mqtt", { username: e.target.value })}
-                className={inputCls}
-              />
-            </Field>
-            <Field label={t.settings.mqtt.password}>
-              <input
-                type="password"
-                value={form.mqtt.password}
-                autoComplete="new-password"
-                onChange={(e) => patch("mqtt", { password: e.target.value })}
-                className={inputCls}
-              />
-            </Field>
-          </div>
-        </section>
-      )}
+      {tab === "general" && <GeneralSection form={form} patch={patch} entities={haEntities} onRunSetup={onRunSetup} />}
 
       {/* TAB: In-App Live Logs Viewer */}
       {tab === "logs" && <LogsTab timeZone={timeZone} />}

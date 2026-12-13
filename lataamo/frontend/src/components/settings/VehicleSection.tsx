@@ -79,7 +79,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
               <Field {...t.fields.vehicleDefaultMode}>
                 <select value={v.default_mode ?? ""} className={inputCls}
                   onChange={(e) => onChange({ default_mode: (e.target.value || null) as ChargeMode | null })}>
-                  <option value=""></option>
+                  <option value="">{t.settings.defaultModeKeep}</option>
                   {MODES.map((m) => <option key={m} value={m}>{t.modes[m]}</option>)}
                 </select>
               </Field>
@@ -106,6 +106,10 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }
   const { t } = useI18n();
   return (
     <div className="space-y-4">
+      <div>
+        <h3 className="text-sm font-semibold">{t.settings.sections.vehicles.title}</h3>
+        <p className="mt-0.5 text-xs text-slate-500">{t.settings.sections.vehicles.purpose}</p>
+      </div>
       {vehicles.map((v) => (
         <section key={v.id} className="evcc-card space-y-4 rounded-2xl p-5">
           <div className="flex items-center justify-between">
@@ -115,7 +119,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }
               <span className="font-mono text-caption text-slate-500">({v.id})</span>
             </div>
             {vehicles.length > 1 && v.id !== "guest" && (
-              <button type="button" className="text-rose-500 hover:text-rose-400"
+              <button type="button" aria-label={t.settings.deleteVehicle} className="text-rose-500 hover:text-rose-400"
                 onClick={() => setVehicles(vehicles.filter((x) => x.id !== v.id))}>
                 <Trash2 className="h-4 w-4" />
               </button>

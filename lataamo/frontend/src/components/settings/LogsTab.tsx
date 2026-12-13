@@ -26,6 +26,10 @@ export function LogsTab({ timeZone }: { timeZone?: string }) {
 
   return (
     <section className="evcc-card space-y-3 rounded-2xl p-5">
+      <div>
+        <h3 className="text-sm font-semibold">{t.settings.sections.logs.title}</h3>
+        <p className="mt-0.5 text-xs text-slate-500">{t.settings.sections.logs.purpose}</p>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">
           {(["all", "control", "ocpp", "ha", "mqtt"] as const).map((cat) => (

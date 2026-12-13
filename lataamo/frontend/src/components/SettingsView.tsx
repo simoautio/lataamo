@@ -25,6 +25,7 @@ import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
 import { FuseSection } from "./settings/FuseSection";
 import { PriceSection } from "./settings/PriceSection";
+import { BatterySection, SolarSection } from "./settings/SolarSection";
 import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
@@ -34,7 +35,7 @@ import type {
   ThemeMode,
 } from "../types/api";
 
-type Tab = "ha" | "charger" | "fuse" | "price" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
+type Tab = "ha" | "charger" | "fuse" | "price" | "vehicles" | "site" | "solar" | "mqtt" | "logs";
 
 export function SettingsView({
   snapshot,
@@ -151,8 +152,8 @@ export function SettingsView({
     { id: "fuse", label: t.settings.tabs.fuse, icon: <Shield className="h-3.5 w-3.5" /> },
     { id: "price", label: t.settings.tabs.price, icon: <Zap className="h-3.5 w-3.5" /> },
     { id: "vehicles", label: fi ? "Autot" : "Vehicles", icon: <Car className="h-3.5 w-3.5" /> },
+    { id: "solar", label: t.settings.tabs.solar, icon: <Battery className="h-3.5 w-3.5" /> },
     { id: "site", label: t.settings.tabs.site, icon: <Shield className="h-3.5 w-3.5" /> },
-    { id: "tariff", label: t.settings.tabs.tariff, icon: <Zap className="h-3.5 w-3.5" /> },
     { id: "mqtt", label: t.settings.tabs.mqtt, icon: <Radio className="h-3.5 w-3.5" /> },
     { id: "logs", label: fi ? "Lokit" : "Logs", icon: <FileText className="h-3.5 w-3.5" /> },
   ];
@@ -277,30 +278,6 @@ export function SettingsView({
                 />
               </Field>
 
-              <EntityPicker
-                label={t.settings.ha.solarPower}
-                value={form.home_assistant.solar_power_entity}
-                onChange={(v) => patch("home_assistant", { solar_power_entity: v })}
-                entities={haEntities}
-                categories={["power", "sensor"]}
-                placeholder="sensor.inverter_active_power"
-              />
-              <EntityPicker
-                label={t.settings.ha.solarForecastToday}
-                value={form.home_assistant.solar_forecast_entity}
-                onChange={(v) => patch("home_assistant", { solar_forecast_entity: v })}
-                entities={haEntities}
-                categories={["solar_forecast", "sensor"]}
-                placeholder="sensor.solcast_pv_forecast_forecast_today"
-              />
-              <EntityPicker
-                label={t.settings.ha.solarForecastTomorrow}
-                value={form.home_assistant.solar_forecast_tomorrow_entity}
-                onChange={(v) => patch("home_assistant", { solar_forecast_tomorrow_entity: v })}
-                entities={haEntities}
-                categories={["solar_forecast", "sensor"]}
-                placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
-              />
             </div>
 
             {validation && (
@@ -330,55 +307,6 @@ export function SettingsView({
               </div>
             )}
           </section>
-
-          {/* Home Battery Sensors */}
-          <section className="evcc-card space-y-4 rounded-2xl p-5">
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input
-                type="checkbox"
-                checked={form.battery.enabled}
-                onChange={(e) => patch("battery", { enabled: e.target.checked })}
-                className="h-4 w-4 accent-teal-500"
-              />
-              <Battery className="h-4 w-4 text-teal-500" />
-              {fi ? "Kotiakku (Home Battery -koordinaatio)" : "Home Battery Coordination (optional)"}
-            </label>
-
-            {form.battery.enabled && (
-              <div className="grid gap-4 sm:grid-cols-3">
-                <EntityPicker
-                  label={fi ? "Kotiakun tehosensori (+ purku, - lataus)" : "Battery Power Entity (+ discharge, - charge)"}
-                  value={form.battery.power_entity}
-                  onChange={(v) => patch("battery", { power_entity: v })}
-                  entities={haEntities}
-                  categories={["power", "sensor"]}
-                  placeholder="sensor.battery_power"
-                />
-                <EntityPicker
-                  label={fi ? "Kotiakun varaustaso (SoC %)" : "Battery SoC Entity (%)"}
-                  value={form.battery.soc_entity}
-                  onChange={(v) => patch("battery", { soc_entity: v })}
-                  entities={haEntities}
-                  categories={["battery_soc", "sensor"]}
-                  placeholder="sensor.battery_soc"
-                />
-                <EntityPicker
-                  label={fi ? "Purun esto (ON estää purun)" : "Discharge lock switch (ON blocks discharge)"}
-                  value={form.battery.discharge_lock_entity}
-                  onChange={(v) => patch("battery", { discharge_lock_entity: v })}
-                  entities={haEntities} categories={["switch"]}
-                  placeholder="switch.inverter_discharge_lock"
-                />
-                <Field label={fi ? "Kapasiteetti (kWh)" : "Capacity (kWh)"}>
-                  <NumberField
-                    value={form.battery.capacity_kwh}
-                    onChange={(v) => patch("battery", { capacity_kwh: v })}
-                    className={inputCls}
-                  />
-                </Field>
-              </div>
-            )}
-          </section>
         </div>
       )}
 
@@ -390,6 +318,12 @@ export function SettingsView({
 
       {tab === "fuse" && <FuseSection form={form} patch={patch} entities={haEntities} />}
       {tab === "price" && <PriceSection form={form} patch={patch} entities={haEntities} />}
+      {tab === "solar" && (
+        <div className="space-y-5">
+          <SolarSection form={form} patch={patch} entities={haEntities} />
+          <BatterySection form={form} patch={patch} entities={haEntities} />
+        </div>
+      )}
 
       {/* TAB: Vehicles Manager */}
       {tab === "vehicles" && (
@@ -553,39 +487,6 @@ export function SettingsView({
               <option value="light">{fi ? "Vaalea" : "Light"}</option>
             </select>
           </Field>
-          <Field label={t.settings.site.enableDelay}>
-            <NumberField
-              value={form.control.enable_delay_s}
-              onChange={(v) => patch("control", { enable_delay_s: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.disableDelay}>
-            <NumberField
-              value={form.control.disable_delay_s}
-              onChange={(v) => patch("control", { disable_delay_s: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.solarConfidence}>
-            <NumberField
-              step="0.05"
-              min={0.1}
-              max={1.0}
-              value={form.smart.solar_forecast_confidence}
-              onChange={(v) => patch("smart", { solar_forecast_confidence: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.site.expectedBaseload}>
-            <NumberField
-              step="50"
-              min={0}
-              value={form.smart.expected_house_baseload_w}
-              onChange={(v) => patch("smart", { expected_house_baseload_w: v })}
-              className={inputCls}
-            />
-          </Field>
           <Field label={t.settings.site.timezone}>
             <input
               value={form.site.timezone}
@@ -593,58 +494,6 @@ export function SettingsView({
               className={inputCls}
             />
           </Field>
-        </section>
-      )}
-
-      {/* TAB: Tariff & Feed-in */}
-      {tab === "tariff" && (
-        <section className="evcc-card grid gap-4 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label={fi ? "Myyntisähkön hinnoittelu" : "Feed-in Tariff Mode"}>
-            <select
-              value={form.tariff.feedin_mode}
-              onChange={(e) => patch("tariff", { feedin_mode: e.target.value as "fixed" | "spot" })}
-              className={inputCls}
-            >
-              <option value="spot">{fi ? "Pörssihinta − välityspalkkio" : "Spot minus fee"}</option>
-              <option value="fixed">{fi ? "Kiinteä hinta" : "Fixed rate"}</option>
-            </select>
-          </Field>
-          <Field
-            label={
-              form.tariff.feedin_mode === "spot"
-                ? fi
-                  ? "Myynnin välityspalkkio (snt/kWh)"
-                  : "Export Fee Deduction (c/kWh)"
-                : fi
-                  ? "Kiinteä myyntihinta (snt/kWh)"
-                  : "Fixed Feed-in Price (c/kWh)"
-            }
-          >
-            <NumberField
-              step="0.05"
-              value={
-                form.tariff.feedin_mode === "spot"
-                  ? form.tariff.feedin_deduction_c
-                  : form.tariff.feedin_fixed_c
-              }
-              onChange={(v) =>
-                patch(
-                  "tariff",
-                  form.tariff.feedin_mode === "spot" ? { feedin_deduction_c: v } : { feedin_fixed_c: v },
-                )
-              }
-              className={inputCls}
-            />
-          </Field>
-          <label className="flex items-center gap-2 self-end pb-2 text-xs">
-            <input
-              type="checkbox"
-              checked={form.tariff.smart_feedin_negative_price}
-              onChange={(e) => patch("tariff", { smart_feedin_negative_price: e.target.checked })}
-              className="h-4 w-4 accent-emerald-500"
-            />
-            {fi ? "Lataa autoon jos myyntihinta < 0 snt" : "Absorb solar into EV when export price < 0"}
-          </label>
         </section>
       )}
 

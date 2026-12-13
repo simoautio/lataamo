@@ -6,6 +6,7 @@ import { Outlook } from "./components/Outlook";
 import { Energyflow } from "./components/Energyflow";
 import { LoadpointCard } from "./components/LoadpointCard";
 import { SessionHistory } from "./components/SessionHistory";
+import { SetupWizard } from "./components/SetupWizard";
 import { SettingsView } from "./components/SettingsView";
 import { BatteryModal } from "./components/modals/BatteryModal";
 import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
@@ -43,6 +44,7 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
   const [page, setPage] = useState<Page>("dashboard");
+  const [setupOpen, setSetupOpen] = useState(false);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [prices, setPrices] = useState<PricesResponse | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -113,6 +115,26 @@ export default function App() {
       api.appearance({theme:next}).then(setSettings).catch(refreshAuxiliary);
     }
   };
+
+  const onSettingsSaved = (s: AppSettings) => {
+    setSettings(s);
+    if (s.site.language) setLang(s.site.language);
+    if (s.site.theme) setTheme(s.site.theme);
+    api.getPrices().then(setPrices).catch(() => {});
+  };
+
+  if (settings && (!settings.site.setup_complete || setupOpen)) {
+    return (
+      <SetupWizard
+        snapshot={snapshot}
+        onDone={(s) => {
+          onSettingsSaved(s);
+          setSetupOpen(false);
+          setPage("dashboard");
+        }}
+      />
+    );
+  }
 
   return (
     <div className="min-h-screen">
@@ -268,12 +290,8 @@ export default function App() {
           <SettingsView
             snapshot={snapshot}
             timeZone={settings?.site.timezone}
-            onSettingsSaved={(s) => {
-              setSettings(s);
-              if (s.site.language) setLang(s.site.language);
-              if (s.site.theme) setTheme(s.site.theme);
-              api.getPrices().then(setPrices).catch(() => {});
-            }}
+            onSettingsSaved={onSettingsSaved}
+            onRunSetup={() => setSetupOpen(true)}
           />
         )}
       </main>

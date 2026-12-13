@@ -44,11 +44,11 @@ async def websocket_live(ws: WebSocket) -> None:
 
         send_task = asyncio.create_task(sender())
         recv_task = asyncio.create_task(receiver())
-        done, pending = await asyncio.wait(
-            {send_task, recv_task}, return_when=asyncio.FIRST_COMPLETED
-        )
-        for t in pending:
-            t.cancel()
+        await asyncio.wait({send_task, recv_task}, return_when=asyncio.FIRST_COMPLETED)
+        send_task.cancel()
+        recv_task.cancel()
+        # Retrieve the disconnect exception so asyncio doesn't log it as an error.
+        await asyncio.gather(send_task, recv_task, return_exceptions=True)
     except WebSocketDisconnect:
         pass
     finally:

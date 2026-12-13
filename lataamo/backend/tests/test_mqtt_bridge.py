@@ -71,3 +71,29 @@ def test_mqtt_state_payload_serialization() -> None:
     assert state["control_state"] == "charging"
     assert state["ev_power_w"] == 8280.0
     assert state["active_price_c_kwh"] == 5.5
+
+
+async def test_mqtt_commands_match_controller_signatures() -> None:
+    from unittest.mock import create_autospec
+
+    from app.core.controller import ChargingController
+    from app.integrations.mqtt_bridge import MqttBridge
+
+    controller = create_autospec(ChargingController, instance=True)
+    controller.settings = AppSettings()
+    bridge = MqttBridge(get_controller=lambda: controller)
+    for topic, payload in [
+        ("mode", "now"),
+        ("planner_enabled", "ON"),
+        ("price_threshold_enabled", "OFF"),
+        ("price_threshold_c", "7.5"),
+        ("planner_target_value", "70"),
+        ("planner_departure_time", "07:30"),
+        ("max_current_a", "10"),
+    ]:
+        await bridge._handle_command(topic, payload)
+    controller.set_mode.assert_awaited_once_with(ChargeMode.NOW)
+    controller.update_planner.assert_any_await(target_value=70.0)
+    controller.update_planner.assert_any_await(departure_time="07:30")
+    assert controller.update_planner.await_count == 5
+    assert controller.update_settings.await_args.args[0].charger.max_current_a == 10

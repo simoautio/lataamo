@@ -30,7 +30,7 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
         "name": "Lataamo Smart EV Charger",
         "manufacturer": "Lataamo",
         "model": "Smart EV Controller (OCPP)",
-        "sw_version": "0.4.2",
+        "sw_version": "0.4.3",
     }
 
     def common(obj_id: str, name: str) -> dict[str, Any]:
@@ -339,7 +339,7 @@ class MqttBridge:
             elif subtopic == "price_threshold_c":
                 await controller.update_planner(price_threshold_c=float(val))
             elif subtopic == "planner_target_value":
-                await controller.update_planner(planner_target_value=float(val))
+                await controller.update_planner(target_value=float(val))
             elif subtopic == "planner_departure_time":
                 await controller.update_planner(departure_time=val)
             elif subtopic == "max_current_a":

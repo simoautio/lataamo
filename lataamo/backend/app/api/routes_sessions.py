@@ -4,7 +4,7 @@ import csv
 import io
 from datetime import timedelta
 
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
@@ -23,8 +23,8 @@ async def list_sessions(
     request: Request,
     period: str = "all",
     vehicle_id: str | None = None,
-    limit: int = 100,
-    offset: int = 0,
+    limit: int = Query(100, ge=1, le=500),
+    offset: int = Query(0, ge=0),
 ) -> dict:
     controller = request.app.state.controller
     repo = controller.repo
@@ -38,14 +38,16 @@ async def list_sessions(
 
     veh_filter = vehicle_id if vehicle_id and vehicle_id != "all" else None
     sessions = await repo.list_sessions(
-        limit=min(limit, 500), offset=max(0, offset), since_utc=since, vehicle_id=veh_filter
+        limit=limit, offset=offset, since_utc=since, vehicle_id=veh_filter
     )
     stats = await repo.get_lifetime_stats(since_utc=since, vehicle_id=veh_filter)
-    savings_periods = await repo.get_savings_periods(now)
+    tz = controller.settings.site.timezone
+    savings_periods = await repo.get_savings_periods(now, tz)
     chart_series = await repo.get_session_chart_series(
         period=period if period in ("30d", "365d") else "all",
         vehicle_id=veh_filter,
         now_utc=now,
+        tz=tz,
     )
     return {
         "stats": stats,

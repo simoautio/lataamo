@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.4.3
+- Upgrading no longer fails to start when a stored setting breaks a newer validation rule. The invalid setting is reset to its default and logged.
+- Spot prices in €/MWh are converted correctly. Without a unit, the unit is now judged from the whole price series, so very cheap c/kWh hours are no longer multiplied by 100.
+- The Home Assistant "Departure Target" control now changes the plan target.
+- Saving Settings no longer reverts the charging mode, plans, vehicle choice or battery boost changed elsewhere in the meantime.
+- "Today" savings and the daily and monthly charts use the site timezone instead of UTC.
+- Closing the dashboard no longer logs an error. List endpoints reject negative limits, and control events older than a year are pruned.
+
 ## 0.4.2
 - OCPP: an unanswered stop request no longer blocks current reductions. A missing-meter fault no longer outlives its transaction or blocks a new session. A station-level fault clears when the station reports Available again.
 - OCPP: charging profiles send the configured phase count instead of a measured one. Watchdog errors are logged instead of silently disabling the stale-meter pause.

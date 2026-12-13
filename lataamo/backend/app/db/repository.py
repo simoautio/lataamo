@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 import json
+import logging
 from collections import defaultdict
 from datetime import UTC, datetime, timedelta
 from typing import Any
+from zoneinfo import ZoneInfo
 
+from pydantic import ValidationError
 from sqlalchemy import delete, desc, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
@@ -23,6 +26,29 @@ from app.db.models import (
     SettingsRow,
     SiteSampleRow,
 )
+
+logger = logging.getLogger(__name__)
+
+
+def _salvage_settings(payload: str) -> AppSettings:
+    """Reset only the fields a newer release rejects, so an upgrade never blocks startup."""
+    data = json.loads(payload)
+    for _ in range(50):
+        try:
+            return AppSettings.model_validate(data)
+        except ValidationError as exc:
+            for err in exc.errors():
+                *path, last = err["loc"]
+                node = data
+                try:
+                    for key in path:
+                        node = node[key]
+                    del node[last]
+                except (KeyError, IndexError, TypeError):
+                    continue
+                logger.warning("Stored setting %s was invalid and was reset", ".".join(map(str, err["loc"])))
+    logger.error("Stored settings could not be repaired; using defaults")
+    return AppSettings()
 
 
 def _ensure_utc(dt: datetime | None) -> datetime | None:
@@ -99,7 +125,10 @@ class Repository:
                 settings = AppSettings()
                 await self.save_settings(settings)
                 return settings
-            return AppSettings.model_validate_json(row.payload_json)
+            try:
+                return AppSettings.model_validate_json(row.payload_json)
+            except ValidationError:
+                return _salvage_settings(row.payload_json)
 
     async def save_settings(self, settings: AppSettings) -> AppSettings:
         payload = settings.model_dump_json()
@@ -420,10 +449,12 @@ class Repository:
         sessions = await self.list_sessions(limit=5000, since_utc=since_utc, vehicle_id=vehicle_id)
         return _summarize(sessions)
 
-    async def get_savings_periods(self, now_utc: datetime | None = None) -> dict[str, Any]:
+    async def get_savings_periods(
+        self, now_utc: datetime | None = None, tz: str = "UTC"
+    ) -> dict[str, Any]:
         now = now_utc or datetime.now(UTC)
         all_sessions = await self.list_sessions(limit=5000)
-        today_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+        today_start = now.astimezone(ZoneInfo(tz)).replace(hour=0, minute=0, second=0, microsecond=0)
         d30 = now - timedelta(days=30)
         d365 = now - timedelta(days=365)
         return {
@@ -438,8 +469,10 @@ class Repository:
         period: str = "30d",
         vehicle_id: str | None = None,
         now_utc: datetime | None = None,
+        tz: str = "UTC",
     ) -> list[dict[str, Any]]:
         now = now_utc or datetime.now(UTC)
+        zone = ZoneInfo(tz)
         if period == "30d":
             since = now - timedelta(days=30)
             bucket_fmt = "%Y-%m-%d"
@@ -455,7 +488,7 @@ class Repository:
             lambda: {"solar_kwh": 0.0, "grid_kwh": 0.0, "total_cost": 0.0, "savings": 0.0}
         )
         for s in sessions:
-            key = s.started_at.strftime(bucket_fmt)
+            key = s.started_at.astimezone(zone).strftime(bucket_fmt)
             buckets[key]["solar_kwh"] += s.solar_kwh
             buckets[key]["grid_kwh"] += s.grid_kwh
             buckets[key]["total_cost"] += s.total_cost
@@ -494,6 +527,11 @@ class Repository:
                     to_state=to_state,
                     reason=reason,
                     metadata_json=json.dumps(metadata or {}),
+                )
+            )
+            await session.execute(
+                delete(ControlEventRow).where(
+                    ControlEventRow.timestamp < _ensure_utc(timestamp) - timedelta(days=365)
                 )
             )
             await session.commit()

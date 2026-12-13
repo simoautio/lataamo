@@ -27,21 +27,33 @@ def compute_fees_c_kwh(slot_start_utc: datetime, tariff: TariffSettings, tz_name
     return round(transfer + tariff.electricity_tax_c + tariff.supplier_margin_c, 4)
 
 
-def _to_cents(raw_val: float, unit_hint: str, tariff: TariffSettings) -> float:
+def _unit_scale(unit_hint: str, tariff: TariffSettings, attrs: dict[str, Any]) -> float:
+    """Multiplier from the entity's price unit to c/kWh, decided once per entity."""
     if tariff.ha_price_unit == "eur_kwh":
-        cents = raw_val * 100.0
-    elif tariff.ha_price_unit == "c_kwh":
-        cents = raw_val
+        return 100.0
+    if tariff.ha_price_unit == "c_kwh":
+        return 1.0
+    u = unit_hint.lower()
+    if any(tok in u for tok in ("c/", "snt", "cent", "¢", "öre", "ore")):
+        base = 1.0
+    elif any(tok in u for tok in ("eur", "€", "sek", "nok", "dkk")):
+        base = 100.0
     else:
-        u = unit_hint.lower()
-        if any(tok in u for tok in ("c/", "snt", "cent", "¢", "öre", "ore")):
-            cents = raw_val
-        elif any(tok in u for tok in ("eur", "€", "sek", "nok", "dkk")):
-            cents = raw_val * 100.0
-        else:
-            # Heuristic: typical EUR/kWh values are < 2.0, c/kWh are typically >= 2.0
-            cents = raw_val * 100.0 if abs(raw_val) < 2.5 else raw_val
+        # No unit: EUR/kWh prices stay below 2.5, c/kWh days rarely do. Judge the whole series.
+        values = []
+        for key in ("raw_today", "raw_tomorrow", "prices_today", "prices_tomorrow", "prices", "data", "today", "tomorrow"):
+            for item in attrs.get(key) or []:
+                raw = item.get("value", item.get("price")) if isinstance(item, dict) else item
+                try:
+                    values.append(abs(float(raw)))
+                except (TypeError, ValueError):
+                    pass
+        return 100.0 if max(values, default=0.0) < 2.5 else 1.0
+    return base / 1000.0 if "mwh" in u else base
 
+
+def _to_cents(raw_val: float, scale: float, tariff: TariffSettings) -> float:
+    cents = raw_val * scale
     if not tariff.ha_price_includes_vat:
         cents = cents * (1.0 + tariff.vat_percent / 100.0)
     return round(cents, 4)
@@ -107,7 +119,7 @@ def _expand_to_15min_slots(
 
 def _parse_dict_entries(
     entries: list[dict[str, Any]],
-    unit_hint: str,
+    scale: float,
     tariff: TariffSettings,
     tz_name: str,
     source: str,
@@ -154,7 +166,7 @@ def _parse_dict_entries(
                 end_dt = start_dt + (gap if timedelta(minutes=10) <= gap <= timedelta(hours=1) else inferred_delta)
             else:
                 end_dt = start_dt + inferred_delta
-        spot_c = _to_cents(val_f, unit_hint, tariff)
+        spot_c = _to_cents(val_f, scale, tariff)
         result.extend(_expand_to_15min_slots(start_dt, end_dt, spot_c, tariff, tz_name, source))
     return result
 
@@ -162,7 +174,7 @@ def _parse_dict_entries(
 def _parse_flat_day_array(
     values: list[Any],
     target_day: date,
-    unit_hint: str,
+    scale: float,
     tariff: TariffSettings,
     tz_name: str,
     source: str,
@@ -184,7 +196,7 @@ def _parse_flat_day_array(
     cursor_utc = start_local.astimezone(UTC)
     result: list[PriceSlot] = []
     for val in numeric:
-        spot_c = _to_cents(val, unit_hint, tariff)
+        spot_c = _to_cents(val, scale, tariff)
         result.extend(
             _expand_to_15min_slots(cursor_utc, cursor_utc + step, spot_c, tariff, tz_name, source)
         )
@@ -205,6 +217,7 @@ def parse_ha_price_entity(
     now = now_utc or datetime.now(UTC)
     attrs = state_obj.get("attributes") or {}
     unit_hint = str(attrs.get("unit_of_measurement") or attrs.get("unit") or "")
+    scale = _unit_scale(unit_hint, tariff, attrs)
 
     slots: list[PriceSlot] = []
 
@@ -219,7 +232,7 @@ def parse_ha_price_entity(
     ):
         arr = attrs.get(key)
         if isinstance(arr, list) and arr and isinstance(arr[0], dict):
-            slots.extend(_parse_dict_entries(arr, unit_hint, tariff, tz_name, src))
+            slots.extend(_parse_dict_entries(arr, scale, tariff, tz_name, src))
 
     # 2. Fallback to simple float arrays (Nord Pool 'today' / 'tomorrow')
     if not slots:
@@ -228,7 +241,7 @@ def parse_ha_price_entity(
         today_arr = attrs.get("today")
         if isinstance(today_arr, list) and today_arr:
             slots.extend(
-                _parse_flat_day_array(today_arr, local_today, unit_hint, tariff, tz_name, "ha_nordpool")
+                _parse_flat_day_array(today_arr, local_today, scale, tariff, tz_name, "ha_nordpool")
             )
         tomorrow_arr = attrs.get("tomorrow")
         if isinstance(tomorrow_arr, list) and tomorrow_arr and attrs.get("tomorrow_valid", True):
@@ -236,7 +249,7 @@ def parse_ha_price_entity(
                 _parse_flat_day_array(
                     tomorrow_arr,
                     local_today + timedelta(days=1),
-                    unit_hint,
+                    scale,
                     tariff,
                     tz_name,
                     "ha_nordpool",

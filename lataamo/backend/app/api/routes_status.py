@@ -186,12 +186,12 @@ async def update_simulator(body: MockSimUpdateRequest, request: Request) -> Live
 
 
 @router.get("/events")
-async def list_events(request: Request, limit: int = 50) -> list[dict]:
+async def list_events(request: Request, limit: int = Query(50, ge=1, le=200)) -> list[dict]:
     repo = request.app.state.controller.repo
-    events = await repo.list_control_events(limit=min(limit, 200))
+    events = await repo.list_control_events(limit=limit)
     return [e.model_dump(mode="json") for e in events]
 
 
 @router.get("/logs")
-async def get_logs(category: str = "all", limit: int = 150) -> dict:
-    return {"entries": memory_log_handler.list_entries(category=category, limit=min(limit, 300))}
+async def get_logs(category: str = "all", limit: int = Query(150, ge=1, le=300)) -> dict:
+    return {"entries": memory_log_handler.list_entries(category=category, limit=limit)}

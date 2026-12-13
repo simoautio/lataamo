@@ -898,7 +898,9 @@ class ChargingController:
                 self._savings_cached_at is None
                 or (now - self._savings_cached_at).total_seconds() >= 60.0
             ):
-                self._savings_cache = await self.repo.get_savings_periods(now)
+                self._savings_cache = await self.repo.get_savings_periods(
+                    now, self.settings.site.timezone
+                )
                 self._savings_cached_at = now
 
             live_session = self._active_session

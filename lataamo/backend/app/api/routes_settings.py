@@ -37,11 +37,20 @@ async def get_settings(request: Request) -> AppSettings:
     return public_settings(request.app.state.controller.settings)
 
 
+SETTINGS_PAGE_SMART = ("shadow_mode", "solar_forecast_confidence", "expected_house_baseload_w")
+SETTINGS_PAGE_BATTERY = ("enabled", "power_entity", "soc_entity", "capacity_kwh", "discharge_lock_entity")
+
+
 @router.put("", response_model=AppSettings)
 async def put_settings(body: AppSettings, request: Request) -> AppSettings:
     controller = request.app.state.controller
     old = controller.settings
-    body.battery.discharge_lock_owned = old.battery.discharge_lock_owned
+    # The Settings page loads once and sends everything back. Take only the fields it edits;
+    # mode, plans, vehicle choice and battery behaviour change through their own endpoints.
+    body.smart = old.smart.model_copy(update={k: getattr(body.smart, k) for k in SETTINGS_PAGE_SMART})
+    body.battery = old.battery.model_copy(
+        update={k: getattr(body.battery, k) for k in SETTINGS_PAGE_BATTERY}
+    )
     if body.home_assistant.url == old.home_assistant.url and not body.home_assistant.token:
         body.home_assistant.token = old.home_assistant.token
     if (body.mqtt.host, body.mqtt.port, body.mqtt.username) == (

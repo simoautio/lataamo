@@ -93,3 +93,79 @@ def test_ocpp_listener_and_shadow_isolation(tmp_path, monkeypatch):
                 ).status_code
                 == 409
             )
+
+
+async def test_old_settings_payload_loads_with_invalid_fields_reset(tmp_path) -> None:
+    import json
+    from datetime import UTC, datetime
+
+    from app.core.models import AppSettings, ChargerDriverType
+    from app.db.database import Database
+    from app.db.models import SettingsRow
+    from app.db.repository import Repository
+
+    db = Database(tmp_path / "old.db")
+    await db.init()
+    old = json.loads(AppSettings().model_dump_json())
+    old["charger"].update(driver="ocpp", ocpp_charge_point_id="Wallbox Pulsar", ocpp_id_tag="")
+    old["site"]["main_fuse_a"] = 35
+    async with db.session_factory() as session:
+        session.add(SettingsRow(id=1, schema_version=1, payload_json=json.dumps(old), updated_at=datetime.now(UTC)))
+        await session.commit()
+    try:
+        settings = await Repository(db).load_settings()
+    finally:
+        await db.close()
+    assert settings.charger.driver == ChargerDriverType.OCPP
+    assert settings.charger.ocpp_charge_point_id == "wallbox-pulsar"
+    assert settings.charger.ocpp_id_tag == "lataamo"
+    assert settings.site.main_fuse_a == 35
+
+
+def test_settings_save_keeps_dashboard_owned_fields(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+        stale_form = client.get("/api/settings").json()
+        client.post("/api/mode", json={"mode": "now"})
+        stale_form["smart"]["expected_house_baseload_w"] = 1234
+        stale_form["battery"]["boost_active"] = True
+        saved = client.put("/api/settings", json=stale_form)
+        assert saved.status_code == 200, saved.text
+        body = saved.json()
+        assert body["smart"]["active_mode"] == "now"
+        assert body["smart"]["expected_house_baseload_w"] == 1234
+        assert body["battery"]["boost_active"] is False
+
+
+async def test_today_and_daily_chart_use_site_timezone() -> None:
+    from datetime import UTC, datetime
+
+    from app.db.database import Database
+    from app.db.repository import Repository
+
+    db = Database(":memory:")
+    await db.init()
+    repo = Repository(db)
+    # 01:30 in Helsinki on 13 Dec is still 12 Dec in UTC.
+    await repo.create_session(started_at=datetime(2026, 12, 12, 23, 30, tzinfo=UTC), driver="mock", mode_at_start="smart")
+    now = datetime(2026, 12, 13, 6, 0, tzinfo=UTC)
+    try:
+        periods = await repo.get_savings_periods(now, "Europe/Helsinki")
+        chart = await repo.get_session_chart_series("30d", now_utc=now, tz="Europe/Helsinki")
+    finally:
+        await db.close()
+    assert periods["today"]["session_count"] == 1
+    assert [row["label"] for row in chart] == ["2026-12-13"]
+
+
+def test_list_limits_are_bounded(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+        assert client.get("/api/events?limit=-1").status_code == 422
+        assert client.get("/api/sessions?limit=0").status_code == 422
+        assert client.get("/api/sessions?offset=-5").status_code == 422
+        assert client.get("/api/events?limit=5").status_code == 200

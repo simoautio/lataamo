@@ -90,3 +90,27 @@ def test_parse_flat_today_tomorrow_arrays() -> None:
     }
     slots = parse_ha_price_entity(ha_state, tariff, "UTC", now_utc=now)
     assert len(slots) == 48 * 4
+
+
+def _hours(*values):
+    return [
+        {"start": f"2026-12-12T{h:02d}:00:00+02:00", "end": f"2026-12-12T{h + 1:02d}:00:00+02:00", "value": v}
+        for h, v in enumerate(values)
+    ]
+
+
+def _spots(unit, *values):
+    tariff = TariffSettings(ha_price_includes_vat=True)
+    attrs = {"raw_today": _hours(*values)}
+    if unit:
+        attrs["unit_of_measurement"] = unit
+    slots = parse_ha_price_entity({"state": "0", "attributes": attrs}, tariff, "Europe/Helsinki")
+    return [s.spot_price_c_kwh for s in slots[::4]]
+
+
+def test_price_units_per_mwh_and_per_entity_guess() -> None:
+    assert _spots("EUR/MWh", 50, -12) == [5.0, -1.2]
+    assert _spots("c/kWh", 0.4, 5.2) == [0.4, 5.2]
+    # Without a unit the guess is made once per entity, not per value.
+    assert _spots("", 0.4, 5.2) == [0.4, 5.2]
+    assert _spots("", 0.04, 0.12) == [4.0, 12.0]

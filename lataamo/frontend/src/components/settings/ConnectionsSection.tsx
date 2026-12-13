@@ -41,6 +41,9 @@ export function HaConnection({ form, patch, entities, wizard, onTested, onAutode
       });
       setValidation(res);
       onTested(res.ok);
+    } catch (e) {
+      setValidation({ ok: false, ha_message: e instanceof Error ? e.message : String(e), entities: {} });
+      onTested(false);
     } finally {
       setTesting(false);
     }

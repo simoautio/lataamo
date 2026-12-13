@@ -97,10 +97,17 @@ async def test_setup_hints_follow_the_fallback_order(monkeypatch) -> None:
         return ws_internal
 
     client = HomeAssistantClient(get_settings=lambda: settings)
-    client._http = httpx.AsyncClient(transport=httpx.MockTransport(lambda r: httpx.Response(200, json=config)))
+    timeouts = []
+
+    def handler(request):
+        timeouts.append(request.extensions.get("timeout"))
+        return httpx.Response(200, json=config)
+
+    client._http = httpx.AsyncClient(timeout=10.0, transport=httpx.MockTransport(handler))
     monkeypatch.setattr(client, "_network_internal_url", network_url)
     monkeypatch.setenv("SUPERVISOR_TOKEN", "t")
     assert await client.setup_hints() == {"time_zone": "Europe/Stockholm", "lan_host": "192.168.1.20"}
+    assert timeouts[0]["read"] == 5
     ws_internal = None
     assert (await client.setup_hints())["lan_host"] == "ha.lan"
     config["internal_url"] = None

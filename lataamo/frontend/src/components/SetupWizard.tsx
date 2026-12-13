@@ -76,15 +76,16 @@ export function SetupWizard({ snapshot, onDone }: {
     }
   };
 
+  const id = STEPS[step];
+
   // Prefill the timezone once, while it is still the default.
   useEffect(() => {
-    if (saved && hints.time_zone && saved.site.timezone === "Europe/Helsinki" && hints.time_zone !== saved.site.timezone) {
+    if (id === "welcome" && saved && hints.time_zone && saved.site.timezone === "Europe/Helsinki" && hints.time_zone !== saved.site.timezone) {
       patch("site", { timezone: hints.time_zone });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hints.time_zone, saved === null]);
+  }, [hints.time_zone, saved === null, id]);
 
-  const id = STEPS[step];
   const [suggestions, setSuggestions] = useState<Record<string, string> | null>(null);
   const detectStarted = useRef(false);
   const tried = useRef<string | null>(null);
@@ -112,6 +113,7 @@ export function SetupWizard({ snapshot, onDone }: {
       const mine: Record<string, string> = {};
       for (const k of keys) {
         const [section, field] = SUGGESTION_FIELDS[k];
+        if (section === "battery" && !form.battery.enabled) continue;
         if (suggestions[k] && !(form[section] as unknown as Record<string, unknown>)[field]) mine[k] = suggestions[k];
       }
       filled.current.set(id, mine);
@@ -137,12 +139,19 @@ export function SetupWizard({ snapshot, onDone }: {
   }, [id, ready, choiceNow, choiceSaved, f.saving]);
 
   if (!form || !saved) {
-    return <div className="py-20 text-center text-sm text-slate-500">{f.loadError ?? "…"}</div>;
+    return (
+      <div className="py-20 text-center text-sm text-slate-500">
+        {f.loadError ?? "…"}
+        {f.loadError && (
+          <button type="button" className="evcc-inset ml-2 rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={() => window.location.reload()}>{s.retry}</button>
+        )}
+      </div>
+    );
   }
 
   // Skip and Finish: store only reviewed settings plus the flag.
   const complete = async () => {
-    const done = await f.save({ ...saved, site: { ...saved.site, setup_complete: true } });
+    const done = await f.save({ ...saved, site: { ...saved.site, language: form.site.language, setup_complete: true } });
     if (!done) return;
     clearStep();
     onDone(done);
@@ -272,6 +281,9 @@ export function SetupWizard({ snapshot, onDone }: {
       <div className="flex flex-wrap items-center gap-3 text-xs opacity-70">
         <button type="button" className="underline disabled:opacity-50" disabled={f.saving} onClick={() => void complete()}>{s.skipSetup}</button>
         <span>{s.skippedNote}</span>
+        {realCharger(saved) && meterStatus(saved) === "noMeter" && (
+          <span className="text-amber-600 dark:text-amber-400">{s.reasons.noMeter}</span>
+        )}
       </div>
     </div>
   );

@@ -104,10 +104,10 @@ export function OcppSettings({
         <Field {...t.fields.ocppProtocol}>
           <select className={inputCls} value={charger.ocpp_protocol}
             onChange={e => onChange({ ocpp_protocol: e.target.value as Charger["ocpp_protocol"] })}>
-            <option value="auto">{fi ? "Automaattinen" : "Automatic"}</option>
+            <option value="auto">{t.settings.charger.protocolAuto}</option>
             <option value="ocpp1.6">OCPP 1.6J</option>
             <option value="ocpp2.0.1">OCPP 2.0.1</option>
-            <option value="ocpp2.1">OCPP 2.1 ({fi ? "kokeellinen" : "experimental"})</option>
+            <option value="ocpp2.1">OCPP 2.1 ({t.settings.charger.protocolExperimental})</option>
           </select>
         </Field>
         <Field {...t.fields.pauseStrategy}>
@@ -131,7 +131,7 @@ export function OcppSettings({
         </Field>
       </div>
       {diag?.supported_protocols && (
-        <p className="mt-2 text-xs text-slate-500">{fi ? "Käytössä" : "Enabled"} · {diag.supported_protocols.join(", ")}</p>
+        <p className="mt-2 text-xs text-slate-500">{t.settings.charger.protocolsEnabled} · {diag.supported_protocols.join(", ")}</p>
       )}
       <div className="mt-4">
         <Advanced>

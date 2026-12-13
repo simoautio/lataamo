@@ -134,7 +134,7 @@ class HomeAssistantClient:
             return hints
         config: dict[str, Any] = {}
         try:
-            resp = await self._http.get(f"{ha.url.rstrip('/')}/api/config", headers=self._headers(ha.token))
+            resp = await self._http.get(f"{ha.url.rstrip('/')}/api/config", headers=self._headers(ha.token), timeout=5)
             resp.raise_for_status()
             config = resp.json()
         except Exception:

@@ -291,7 +291,7 @@ export default function App() {
             snapshot={snapshot}
             timeZone={settings?.site.timezone}
             onSettingsSaved={onSettingsSaved}
-            onRunSetup={() => setSetupOpen(true)}
+            onRunSetup={() => { try { window.sessionStorage.removeItem("lataamo_setup_step"); } catch { /* ignore */ } setSetupOpen(true); }}
           />
         )}
       </main>

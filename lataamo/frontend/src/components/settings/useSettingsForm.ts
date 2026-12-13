@@ -98,6 +98,7 @@ export function useSettingsForm() {
       const target = SUGGESTION_FIELDS[key];
       if (!target || !s[key]) continue;
       const [section, field] = target;
+      if (section === "battery" && !next.battery.enabled) continue;
       const current = next[section] as unknown as Record<string, unknown>;
       if (current[field]) continue;
       (next as unknown as Record<string, unknown>)[section] = { ...current, [field]: s[key] };

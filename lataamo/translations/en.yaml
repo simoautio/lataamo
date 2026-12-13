@@ -8,6 +8,15 @@ configuration:
   auto_configure_mqtt:
     name: Auto-discover MQTT broker
     description: Automatically discover and connect to the Home Assistant Mosquitto broker for MQTT Auto-Discovery.
+  ocpp_cert:
+    name: OCPP server certificate
+    description: PEM chain path, e.g. /ssl/fullchain.pem. Leave all three OCPP fields empty only on a trusted LAN.
+  ocpp_key:
+    name: OCPP server private key
+    description: PEM key path, e.g. /ssl/privkey.pem.
+  ocpp_password:
+    name: Charger password
+    description: Dedicated WSS password. The username is the charge point ID.
 network:
-  8887/tcp: Built-in OCPP 1.6J WebSocket server for Wallbox Pulsar Plus
+  8887/tcp: OCPP 1.6J and 2.x (WS or WSS)
   7070/tcp: Direct Web UI & REST API port (optional when using Ingress)

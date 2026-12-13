@@ -14,6 +14,9 @@ from sqlalchemy.ext.asyncio import (
 from app.db.models import Base
 
 _ADDITIVE_MIGRATIONS: list[tuple[str, str, str]] = [
+    ("charging_sessions", "ocpp_transaction_id_text", "VARCHAR(128)"),
+    ("charging_sessions", "ocpp_protocol_version", "VARCHAR(16)"),
+    ("charging_sessions", "ocpp_charge_point_id", "VARCHAR(128)"),
     ("charging_sessions", "vehicle_id", "VARCHAR(64)"),
     ("charging_sessions", "vehicle_name", "VARCHAR(120)"),
     ("charging_sessions", "odometer_km", "FLOAT"),
@@ -58,6 +61,12 @@ class Database:
                 existing = {row[1] for row in res.fetchall()}
                 if col not in existing:
                     await conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {col} {col_type}"))
+
+            await conn.execute(text(
+                "UPDATE charging_sessions SET ocpp_transaction_id_text=CAST(ocpp_transaction_id AS TEXT), "
+                "ocpp_protocol_version='ocpp1.6' WHERE driver='ocpp' AND ocpp_transaction_id IS NOT NULL "
+                "AND ocpp_transaction_id_text IS NULL"
+            ))
 
     async def close(self) -> None:
         await self.engine.dispose()

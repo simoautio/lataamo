@@ -5,7 +5,7 @@ from typing import Literal
 from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel
 
-from app.core.models import AppSettings
+from app.core.models import AppSettings, ChargerDriverType
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
 
@@ -103,6 +103,17 @@ async def ocpp_commissioning_command(body: OcppCommandRequest, request: Request)
     controller = request.app.state.controller
     if controller.settings.smart.shadow_mode:
         raise HTTPException(409, "Shadow mode is read-only")
+    if controller.settings.charger.driver != ChargerDriverType.OCPP:
+        raise HTTPException(409, "Select the OCPP driver before commissioning")
+    if body.action == "test_6a":
+        snapshot = controller.last_snapshot
+        if (
+            not snapshot
+            or snapshot.target_current_a < 6
+            or snapshot.control_state == "fault"
+            or snapshot.charger.charge_point_id != controller.settings.charger.ocpp_charge_point_id
+        ):
+            raise HTTPException(409, "Blocked by charging limits")
     ocpp_drv = controller.ocpp_driver
     if ocpp_drv is None:
         return {"ok": False, "message": "OCPP driver not initialized"}

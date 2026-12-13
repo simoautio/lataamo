@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 from collections import deque
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
@@ -17,7 +18,11 @@ class OcppLogEntry:
 
 
 class OcppProtocolHandler(Protocol):
-    """Protocol-agnostic interface implemented by OCPP 1.6J (now) and OCPP 2.0.1 (future)."""
+    finished: asyncio.Event
+
+    async def restore(self) -> None: ...
+
+    def diagnostics(self) -> dict[str, Any]: ...
 
     protocol_version: str
     charge_point_id: str

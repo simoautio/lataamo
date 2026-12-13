@@ -1,0 +1,342 @@
+from __future__ import annotations
+
+import asyncio
+import logging
+from datetime import UTC, datetime
+from time import monotonic, time
+
+from ocpp.exceptions import OCPPError
+from ocpp.messages import unpack
+from ocpp.routing import on
+
+from app.core.models import ChargerDriverType, ChargerState
+from app.core.models import ChargerHardwareStatus as Status
+from app.drivers.ocpp.commands import Commands
+from app.drivers.ocpp.metering import normalize, timestamp
+from app.drivers.ocpp.transactions import Transactions
+
+# The library logs entire frames, including authorization tokens and CALL errors.
+wire_logger = logging.Logger("ocpp.wire")
+wire_logger.addHandler(logging.NullHandler())
+
+
+def now_iso():
+    return datetime.now(UTC).isoformat()
+
+
+class Station:
+    def __init__(self, cp_id, connection, get_settings, log_buffer, db):
+        super().__init__(cp_id, connection, logger=wire_logger)
+        self.charge_point_id = cp_id
+        self._get_settings = get_settings
+        self.log = log_buffer
+        self.transactions = Transactions(db, cp_id, self.protocol_version)
+        self.connected_at = monotonic()
+        self.seen = self.connected_at
+        self.draw_since = None
+        self.last_sample = 0.0
+        self.last_status = 0.0
+        self.state = ChargerState(
+            connected=True,
+            status_known=False,
+            meter_available=False,
+            charge_point_id=cp_id,
+            protocol_version=self.protocol_version,
+            active_phases=self.settings.charger.default_phases,
+        )
+        self.commands = Commands(self)
+        self.configuration = None
+        self.finished = asyncio.Event()
+
+    @property
+    def settings(self):
+        return self._get_settings()
+
+    @property
+    def freshness(self):
+        return max(30, 3 * self.settings.charger.ocpp_meter_interval_s)
+
+    async def restore(self):
+        await self.transactions.restore()
+        row = self.transactions.latest
+        if row:
+            self.last_status = row.updated
+            self.last_sample = row.meter_at or 0
+            self.state.meter_total_wh = row.total_wh or 0
+            self.state.meter_available = row.total_wh is not None
+            self.state.meter_stale = row.stale
+            if not row.ended:
+                self.attach()
+                # A restored register is useful for accounting, never proof of live draw.
+                self.state.meter_stale = True
+
+    async def start(self):
+        worker = asyncio.create_task(self.commands.run())
+        watchdog = asyncio.create_task(self.watch())
+        try:
+            await super().start()
+        finally:
+            self.commands.close()
+            tasks = [worker, watchdog]
+            if self.configuration:
+                tasks.append(self.configuration)
+            for task in tasks:
+                task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
+            self.finished.set()
+
+    async def route_message(self, raw_msg):
+        # The library ignores invalid envelopes and queues unsolicited replies.
+        try:
+            if not isinstance(raw_msg, str):
+                raise ValueError
+            message = unpack(raw_msg)
+            if message.message_type_id != 2 and (
+                not self._call_lock.locked() or self._response_queue.qsize() >= 4
+            ):
+                return
+        except (OCPPError, ValueError, TypeError, IndexError):
+            self.log.add("sys", "Reject", "Malformed OCPP frame")
+            await self._connection.close(code=1002)
+            return
+        await super().route_message(raw_msg)
+
+    def touch(self, action, summary=""):
+        self.seen = monotonic()
+        self.state.last_seen_at = datetime.now(UTC)
+        self.log.add("in", action, summary)
+
+    def boot(self, vendor, model, serial, firmware):
+        self.touch("BootNotification", "Accepted")
+        s = self.state
+        s.vendor, s.model, s.serial_number, s.firmware_version = (
+            vendor,
+            model,
+            serial,
+            firmware,
+        )
+        self.commands.reset()
+        if self.transactions.active:
+            s.meter_stale = True
+        if self.configuration is None or self.configuration.done():
+            self.configuration = asyncio.create_task(self.configure())
+        return self._call_result.BootNotification(
+            current_time=now_iso(), interval=60, status="Accepted"
+        )
+
+    async def configure(self):
+        await asyncio.sleep(1)
+        for payload in self.config_requests():
+            if self.settings.charger.driver != ChargerDriverType.OCPP:
+                return
+
+            async def configure_key(request=payload):
+                return await self.commands.send("configure", request)
+
+            await self.commands.submit(type(payload).__name__, configure_key)
+
+    @on("Heartbeat")
+    async def heartbeat(self, **kwargs):
+        self.touch("Heartbeat")
+        self.state.last_heartbeat_at = self.state.last_seen_at
+        return self._call_result.Heartbeat(current_time=now_iso())
+
+    def attach(self):
+        row = self.transactions.active
+        self.commands.reset()
+        s = self.state
+        s.transaction_id = row.numeric_id if row.numeric_id is not None else row.tx
+        s.meter_start_wh = row.start_wh
+        s.meter_total_wh = row.total_wh or 0
+        s.meter_available = row.total_wh is not None
+        s.vehicle_plugged = True
+        if s.status in (Status.AVAILABLE, Status.FINISHING, Status.UNAVAILABLE):
+            s.status = Status.PREPARING
+        self.last_sample = row.meter_at or 0
+        self.draw_since = monotonic()
+
+    def set_status(self, status: Status):
+        s = self.state
+        s.status_known = True
+        s.status = status
+        s.vehicle_plugged = s.transaction_id is not None or status in (
+            Status.PREPARING,
+            Status.CHARGING,
+            Status.SUSPENDED_EV,
+            Status.SUSPENDED_EVSE,
+            Status.FINISHING,
+        )
+        if status == Status.CHARGING:
+            self.draw_since = self.draw_since or monotonic()
+        else:
+            s.power_w = 0
+            s.phase_currents_a = None
+            s.measured_current_a = None
+            s.current_mismatch = False
+        if status == Status.AVAILABLE:
+            s.meter_start_wh = None
+            s.last_meter_at = None
+            s.offered_current_a = 0
+            s.active_phases = self.settings.charger.default_phases
+            s.meter_stale = False
+            self.draw_since = None
+
+    async def end(self, status, stamp=None):
+        row = self.transactions.active
+        if row is None and status == Status.AVAILABLE:
+            row = self.transactions.latest
+        if row:
+            row.ended = True
+            row.updated = max(stamp or row.updated, row.updated, row.meter_at or 0)
+            row.stale = self.state.meter_stale and status != Status.AVAILABLE
+            await self.transactions.save()
+        if status == Status.FINISHING and self.commands.stop_until > monotonic():
+            status = Status.SUSPENDED_EVSE
+        self.state.transaction_id = None
+        self.commands.reset()
+        self.draw_since = None
+        self.set_status(status)
+
+    def meter(self, readings):
+        s = self.state
+        row = self.transactions.active
+        now = time()
+        for reading in sorted(readings, key=lambda x: timestamp(x["timestamp"]) or 0):
+            stamp = timestamp(reading["timestamp"])
+            if (
+                not stamp
+                or stamp <= self.last_sample
+                or stamp > now + 5
+                or (row and stamp < row.started)
+            ):
+                continue
+            live, energy = normalize(
+                reading["sampled_value"], s, self.settings.site.nominal_voltage_v
+            )
+            if energy is not None and (
+                not s.meter_available or energy >= s.meter_total_wh
+            ):
+                if s.meter_start_wh is None:
+                    s.meter_start_wh = energy
+                s.meter_total_wh = energy
+                s.meter_available = True
+                if row:
+                    row.total_wh, row.start_wh = energy, s.meter_start_wh
+            elif not live:
+                continue
+            self.last_sample = stamp
+            if row:
+                row.meter_at = stamp
+            if live:
+                if row:
+                    s.status_known = True
+                s.last_meter_at = datetime.fromtimestamp(stamp, UTC)
+                s.meter_stale = now - stamp > self.freshness
+                if row:
+                    row.stale = s.meter_stale
+                if (
+                    s.power_w > 50
+                    and s.status != Status.FAULTED
+                    and not (s.status_known and s.status == Status.UNAVAILABLE)
+                ):
+                    self.set_status(Status.CHARGING)
+                ack = s.acknowledged_current_a
+                s.current_mismatch = (
+                    ack is not None
+                    and s.measured_current_a > ack + 1
+                    and monotonic() - self.commands.ack_at >= 5
+                )
+        self.touch("MeterValues", f"{s.power_w:g} W")
+
+    def check_meter(self):
+        s = self.state
+        if (
+            s.status == Status.CHARGING
+            or (s.acknowledged_current_a or 0) > 0
+            or self.transactions.active
+        ):
+            self.draw_since = self.draw_since or monotonic()
+            age = (
+                time() - s.last_meter_at.timestamp()
+                if s.last_meter_at
+                else monotonic() - self.draw_since
+            )
+            if age > self.freshness:
+                s.meter_stale = True
+        return s.meter_stale or s.current_mismatch
+
+    async def watch(self):
+        while True:
+            await asyncio.sleep(1)
+            if (
+                self.check_meter()
+                and self.settings.charger.driver == ChargerDriverType.OCPP
+            ):
+                await self.apply_current_limit(0, urgent=True)
+            if monotonic() - self.seen > 180:
+                self.log.add("sys", "Timeout", "No OCPP activity")
+                await self._connection.close(code=1001)
+                return
+
+    def build_charger_state(self, default_phases):
+        self.check_meter()
+        s = self.state.model_copy()
+        if s.meter_start_wh is not None:
+            s.energy_session_wh = max(0, round(s.meter_total_wh - s.meter_start_wh, 2))
+        if s.meter_stale:
+            s.power_w = 0
+            s.phase_currents_a = None
+            s.measured_current_a = None
+        if not s.offered_current_a:
+            s.offered_current_a = s.acknowledged_current_a or 0
+        return s
+
+    async def apply_current_limit(self, amps, urgent=False):
+        self.check_meter()
+        return await self.commands.limit(amps, urgent)
+
+    async def run_diagnostic_command(self, action):
+        c = self.commands
+        previous = c.last_result
+        if action == "trigger_meter":
+            ok = await c.submit(
+                action, lambda: c.send("trigger_meter", self.trigger_request())
+            )
+        elif action == "ping":
+            try:
+                async with asyncio.timeout(c.timeout):
+                    pong = await self._connection.ping()
+                    latency = await pong
+                return dict(ok=True, message="Pong", latency_ms=round(latency * 1000))
+            except Exception:
+                ok = False
+        elif action in ("test_pause", "test_6a"):
+            target = 6 if action == "test_6a" else 0
+            if target and (
+                self.state.transaction_id is None
+                or not self.state.vehicle_plugged
+                or (self.state.requested_current_a or 0) < target
+                or (self.state.acknowledged_current_a or 0) < target
+                or self.settings.charger.min_current_a > target
+                or (self.settings.get_active_vehicle().min_current_a or 0) > target
+            ):
+                return dict(ok=False, message="Blocked by charging limits")
+            ok = await self.apply_current_limit(target, True)
+        else:
+            return dict(ok=False, message="Unsupported command")
+        return dict(
+            ok=ok,
+            message="Accepted" if ok else "Failed",
+            result=c.last_result if c.last_result is not previous else None,
+        )
+
+    def diagnostics(self):
+        c = self.commands
+        return dict(
+            uptime_s=int(monotonic() - self.connected_at),
+            capabilities=c.capabilities.copy(),
+            command_failures=c.failures,
+            last_command=c.last_result,
+            profile_status=c.profile_status,
+            pending_commands=len(c.pending),
+        )

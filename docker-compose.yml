@@ -7,14 +7,18 @@ services:
     restart: unless-stopped
     ports:
       - "127.0.0.1:7070:7070"   # Web UI, REST API & Live WebSocket
-      - "8887:8887"   # Built-in OCPP 1.6J server for Wallbox Pulsar Plus
+      - "8887:8887"   # OCPP 1.6J and 2.x, WS or authenticated WSS
     environment:
       - LATAAMO_PASSWORD=${LATAAMO_PASSWORD:?Set a unique password in .env}
       - TZ=${TZ:-Europe/Helsinki}
       - LATAAMO_DB_PATH=/data/lataamo.db
+      - LATAAMO_OCPP_CERT=${LATAAMO_OCPP_CERT:-}
+      - LATAAMO_OCPP_KEY=${LATAAMO_OCPP_KEY:-}
+      - LATAAMO_OCPP_PASSWORD=${LATAAMO_OCPP_PASSWORD:-}
       - LATAAMO_LOG_LEVEL=${LATAAMO_LOG_LEVEL:-INFO}
     volumes:
       - lataamo_data:/data
+      - ./ocpp-tls:/ssl:ro
 
   # Optional local MQTT broker (only if you don't already run Mosquitto in Home Assistant)
   # Start with: docker compose --profile mqtt up -d

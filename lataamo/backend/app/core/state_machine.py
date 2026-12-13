@@ -177,9 +177,17 @@ class ControlStateMachine:
         # 1. Charger disconnected / hardware fault
         if not charger.connected:
             self.reset_timers()
+            if settings.charger.driver == ChargerDriverType.OCPP:
+                return make_decision(ControlState.DISCONNECTED, 0, "Charger offline, cannot control charging", "ocpp_offline")
             return make_decision(ControlState.DISCONNECTED, 0, "Charger offline", "charger_offline")
 
-        if charger.status == ChargerHardwareStatus.FAULTED:
+        if charger.meter_stale or charger.current_mismatch:
+            self.reset_timers()
+            if charger.meter_stale:
+                return make_decision(ControlState.FAULT, 0, "Charger meter stale, pause requested", "meter_stale", urgent=True)
+            return make_decision(ControlState.FAULT, 0, "Measured current exceeds limit, pause requested", "current_mismatch", urgent=True)
+
+        if charger.status in (ChargerHardwareStatus.FAULTED, ChargerHardwareStatus.UNAVAILABLE):
             self.reset_timers()
             return make_decision(
                 ControlState.FAULT, 0, "Charger reported hardware fault", "charger_fault", urgent=True

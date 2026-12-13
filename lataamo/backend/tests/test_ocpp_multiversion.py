@@ -1,0 +1,681 @@
+import asyncio
+import base64
+import json
+import sqlite3
+import ssl
+import subprocess
+from contextlib import asynccontextmanager, suppress
+from datetime import UTC, datetime, timedelta
+
+import pytest
+import websockets
+from websockets.exceptions import ConnectionClosed, InvalidStatus
+
+from app.core.models import AppSettings, ChargerDriverType, OcppPauseStrategy
+from app.db.database import Database
+from app.db.repository import Repository
+from app.drivers.ocpp.commands import Commands
+from app.drivers.ocpp.server import OcppChargerDriver
+
+VERSIONS = ["ocpp1.6", "ocpp2.0.1", "ocpp2.1"]
+STATION = "wallbox-pulsar"
+
+
+def stamp(seconds=0):
+    return (datetime.now(UTC) + timedelta(seconds=seconds)).isoformat()
+
+
+class Simulator:
+    """Independent JSON peer, including delayed and missing CALLRESULTs."""
+
+    def __init__(self, socket):
+        self.socket = socket
+        self.responses = asyncio.Queue()
+        self.requests = []
+        self.profiles = []
+        self.reply = "Accepted"
+        self.trigger_status = "Accepted"
+        self.wait = asyncio.Event()
+        self.wait.set()
+        self.received = asyncio.Event()
+        self.configured = asyncio.Event()
+        self.counter = 0
+
+    async def listen(self):
+        async for message in self.socket:
+            kind, uid, *rest = json.loads(message)
+            if kind != 2:
+                await self.responses.put((kind, rest))
+                continue
+            action, payload = rest
+            self.requests.append(action)
+            reply = {"status": "Accepted"}
+            if action == "SetChargingProfile":
+                profile = (
+                    payload.get("chargingProfile") or payload["csChargingProfiles"]
+                )
+                schedule = profile["chargingSchedule"]
+                if isinstance(schedule, list):
+                    schedule = schedule[0]
+                self.profiles.append(schedule["chargingSchedulePeriod"][0]["limit"])
+                self.received.set()
+                await self.wait.wait()
+                if self.reply is None:
+                    continue
+                reply = {"status": self.reply}
+            elif action == "SetVariables":
+                reply = {
+                    "setVariableResult": [
+                        {
+                            "attributeStatus": "Accepted",
+                            "component": v["component"],
+                            "variable": v["variable"],
+                        }
+                        for v in payload["setVariableData"]
+                    ]
+                }
+                self.configured.set()
+            elif action == "TriggerMessage":
+                reply = {"status": self.trigger_status}
+            elif action == "ChangeConfiguration":
+                self.configured.set()
+            await self.socket.send(json.dumps([3, uid, reply]))
+
+    async def call(self, action, **payload):
+        self.counter += 1
+        await self.socket.send(json.dumps([2, str(self.counter), action, payload]))
+        kind, rest = await asyncio.wait_for(self.responses.get(), 3)
+        assert kind == 3, rest
+        return rest[0]
+
+    async def event(self, seq, kind="Updated", tx="TX-a", state="Charging", **kwargs):
+        return await self.call(
+            "TransactionEvent",
+            eventType=kind,
+            seqNo=seq,
+            timestamp=stamp(),
+            triggerReason="ChargingStateChanged",
+            evse={"id": 1},
+            transactionInfo={"transactionId": tx, "chargingState": state},
+            **kwargs,
+        )
+
+
+def url(driver, station=STATION):
+    return f"ws://127.0.0.1:{driver.port}/{station}"
+
+
+@asynccontextmanager
+async def connect(driver, version):
+    async with websockets.connect(url(driver), subprotocols=[version]) as socket:
+        cp = Simulator(socket)
+        task = asyncio.create_task(cp.listen())
+        try:
+            yield cp
+        finally:
+            task.cancel()
+            with suppress(asyncio.CancelledError, ConnectionClosed):
+                await task
+
+
+@pytest.fixture
+async def station(tmp_path):
+    settings = AppSettings()
+    settings.charger.driver = ChargerDriverType.OCPP
+    db = Database(tmp_path / "station.db")
+    await db.init()
+    driver = OcppChargerDriver("127.0.0.1", 0, lambda: settings, db)
+    await driver.start()
+    try:
+        yield driver, settings
+    finally:
+        await driver.stop()
+        await db.close()
+
+
+@pytest.mark.parametrize("version", VERSIONS[1:])
+async def test_transaction_lifecycle(station, version):
+    driver, settings = station
+    settings.charger.ocpp_experimental_21 = True
+    async with connect(driver, version) as cp:
+        boot = await cp.call(
+            "BootNotification",
+            reason="PowerUp",
+            chargingStation={
+                "vendorName": "Home",
+                "model": "AC",
+                "serialNumber": "123",
+                "firmwareVersion": "1.1",
+            },
+        )
+        assert boot["status"] == "Accepted"
+        assert (
+            await cp.call(
+                "Authorize", idToken={"type": "Local", "idToken": "private-tag"}
+            )
+        )["idTokenInfo"]["status"] == "Accepted"
+        await cp.call("Heartbeat")
+        await cp.call(
+            "StatusNotification",
+            timestamp=stamp(),
+            evseId=1,
+            connectorId=1,
+            connectorStatus="Occupied",
+        )
+        assert await driver.set_current_limit(10)
+        assert await driver.set_current_limit(10)
+        assert cp.requests.count("RequestStartTransaction") == 1
+        await cp.event(0, "Started")
+        assert await driver.set_current_limit(12, True)
+        await cp.event(
+            2,
+            meterValue=[
+                {
+                    "timestamp": stamp(),
+                    "sampledValue": [
+                        {"value": 20, "unitOfMeasure": {"unit": "Wh", "multiplier": 3}},
+                        *[
+                            {
+                                "value": 10,
+                                "measurand": "Current.Import",
+                                "phase": p,
+                                "unitOfMeasure": {"unit": "A"},
+                            }
+                            for p in ("L1", "L2", "L3")
+                        ],
+                    ],
+                }
+            ],
+        )
+        await cp.event(2, "Ended")
+        await cp.event(1, "Ended")
+        state = await driver.get_state()
+        assert state.transaction_id == "TX-a"
+        assert state.active_phases == 3 and state.power_w == 6900
+        assert state.meter_total_wh == 20000 and state.measured_current_a == 10
+        assert state.requested_current_a == state.acknowledged_current_a == 12
+        assert state.serial_number == "123" and state.last_heartbeat_at
+        assert await driver.set_current_limit(0)
+        assert await driver.set_current_limit(10)
+        assert cp.profiles[-2:] == [0, 10]
+        assert (await driver.run_diagnostic_command("trigger_meter"))["ok"]
+        assert (await driver.run_diagnostic_command("ping"))["ok"]
+        await asyncio.wait_for(cp.configured.wait(), 2)
+        await cp.call("Heartbeat")
+        settings.charger.ocpp_pause_strategy = OcppPauseStrategy.REMOTE_STOP
+        assert await driver.set_current_limit(0)
+        assert await driver.set_current_limit(0)
+        assert cp.requests.count("RequestStopTransaction") == 1
+        await cp.event(3, "Ended")
+        await cp.event(4)
+        assert (await driver.get_state()).transaction_id is None
+        assert await driver.set_current_limit(10)
+        assert cp.requests.count("RequestStartTransaction") == 2
+        await cp.call(
+            "StatusNotification",
+            timestamp=stamp(),
+            evseId=1,
+            connectorId=1,
+            connectorStatus="Available",
+        )
+        assert not (await driver.get_state()).vehicle_plugged
+        diag = driver.get_diagnostics()
+        assert diag["command_failures"] == 0 and all(diag["capabilities"].values())
+        assert "private-tag" not in str(diag)
+
+
+async def test_negotiation_paths_and_shadow(station):
+    driver, settings = station
+    async with websockets.connect(url(driver), subprotocols=VERSIONS) as ws:
+        assert ws.subprotocol == "ocpp2.0.1"
+    for path, versions in [
+        ("", VERSIONS),
+        ("bad/" + STATION, VERSIONS),
+        ("unknown", VERSIONS),
+        (STATION, None),
+        (STATION, ["ocpp2.1"]),
+        (STATION, ["ocpp1.5"]),
+    ]:
+        with pytest.raises(InvalidStatus):
+            await websockets.connect(url(driver, path), subprotocols=versions)
+    settings.charger.ocpp_experimental_21 = True
+    async with websockets.connect(url(driver), subprotocols=VERSIONS) as ws:
+        assert ws.subprotocol == "ocpp2.1"
+    settings.charger.ocpp_protocol = "ocpp1.6"
+    async with websockets.connect(url(driver), subprotocols=VERSIONS) as ws:
+        assert ws.subprotocol == "ocpp1.6"
+        settings.smart.shadow_mode = True
+        assert not await driver.set_current_limit(16)
+        assert not (await driver.run_diagnostic_command("test_6a"))["ok"]
+        with pytest.raises(InvalidStatus):
+            await websockets.connect(url(driver), subprotocols=VERSIONS)
+
+
+async def test_authenticated_wss(tmp_path):
+    cert, key = tmp_path / "station.pem", tmp_path / "key.pem"
+    subprocess.run(
+        [
+            "openssl",
+            "req",
+            "-x509",
+            "-newkey",
+            "rsa:2048",
+            "-nodes",
+            "-days",
+            "1",
+            "-keyout",
+            key,
+            "-out",
+            cert,
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=IP:127.0.0.1",
+        ],
+        check=True,
+        capture_output=True,
+    )
+    password = "dedicated-station-password"
+    with pytest.raises(ValueError):
+        OcppChargerDriver("127.0.0.1", 0, AppSettings, password=password)
+    driver = OcppChargerDriver(
+        "127.0.0.1", 0, AppSettings, cert=cert, key=key, password=password
+    )
+    await driver.start()
+    try:
+        context = ssl.create_default_context(cafile=str(cert))
+
+        def dial(credentials):
+            headers = (
+                {}
+                if not credentials
+                else {
+                    "Authorization": "Basic "
+                    + base64.b64encode(credentials.encode()).decode()
+                }
+            )
+            return websockets.connect(
+                url(driver).replace("ws:", "wss:"),
+                ssl=context,
+                subprotocols=VERSIONS,
+                additional_headers=headers,
+            )
+
+        for credentials in ("", STATION + ":wrong", "other:" + password):
+            with pytest.raises(InvalidStatus) as exc:
+                await dial(credentials)
+            assert exc.value.response.status_code == 401
+        async with dial(STATION + ":" + password) as ws:
+            assert ws.subprotocol == "ocpp2.0.1"
+            assert password not in str(driver.get_diagnostics())
+    finally:
+        await driver.stop()
+
+
+async def test_queue_and_command_failures(station, monkeypatch):
+    driver, settings = station
+    monkeypatch.setattr(Commands, "timeout", 0.15)
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call("Heartbeat")
+        assert not (await driver.run_diagnostic_command("test_6a"))["ok"]
+        assert not (await driver.run_diagnostic_command("clear_profile"))["ok"]
+        assert await driver.set_current_limit(6)
+        cp.received.clear()
+        cp.wait.clear()
+        first = asyncio.create_task(driver.set_current_limit(12, urgent=True))
+        await asyncio.wait_for(cp.received.wait(), 1)
+        normal = asyncio.create_task(driver.set_current_limit(10))
+        await asyncio.sleep(0)
+        reduce = asyncio.create_task(driver.set_current_limit(6, urgent=True))
+        await asyncio.sleep(0)
+        cp.wait.set()
+        assert (await asyncio.gather(first, normal, reduce))[-1]
+        assert cp.profiles == [6, 12, 6]
+        cp.reply = "Rejected"
+        assert not await driver.set_current_limit(10, urgent=True)
+        assert (await driver.get_state()).acknowledged_current_a == 6
+        cp.reply = None
+        assert not await driver.set_current_limit(11, urgent=True)
+        assert cp.profiles[-2:] == [11, 11]
+        assert driver.get_diagnostics()["command_failures"] == 3
+
+
+async def test_restart_reboot_and_duplicate_sockets(station):
+    driver, settings = station
+    async with connect(driver, "ocpp2.0.1") as cp:
+        await cp.event(0, "Started")
+        await cp.event(
+            3, meterValue=[{"timestamp": stamp(), "sampledValue": [{"value": 500}]}]
+        )
+        async with connect(driver, "ocpp2.0.1") as other:
+            await other.call("Heartbeat")
+            await asyncio.wait_for(cp.socket.wait_closed(), 2)
+            assert driver.get_diagnostics()["reconnect_count"] == 1
+            assert (await driver.get_state()).transaction_id == "TX-a"
+            other.socket.transport.abort()
+    await driver.stop()
+    restarted = OcppChargerDriver("127.0.0.1", 0, lambda: settings, driver._db)
+    await restarted.start()
+    try:
+        async with connect(restarted, "ocpp2.0.1") as cp:
+            await cp.call(
+                "BootNotification",
+                reason="PowerUp",
+                chargingStation={"vendorName": "Home", "model": "AC"},
+            )
+            assert not await restarted.set_current_limit(10)
+            await cp.event(2, "Ended")
+            await cp.event(
+                4,
+                meterValue=[
+                    {
+                        "timestamp": stamp(),
+                        "sampledValue": [
+                            {"value": 600},
+                            {
+                                "value": 2.3,
+                                "measurand": "Power.Active.Import",
+                                "unitOfMeasure": {"unit": "kW"},
+                            },
+                        ],
+                    }
+                ],
+            )
+            state = await restarted.get_state()
+            assert state.transaction_id == "TX-a" and state.energy_session_wh == 100
+            assert not state.meter_stale and state.power_w == 2300
+            assert await restarted.set_current_limit(10)
+    finally:
+        await restarted.stop()
+
+
+async def test_stale_missing_invalid_and_excess_draw(station, monkeypatch):
+    from app.drivers.ocpp import common
+
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Charging", errorCode="NoError"
+        )
+        assert await driver.set_current_limit(12)
+        h = driver._station
+        h.draw_since -= 60
+        await cp.call("Heartbeat")
+        assert (await driver.get_state()).meter_stale
+
+        async def sample(value, at):
+            await cp.call(
+                "MeterValues",
+                connectorId=1,
+                meterValue=[
+                    {
+                        "timestamp": at,
+                        "sampledValue": [
+                            {"value": value, "measurand": "Current.Import", "unit": "A"}
+                        ],
+                    }
+                ],
+            )
+
+        for bad in ("NaN", "inf", "-10", "bogus"):
+            await sample(bad, stamp())
+        assert not await driver.set_current_limit(10)
+        await sample("6", stamp(-120))
+        assert (await driver.get_state()).meter_stale
+        cp.received.clear()
+        await asyncio.wait_for(cp.received.wait(), 2)
+        assert cp.profiles[-1] == 0
+        await cp.call("Heartbeat")
+        await sample("0", stamp())
+        assert await driver.set_current_limit(6)
+        h.commands.ack_at -= 10
+        await sample("11", stamp())
+        assert (await driver.get_state()).current_mismatch
+        assert not await driver.set_current_limit(16)
+        await sample("0", stamp())
+        last = (await driver.get_state()).last_meter_at
+        await sample("11", stamp(-20))
+        assert (await driver.get_state()).last_meter_at == last
+        monkeypatch.setattr(common, "time", lambda: last.timestamp() + 40)
+        await cp.call("Heartbeat")
+        assert (await driver.get_state()).meter_stale
+        h.seen -= 200
+        await asyncio.wait_for(cp.socket.wait_closed(), 3)
+        assert not await driver.set_current_limit(0)
+
+
+async def test_v030_upgrade_and_duplicate_16_messages(tmp_path):
+    path = tmp_path / "old.db"
+    with sqlite3.connect(path) as old:
+        old.executescript("""
+        CREATE TABLE charging_sessions (
+          id INTEGER PRIMARY KEY, started_at DATETIME, ended_at DATETIME, status VARCHAR(24),
+          driver VARCHAR(24), ocpp_transaction_id INTEGER, mode_at_start VARCHAR(24),
+          vehicle_id VARCHAR(64), vehicle_name VARCHAR(120), start_soc_pct FLOAT, end_soc_pct FLOAT,
+          odometer_km FLOAT, notes TEXT, meter_start_wh FLOAT, meter_end_wh FLOAT, total_kwh FLOAT,
+          solar_kwh FLOAT, grid_kwh FLOAT, total_cost FLOAT, baseline_immediate_cost FLOAT);
+        INSERT INTO charging_sessions VALUES(1,'2026-01-01 10:00:00','2026-01-01 11:00:00',
+          'completed','ocpp',999999,'now',NULL,NULL,NULL,NULL,NULL,'old',100,1100,1,0,1,0.2,0.2);
+        """)
+    db = Database(path)
+    await db.init()
+    await db.init()
+    history = await Repository(db).list_sessions()
+    assert (
+        history[0].ocpp_transaction_id == 999999
+        and history[0].ocpp_transaction_id_text == "999999"
+    )
+    assert history[0].ocpp_protocol_version == "ocpp1.6" and history[0].notes == "old"
+    driver = OcppChargerDriver("127.0.0.1", 0, AppSettings, db)
+    await driver.start()
+    payload = dict(connectorId=1, idTag="private", meterStart=1100, timestamp=stamp())
+    try:
+        async with connect(driver, "ocpp1.6") as cp:
+            tx = (await cp.call("StartTransaction", **payload))["transactionId"]
+            assert tx > 999999
+            assert (await cp.call("StartTransaction", **payload))["transactionId"] == tx
+        for _ in range(10):
+            async with connect(driver, "ocpp1.6") as cp:
+                assert (await cp.call("StartTransaction", **payload))[
+                    "transactionId"
+                ] == tx
+                assert (await driver.get_state()).transaction_id == tx
+        async with connect(driver, "ocpp1.6") as cp:
+            await cp.call(
+                "StopTransaction", transactionId=tx, meterStop=1200, timestamp=stamp()
+            )
+            assert (await cp.call("StartTransaction", **payload))["transactionId"] == tx
+            assert (await driver.get_state()).transaction_id is None
+            payload.update(timestamp=stamp(), meterStart=1200)
+            tx2 = (await cp.call("StartTransaction", **payload))["transactionId"]
+            assert tx2 > tx
+            await cp.call(
+                "StopTransaction", transactionId=tx, meterStop=9900, timestamp=stamp()
+            )
+            assert (await driver.get_state()).transaction_id == tx2
+            assert (await driver.get_state()).meter_total_wh == 1200
+    finally:
+        await driver.stop()
+        await db.close()
+
+
+async def test_24_hour_run_and_session_recovery(station, monkeypatch):
+    from app.core.clock import ManualClock
+    from app.core.controller import ChargingController
+    from app.core.models import ChargeMode, SiteTelemetry
+    from app.drivers.ocpp import common
+
+    driver, settings = station
+    repo = Repository(driver._db)
+    settings.smart.active_mode = ChargeMode.NOW
+    settings.home_assistant.enabled = True
+    await repo.save_settings(settings)
+    now = datetime.now(UTC)
+    clock = ManualClock(now)
+
+    def create_controller():
+        controller = ChargingController(repo, clock=clock, ocpp_driver=driver)
+        controller.settings = settings
+        controller.ha_client.start = lambda: None
+        controller.ha_client.build_telemetry = lambda when, power: SiteTelemetry(
+            timestamp=when, grid_power_w=power, ha_connected=True
+        )
+        return controller
+
+    controller = create_controller()
+    monkeypatch.setattr(common, "time", lambda: now.timestamp())
+    for half in range(2):
+        async with connect(driver, "ocpp2.0.1") as cp:
+            if half == 0:
+                await cp.call(
+                    "TransactionEvent",
+                    eventType="Started",
+                    seqNo=0,
+                    timestamp=now.isoformat(),
+                    triggerReason="Authorized",
+                    transactionInfo={
+                        "transactionId": "TX-a",
+                        "chargingState": "Charging",
+                    },
+                )
+            for index in range(half * 144 + half, (half + 1) * 144 + 1):
+                if index:
+                    now = clock.advance(300)
+                await cp.call(
+                    "MeterValues",
+                    evseId=1,
+                    meterValue=[
+                        {
+                            "timestamp": now.isoformat(),
+                            "sampledValue": [
+                                {"value": 1000 + index * 200},
+                                {"value": 2400, "measurand": "Power.Active.Import"},
+                            ],
+                        }
+                    ],
+                )
+                if index % 12 == 0:
+                    snap = await controller.run_once()
+                    assert snap.active_session.ocpp_transaction_id_text == "TX-a"
+                    assert snap.active_session.ocpp_charge_point_id == STATION
+                    assert not snap.charger.meter_stale and snap.target_current_a > 0
+                    assert snap.active_session.total_kwh == pytest.approx(index * 0.2)
+            if half == 1:
+                await cp.call(
+                    "TransactionEvent",
+                    eventType="Ended",
+                    seqNo=1,
+                    timestamp=now.isoformat(),
+                    triggerReason="EVDeparted",
+                    transactionInfo={"transactionId": "TX-a"},
+                )
+                await cp.call(
+                    "StatusNotification",
+                    timestamp=now.isoformat(),
+                    evseId=1,
+                    connectorId=1,
+                    connectorStatus="Available",
+                )
+                await controller.run_once()
+        if half == 0:
+            await controller.stop()
+            controller = create_controller()
+            await controller.start()
+            assert controller.last_snapshot.reason_code == "ocpp_offline"
+    await controller.stop()
+    history = await repo.list_sessions()
+    assert len(history) == 1 and history[0].status == "completed"
+    assert history[0].total_kwh == pytest.approx(57.6)
+
+
+async def test_unplug_resets_baseline_and_remote_start_guard(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        assert await driver.set_current_limit(10)
+        assert await driver.set_current_limit(10)
+        assert cp.requests.count("RemoteStartTransaction") == 1
+        tx = await cp.call(
+            "StartTransaction",
+            connectorId=1,
+            idTag="tag",
+            meterStart=100,
+            timestamp=stamp(),
+        )
+        await cp.call(
+            "StopTransaction",
+            transactionId=tx["transactionId"],
+            timestamp=stamp(),
+            meterStop=700,
+        )
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Available", errorCode="NoError"
+        )
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        state = await driver.get_state()
+        assert state.energy_session_wh == 0 and state.meter_total_wh == 700
+        assert state.meter_start_wh is None
+
+
+async def test_wallbox_commissioning_and_pause_fallback(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "BootNotification",
+            chargePointVendor="Wallbox",
+            chargePointModel="Pulsar Plus",
+        )
+        assert (await cp.call("Authorize", idTag="secret"))["idTagInfo"][
+            "status"
+        ] == "Accepted"
+        await cp.call(
+            "StartTransaction",
+            connectorId=1,
+            idTag="secret",
+            meterStart=100,
+            timestamp=stamp(),
+        )
+        await asyncio.wait_for(cp.configured.wait(), 2)
+        assert (await driver.run_diagnostic_command("trigger_meter"))["ok"]
+        cp.trigger_status = "NotImplemented"
+        assert not (await driver.run_diagnostic_command("trigger_meter"))["ok"]
+        assert driver.get_diagnostics()["capabilities"]["trigger_meter"] is False
+        assert await driver.set_current_limit(10)
+        assert (await driver.run_diagnostic_command("test_6a"))["ok"]
+        assert cp.profiles[-1] == 6
+        cp.reply = "NotSupported"
+        assert (await driver.run_diagnostic_command("test_pause"))["ok"]
+        assert cp.requests[-1] == "RemoteStopTransaction"
+        assert await driver.set_current_limit(0)
+        assert cp.requests.count("RemoteStopTransaction") == 1
+        assert "secret" not in str(driver.get_diagnostics())
+
+
+async def test_malformed_frame_rejected(station):
+    driver, _ = station
+    async with websockets.connect(url(driver), subprotocols=VERSIONS) as ws:
+        await ws.send("invalid-frame")
+        await asyncio.wait_for(ws.wait_closed(), 2)
+        assert ws.close_code == 1002
+
+
+def test_phase_energy_and_unit_validation():
+    from app.core.models import ChargerState
+    from app.drivers.ocpp.metering import normalize
+
+    state = ChargerState()
+    readings = [
+        {"phase": phase, "value": index, "unit": "kWh"}
+        for index, phase in enumerate(["L1", "L2", "L3"], 1)
+    ]
+    readings.append({"value": 500, "unit": "Wh", "measurand": "Power.Active.Import"})
+    assert normalize(readings, state, 230) == (False, 6000)
+    readings.append(
+        {"value": 12, "unit": "A", "measurand": "Current.Import", "phase": "L2-N"}
+    )
+    assert normalize(readings, state, 230) == (True, 6000)
+    assert state.phase_currents_a == (0, 12, 0) and state.power_w == 2760

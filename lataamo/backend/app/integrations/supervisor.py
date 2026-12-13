@@ -22,13 +22,18 @@ def is_running_in_supervisor() -> bool:
 
 def load_addon_options(options_path: str | Path | None = None) -> dict[str, Any]:
     path = Path(options_path or os.environ.get("LATAAMO_HA_OPTIONS_PATH", "/data/options.json"))
-    if not path.is_file():
-        return {}
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
-    except Exception as exc:
-        logger.warning("Failed to read Home Assistant add-on options (%s): %s", path, exc)
-        return {}
+        options = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        if not (options_path or os.environ.get("LATAAMO_HA_OPTIONS_PATH") or is_running_in_supervisor()):
+            return {}
+        raise
+    except (OSError, ValueError):
+        # Defaulting to empty options here could silently downgrade WSS to plain WS.
+        raise ValueError("Cannot read Home Assistant add-on options") from None
+    if not isinstance(options, dict):
+        raise ValueError("Expected Home Assistant add-on options object")
+    return options
 
 
 async def apply_supervisor_autoconfig(

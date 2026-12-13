@@ -44,6 +44,9 @@ def _row_to_session_summary(row: ChargingSessionRow) -> SessionSummary:
         status=row.status,
         driver=row.driver,
         ocpp_transaction_id=row.ocpp_transaction_id,
+        ocpp_transaction_id_text=row.ocpp_transaction_id_text,
+        ocpp_protocol_version=row.ocpp_protocol_version,
+        ocpp_charge_point_id=row.ocpp_charge_point_id,
         mode_at_start=row.mode_at_start,
         vehicle_id=row.vehicle_id,
         vehicle_name=row.vehicle_name,
@@ -117,14 +120,14 @@ class Repository:
     # ------------------------------------------------------------------
     async def record_site(self, now, telemetry, payload):
         async with self.db.session_factory() as session:
-            session.add(
-                SiteSampleRow(
+            await session.execute(
+                sqlite_insert(SiteSampleRow).values(
                     timestamp=now,
                     house_w=telemetry.house_power_w,
                     solar_w=telemetry.solar_power_w if telemetry.solar_valid else None,
                     forecast_w=payload.get("forecast"),
                     payload=json.dumps(payload),
-                )
+                ).on_conflict_do_nothing(index_elements=[SiteSampleRow.timestamp])
             )
             await session.execute(
                 delete(SiteSampleRow).where(SiteSampleRow.timestamp < now - timedelta(days=28))
@@ -231,16 +234,15 @@ class Repository:
             row = result.scalar_one_or_none()
             return _row_to_session_summary(row) if row else None
 
-    async def find_session_by_ocpp_tx(self, tx_id: int) -> SessionSummary | None:
+    async def bind_transaction(self, session_id: int, tx: int | str, protocol: str, station: str) -> SessionSummary:
         async with self.db.session_factory() as session:
-            result = await session.execute(
-                select(ChargingSessionRow)
-                .where(ChargingSessionRow.ocpp_transaction_id == tx_id)
-                .order_by(desc(ChargingSessionRow.started_at))
-                .limit(1)
-            )
-            row = result.scalar_one_or_none()
-            return _row_to_session_summary(row) if row else None
+            row = await session.get(ChargingSessionRow, session_id)
+            row.ocpp_transaction_id = tx if isinstance(tx, int) else None
+            row.ocpp_transaction_id_text = str(tx)
+            row.ocpp_protocol_version = protocol
+            row.ocpp_charge_point_id = station
+            await session.commit()
+            return _row_to_session_summary(row)
 
     async def create_session(
         self,
@@ -314,7 +316,6 @@ class Repository:
         meter_wh: float,
         baseline_immediate_cost: float,
         end_soc_pct: float | None = None,
-        ocpp_transaction_id: int | None = None,
     ) -> SessionSummary | None:
         async with self.db.session_factory() as session:
             row = await session.get(ChargingSessionRow, session_id)
@@ -330,8 +331,6 @@ class Repository:
             row.baseline_immediate_cost = baseline_immediate_cost
             if end_soc_pct is not None:
                 row.end_soc_pct = end_soc_pct
-            if ocpp_transaction_id is not None and row.ocpp_transaction_id is None:
-                row.ocpp_transaction_id = ocpp_transaction_id
 
             if ev_kwh_delta > 0:
                 session.add(

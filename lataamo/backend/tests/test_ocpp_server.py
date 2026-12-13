@@ -6,13 +6,6 @@ from typing import Any
 
 import pytest
 import websockets
-from app.core.models import (
-    AppSettings,
-    ChargerHardwareStatus,
-    OcppPauseStrategy,
-)
-from app.drivers.ha_charger import HAChargerDriver
-from app.drivers.ocpp.server import OcppChargerDriver
 from ocpp.routing import on
 from ocpp.v16 import ChargePoint as ClientChargePoint
 from ocpp.v16 import call, call_result
@@ -23,6 +16,14 @@ from ocpp.v16.enums import (
     RemoteStartStopStatus,
 )
 from websockets.typing import Subprotocol
+
+from app.core.models import (
+    AppSettings,
+    ChargerHardwareStatus,
+    OcppPauseStrategy,
+)
+from app.drivers.ha_charger import HAChargerDriver
+from app.drivers.ocpp.server import OcppChargerDriver
 
 
 class SimulatedWallboxPulsarPlus(ClientChargePoint):

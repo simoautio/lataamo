@@ -18,6 +18,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "../api/client";
+import { formatDuration } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import { EntityPicker } from "./EntityPicker";
 import type { Lang } from "../i18n/translations";
@@ -52,6 +53,8 @@ export function SettingsView({
   const [haEntities, setHaEntities] = useState<HaEntityItem[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
+  const [ocppFilter, setOcppFilter] = useState("");
+  const [ocppBusy, setOcppBusy] = useState(false);
   const [ocppMsg, setOcppMsg] = useState<string | null>(null);
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logCategory, setLogCategory] = useState("all");
@@ -183,12 +186,17 @@ export function SettingsView({
   };
 
   const runOcppCmd = async (action: string) => {
+    setOcppBusy(true);
     setOcppMsg(t.settings.charger.sendingCmd);
     try {
       const res = await api.ocppCommand(action);
-      setOcppMsg(res.message);
-    } catch (err) {
-      setOcppMsg(err instanceof Error ? err.message : t.settings.charger.cmdFailed);
+      const status = res.ok ? (fi ? "Onnistui" : "Successful") : t.settings.charger.cmdFailed;
+      const latency = res.latency_ms ?? res.result?.latency_ms;
+      setOcppMsg(latency == null ? status : status + " · " + latency + " ms");
+    } catch {
+      setOcppMsg(t.settings.charger.cmdFailed);
+    } finally {
+      setOcppBusy(false);
     }
   };
 
@@ -219,7 +227,12 @@ export function SettingsView({
   const diag = snapshot?.ocpp_diagnostics;
   const host = window.location.hostname || "localhost";
   const ocppPort = diag?.port ?? 8887;
-  const ocppUrl = `ws://${host}:${ocppPort}/${form.charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
+  const canTest = diag?.connected && !ocppBusy && form.charger.driver === "ocpp"
+    && !form.smart.shadow_mode && !snapshot?.shadow_mode && form.charger.ocpp_charge_point_id === diag.charge_point_id;
+  const caps = diag?.capabilities;
+  const localTime = (value?: string | null) => value ? new Date(value).toLocaleString(locale) : "—";
+  const amps = (value?: number | null) => value == null ? "—" : value.toLocaleString(locale) + " A";
+  const ocppUrl = `${diag?.secure ? "wss" : "ws"}://${host}:${ocppPort}/${form.charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "ha", label: t.settings.tabs.ha, icon: <Home className="h-3.5 w-3.5" /> },
@@ -557,7 +570,7 @@ export function SettingsView({
         </div>
       )}
 
-      {/* TAB: Charger & Built-in OCPP 1.6J */}
+      {/* TAB: Charger & Built-in OCPP */}
       {tab === "charger" && (
         <div className="space-y-5">
           <section className="evcc-card rounded-2xl p-5">
@@ -661,13 +674,35 @@ export function SettingsView({
                 }`}
               >
                 {diag?.connected
-                  ? `${t.settings.charger.connectedPrefix}: ${diag.vendor ?? "Charger"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
+                  ? `${t.settings.charger.connectedPrefix}: ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
+                  : !diag?.listening ? (fi ? "Pois käytöstä" : "Disabled")
                   : `${t.settings.charger.waitingPrefix} :${ocppPort} — ${t.settings.charger.waitingSuffix}`}
               </span>
             </div>
 
             <div className="evcc-inset mb-4 rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
-              {ocppUrl}
+              <span className="break-all">{ocppUrl}</span>
+            </div>
+            <div className="mb-4 flex flex-wrap items-end gap-4 text-xs">
+              <label className="min-w-44">
+                <span className="mb-1 block text-slate-500">{fi ? "Protokolla" : "Protocol"}</span>
+                <select className={inputCls} value={form.charger.ocpp_protocol}
+                  onChange={e => setForm({ ...form, charger: { ...form.charger,
+                    ocpp_protocol: e.target.value as AppSettings["charger"]["ocpp_protocol"] } })}>
+                  <option value="auto">{fi ? "Automaattinen" : "Automatic"}</option>
+                  <option value="ocpp1.6">OCPP 1.6J</option>
+                  <option value="ocpp2.0.1">OCPP 2.0.1</option>
+                  <option value="ocpp2.1">OCPP 2.1 ({fi ? "kokeellinen" : "experimental"})</option>
+                </select>
+              </label>
+              {form.charger.ocpp_protocol === "auto" && (
+                <label className="flex items-center gap-2 py-2">
+                  <input type="checkbox" checked={form.charger.ocpp_experimental_21}
+                    onChange={e => setForm({ ...form, charger: { ...form.charger, ocpp_experimental_21: e.target.checked } })} />
+                  {fi ? "Salli kokeellinen OCPP 2.1" : "Allow experimental OCPP 2.1"}
+                </label>
+              )}
+              <p className="py-2 text-slate-500">{fi ? "Käytössä" : "Enabled"} · {diag?.supported_protocols?.join(", ")}</p>
             </div>
 
             <div className="grid gap-4 sm:grid-cols-3">
@@ -676,6 +711,7 @@ export function SettingsView({
                   {t.settings.charger.chargePointId}
                 </label>
                 <input
+                  aria-label={t.settings.charger.chargePointId}
                   value={form.charger.ocpp_charge_point_id}
                   onChange={(e) =>
                     setForm({
@@ -691,6 +727,7 @@ export function SettingsView({
                   {t.settings.charger.pauseStrategy}
                 </label>
                 <select
+                  aria-label={t.settings.charger.pauseStrategy}
                   value={form.charger.ocpp_pause_strategy}
                   onChange={(e) =>
                     setForm({
@@ -715,6 +752,7 @@ export function SettingsView({
                   type="number"
                   min={5}
                   max={120}
+                  aria-label={t.settings.charger.meterInterval}
                   value={form.charger.ocpp_meter_interval_s}
                   onChange={(e) =>
                     setForm({
@@ -727,33 +765,93 @@ export function SettingsView({
               </div>
             </div>
 
+            {diag?.connected && (
+              <>
+                <dl className="evcc-inset mt-5 grid grid-cols-2 gap-4 rounded-xl p-4 text-xs sm:grid-cols-3">
+                  {[
+                    [fi ? "Yhteys" : "Connection", diag.protocol_version],
+                    [fi ? "Sarjanumero" : "Serial number", diag.serial_number],
+                    [fi ? "Yhteyden kesto" : "Uptime", formatDuration(diag.uptime_s ?? 0)],
+                    [fi ? "Uudelleenyhteydet" : "Reconnects", diag.reconnect_count],
+                    [fi ? "Viimeisin syke" : "Last heartbeat", localTime(diag.last_heartbeat_at)],
+                    [fi ? "Viimeisin mittaus" : "Last meter reading", localTime(diag.last_meter_at)],
+                    [fi ? "Pyydetty virta" : "Requested current", amps(diag.requested_current_a)],
+                    [fi ? "Vahvistettu virta" : "Acknowledged current", amps(diag.acknowledged_current_a)],
+                    [fi ? "Mitattu virta" : "Measured current", amps(diag.measured_current_a)],
+                    [fi ? "Lataustapahtuma" : "Transaction", diag.transaction_id],
+                    [fi ? "Latausprofiili" : "Charging profile", diag.profile_status],
+                    [fi ? "Epäonnistuneet komennot" : "Command failures", diag.command_failures],
+                  ].map(([label, value]) => (
+                    <div key={label}>
+                      <dt className="text-slate-500">{label}</dt>
+                      <dd className="mt-1 break-all font-medium tabular-nums">{value ?? "—"}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {(diag.meter_stale || diag.current_mismatch) && (
+                  <p role="alert" className="mt-3 text-sm text-amber-600">
+                    {diag.meter_stale ? (fi ? "Mittaus vanhentunut" : "Meter reading stale")
+                      : (fi ? "Virta ylittää rajan" : "Current exceeds limit")}
+                    {" · "}{fi ? "Taukoa pyydetty" : "Pause requested"}
+                  </p>
+                )}
+                {diag.last_command && (
+                  <p className="mt-3 break-words text-xs">
+                    {diag.last_command.action} · {diag.last_command.status} · {diag.last_command.latency_ms} ms
+                  </p>
+                )}
+                <div className="mt-3 flex flex-wrap gap-2 text-xs">
+                  {([
+                    ["profile", fi ? "Profiilit" : "Profiles"],
+                    ["start", fi ? "Käynnistys" : "Start"],
+                    ["stop", fi ? "Lopetus" : "Stop"],
+                    ["trigger_meter", fi ? "Mittauspyyntö" : "Meter request"],
+                    ["configure", fi ? "Määritys" : "Configuration"],
+                  ] as const).map(([key, label]) => (
+                    <span key={key} className="evcc-inset rounded-lg px-2 py-1">
+                      {label} · {caps?.[key] == null ? (fi ? "ei testattu" : "untested")
+                        : caps[key] ? (fi ? "tuettu" : "supported") : (fi ? "ei tuettu" : "unsupported")}
+                    </span>
+                  ))}
+                </div>
+              </>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               {[
-                { id: "test_6a", label: t.settings.charger.btnTest6a },
-                { id: "test_pause", label: t.settings.charger.btnTestPause },
-                { id: "trigger_meter", label: t.settings.charger.btnTriggerMeter },
-                { id: "clear_profile", label: t.settings.charger.btnClearProfile },
+                { id: "ping", label: t.settings.charger.btnPing },
+                { id: "trigger_meter", label: t.settings.charger.btnTriggerMeter, disabled: caps?.trigger_meter === false },
+                { id: "test_6a", label: t.settings.charger.btnTest6a,
+                  disabled: caps?.profile === false || diag?.meter_stale || diag?.current_mismatch ||
+                    diag?.transaction_id == null || (diag.acknowledged_current_a ?? 0) < 6 ||
+                    (diag.requested_current_a ?? 0) < 6 || (snapshot?.target_current_a ?? 0) < 6 ||
+                    form.charger.min_current_a > 6 || (snapshot?.active_vehicle?.min_current_a ?? 0) > 6 || !diag?.vehicle_plugged },
+                { id: "test_pause", label: t.settings.charger.btnTestPause,
+                  disabled: caps?.profile === false && (!diag?.transaction_id || caps?.stop === false) },
               ].map((btn) => (
-                <button
-                  key={btn.id}
-                  type="button"
+                <button key={btn.id} type="button" disabled={!canTest || btn.disabled}
                   onClick={() => runOcppCmd(btn.id)}
-                  className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-medium hover:border-emerald-500"
-                >
+                  className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-medium hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40">
                   {btn.label}
                 </button>
               ))}
-              {ocppMsg && <span className="text-xs text-sky-500">{ocppMsg}</span>}
+              <span role="status" className="text-xs text-sky-500">{ocppMsg}</span>
             </div>
+            <p className="mt-2 text-xs text-slate-500">
+              {fi ? "6 A:n testi edellyttää, että ohjaus sallii vähintään 6 A. Testi on voimassa seuraavaan ohjauspäivitykseen asti."
+                : "The 6 A test requires a control limit of at least 6 A. Tests last until the next control update."}
+            </p>
 
             {diag?.logs && diag.logs.length > 0 && (
               <div className="evcc-inset mt-4 rounded-xl p-3">
                 <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
                   <Terminal className="h-3.5 w-3.5" />
                   {t.settings.charger.liveLog}
+                  <input type="search" className="ml-auto w-28 rounded-lg bg-transparent px-2 py-1 ring-1 ring-slate-500/30 sm:w-48"
+                    placeholder={fi ? "Suodata" : "Filter"} aria-label={fi ? "Suodata lokia" : "Filter logs"}
+                    value={ocppFilter} onChange={e => setOcppFilter(e.target.value)} />
                 </div>
                 <div className="max-h-40 space-y-1 overflow-y-auto font-mono text-[11px]">
-                  {diag.logs.slice(0, 15).map((entry, idx) => (
+                  {diag.logs.filter(entry => Object.values(entry).join(" ").toLowerCase().includes(ocppFilter.toLowerCase())).map((entry, idx) => (
                     <div key={idx} className="flex gap-2">
                       <span className="text-slate-500">
                         {new Date(entry.timestamp).toLocaleTimeString(locale)}

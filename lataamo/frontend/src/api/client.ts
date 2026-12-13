@@ -5,6 +5,7 @@ import type {
   HaEntityItem,
   HaValidationResult,
   LiveSnapshot,
+  OcppResult,
   LogEntry,
   PlannerTargetType,
   PlanStrategy,
@@ -155,7 +156,7 @@ export const api = {
       body: JSON.stringify({ url, token }),
     }),
   ocppCommand: (action: string) =>
-    apiFetch<{ ok: boolean; message: string }>("./api/settings/ocpp/command", {
+    apiFetch<{ ok: boolean; message: string; latency_ms?: number; result?: OcppResult }>("./api/settings/ocpp/command", {
       method: "POST",
       body: JSON.stringify({ action }),
     }),

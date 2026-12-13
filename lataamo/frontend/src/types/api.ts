@@ -103,7 +103,15 @@ export interface ChargerState {
   offered_current_a: number;
   energy_session_wh: number;
   meter_total_wh: number;
-  transaction_id: number | null;
+  transaction_id: string | number | null;
+  requested_current_a: number | null;
+  acknowledged_current_a: number | null;
+  measured_current_a: number | null;
+  meter_stale: boolean;
+  current_mismatch: boolean;
+  serial_number: string | null;
+  last_heartbeat_at: string | null;
+  last_meter_at: string | null;
   charge_point_id: string | null;
   vendor: string | null;
   model: string | null;
@@ -145,6 +153,9 @@ export interface SessionSummary {
   status: string;
   driver: string;
   ocpp_transaction_id: number | null;
+  ocpp_transaction_id_text: string | null;
+  ocpp_protocol_version: string | null;
+  ocpp_charge_point_id: string | null;
   mode_at_start: string;
   vehicle_id: string | null;
   vehicle_name: string | null;
@@ -181,20 +192,27 @@ export interface OcppLogEntry {
   summary: string;
 }
 
-export interface OcppDiagnostics {
+export interface OcppResult {
+  action: string;
+  status: string;
+  ok: boolean;
+  latency_ms: number;
+}
+
+export interface OcppDiagnostics extends Partial<ChargerState> {
+  secure?: boolean;
+  uptime_s?: number;
+  reconnect_count?: number;
+  command_failures?: number;
+  pending_commands?: number;
+  last_command?: OcppResult | null;
+  profile_status?: string | null;
+  capabilities?: Record<"profile" | "configure" | "start" | "stop" | "trigger_meter", boolean | null>;
   driver: string;
   listening?: boolean;
   port?: number;
   supported_protocols?: string[];
-  connected?: boolean;
   connected_ids?: string[];
-  charge_point_id?: string;
-  vendor?: string | null;
-  model?: string | null;
-  firmware_version?: string | null;
-  protocol_version?: string | null;
-  transaction_id?: number | null;
-  last_seen_at?: string | null;
   logs?: OcppLogEntry[];
   plugged?: boolean;
   soc_pct?: number;
@@ -333,6 +351,8 @@ export interface AppSettings {
     max_current_a: number;
     default_phases: number;
     ocpp_charge_point_id: string;
+    ocpp_protocol: "auto" | "ocpp1.6" | "ocpp2.0.1" | "ocpp2.1";
+    ocpp_experimental_21: boolean;
     ocpp_pause_strategy: OcppPauseStrategy;
     ocpp_meter_interval_s: number;
     ocpp_id_tag: string;

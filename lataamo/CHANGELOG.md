@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0
+- Added automatic OCPP 2.0.1 and 1.6J negotiation, optional experimental 2.1 and version restrictions on the existing port.
+- Added authenticated WSS, persistent transaction recovery, serialized commands and a pause request on stale charging telemetry.
+- Added bilingual commissioning diagnostics, measured current checks and filterable logs. See the [upgrade and commissioning guide](DOCS.md#ocpp-setup-and-commissioning).
+
 ## 0.3.0
 - Smart plans set current by quarter hour using import prices, export value, learned household demand and calibrated solar forecasts. The dashboard shows a 48-hour outlook, target shortfalls and provisional prices.
 - Added read-only shadow mode, 28-day replay and optional Home Assistant battery discharge locking.

@@ -6,7 +6,7 @@ RUN npm ci || npm install
 COPY frontend/ ./
 RUN npm run build
 
-# Stage 2: Python 3.12 runtime serving FastAPI + OCPP 1.6J + built static UI
+# Stage 2: Python 3.12 runtime serving FastAPI + OCPP 1.6J / 2.x + built static UI
 FROM python:3.12-slim AS runtime
 WORKDIR /app
 
@@ -21,7 +21,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 
 COPY backend/pyproject.toml ./backend/
 COPY backend/app ./backend/app
-RUN pip install --no-cache-dir ./backend
+RUN pip install --no-cache-dir ./backend && python -c "from app.drivers.ocpp.server import OcppChargerDriver"
 
 COPY --from=frontend-build /frontend/dist /app/static
 COPY run.sh /app/run.sh

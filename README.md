@@ -1,6 +1,6 @@
 # Lataamo — Smart EV Charger Controller
 
-Self-hosted, local-first smart EV charging controller inspired by **evcc**, built for **Wallbox Pulsar Plus** and **Home Assistant**.
+Self-hosted, local-first smart EV charging controller inspired by **evcc**, for one home charger and **Home Assistant**, including **Wallbox Pulsar Plus**.
 
 ## Install Directly in Home Assistant (Add-on / App)
 
@@ -20,7 +20,7 @@ Self-hosted, local-first smart EV charging controller inspired by **evcc**, buil
 When running as a Home Assistant Add-on:
 - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no manual token required.
 - **Mosquitto MQTT** is auto-discovered via Home Assistant Supervisor (`mqtt:want`), publishing all Lataamo controls & sensors via **MQTT Auto-Discovery**.
-- **Built-in OCPP 1.6J Server** listens on port `8887` (`ws://<home-assistant-ip>:8887/wallbox-pulsar`).
+- **OCPP server** on port `8887` negotiates 2.0.1 or 1.6J by default. OCPP 2.1 is experimental and opt-in. See [WSS setup and commissioning](lataamo/DOCS.md#ocpp-setup-and-commissioning).
 
 ## Standalone Docker Compose
 
@@ -34,7 +34,7 @@ Open **http://localhost:7070** and sign in as `lataamo` with that password. The 
 See the [upgrade and shadow-mode guide](lataamo/DOCS.md) before connecting a live charger. The add-on uses Ingress exclusively. Standalone API and WebSocket clients must send HTTP Basic credentials.
 
 ## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
-1. Open Lataamo → **Settings → Charger & OCPP**, select **Built-in OCPP 1.6J**, and save.
+1. Open Lataamo → **Settings → Charger & OCPP**, select **Built-in OCPP**, and save.
 2. In the **Wallbox App** (`Settings → OCPP`):
    - Enable OCPP.
    - **URL**: `ws://<host-ip>:8887` (or `ws://<host-ip>:8887/wallbox-pulsar`)

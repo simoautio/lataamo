@@ -17,6 +17,7 @@ from app.core.controller import ChargingController
 from app.core.log_buffer import memory_log_handler
 from app.db.database import Database
 from app.db.repository import Repository
+from app.integrations.supervisor import load_addon_options
 
 
 def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> FastAPI:
@@ -40,16 +41,18 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
 
         # Optional modules plugged in as phases are added
         if enable_ocpp:
-            try:
-                from app.drivers.ocpp.server import OcppChargerDriver
+            from app.drivers.ocpp.server import OcppChargerDriver
 
-                ocpp_driver = OcppChargerDriver(
-                    host=runtime_config.ocpp_host,
-                    port=runtime_config.ocpp_port,
-                    get_settings=lambda: controller.settings,
-                )
-            except ImportError:
-                pass
+            options = load_addon_options()
+            ocpp_driver = OcppChargerDriver(
+                host=runtime_config.ocpp_host,
+                port=runtime_config.ocpp_port,
+                get_settings=lambda: controller.settings,
+                db=db,
+                cert=options.get("ocpp_cert") or runtime_config.ocpp_cert,
+                key=options.get("ocpp_key") or runtime_config.ocpp_key,
+                password=options.get("ocpp_password") or runtime_config.ocpp_password,
+            )
 
         try:
             from app.drivers.ha_charger import HAChargerDriver
@@ -83,7 +86,7 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
             await controller.stop()
             await db.close()
 
-    app = FastAPI(title="Lataamo Smart EV Charger Controller", version="0.3.0", lifespan=lifespan)
+    app = FastAPI(title="Lataamo Smart EV Charger Controller", version="0.4.0", lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request, exc):

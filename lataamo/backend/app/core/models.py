@@ -198,11 +198,12 @@ class ChargerSettings(BaseModel):
     min_current_a: int = Field(default=6, ge=6, le=16)
     max_current_a: int = Field(default=16, ge=6, le=32)
     default_phases: int = Field(default=3, ge=1, le=3)
-    # OCPP 1.6J (Wallbox Pulsar Plus)
-    ocpp_charge_point_id: str = "wallbox-pulsar"
+    ocpp_charge_point_id: str = Field(default="wallbox-pulsar", pattern=r"^[a-zA-Z0-9._~-]{1,128}$")
+    ocpp_protocol: Literal["auto", "ocpp1.6", "ocpp2.0.1", "ocpp2.1"] = "auto"
+    ocpp_experimental_21: bool = False
     ocpp_pause_strategy: OcppPauseStrategy = OcppPauseStrategy.ZERO_AMP
     ocpp_meter_interval_s: int = Field(default=10, ge=5, le=120)
-    ocpp_id_tag: str = "lataamo"
+    ocpp_id_tag: str = Field(default="lataamo", min_length=1, max_length=20)
     # Fallback Home Assistant charger entities
     ha_switch_entity: str = ""
     ha_current_entity: str = ""
@@ -351,7 +352,17 @@ class ChargerState(BaseModel):
     energy_session_wh: float = 0.0
     meter_available: bool = True
     meter_total_wh: float = 0.0
-    transaction_id: int | None = None
+    transaction_id: int | str | None = None
+    requested_current_a: int | None = None
+    acknowledged_current_a: int | None = None
+    measured_current_a: float | None = None
+    meter_stale: bool = False
+    current_mismatch: bool = False
+    status_known: bool = True
+    meter_start_wh: float | None = None
+    serial_number: str | None = None
+    last_heartbeat_at: datetime | None = None
+    last_meter_at: datetime | None = None
     charge_point_id: str | None = None
     vendor: str | None = None
     model: str | None = None
@@ -413,6 +424,9 @@ class SessionSummary(BaseModel):
     status: str
     driver: str
     ocpp_transaction_id: int | None = None
+    ocpp_transaction_id_text: str | None = None
+    ocpp_protocol_version: str | None = None
+    ocpp_charge_point_id: str | None = None
     mode_at_start: str
     vehicle_id: str | None = None
     vehicle_name: str | None = None

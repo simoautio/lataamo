@@ -36,6 +36,12 @@ export function formatStatusReason(snapshot: LiveSnapshot, lang: Lang, locale: s
   if (code === "plan_blocked") return lang === "fi" ? "Suunnitelmaa ei voi toteuttaa" : snapshot.reason;
   if (lang === "fi") {
     switch (code) {
+      case "ocpp_offline":
+        return "Laturiin ei ole yhteyttä. Latausta ei voi ohjata.";
+      case "meter_stale":
+        return "Laturin mittaustiedot ovat vanhentuneet. Taukoa pyydetty.";
+      case "current_mismatch":
+        return "Mitattu virta ylittää rajan. Taukoa pyydetty.";
       case "charger_offline":
         return "Laturi ei ole yhdistetty";
       case "charger_fault":

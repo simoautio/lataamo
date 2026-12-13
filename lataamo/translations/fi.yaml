@@ -8,6 +8,15 @@ configuration:
   auto_configure_mqtt:
     name: Automaattinen MQTT-yhteys
     description: Hakee Home Assistantin Mosquitto-välittäjän asetukset automaattisesti MQTT Auto-Discoveryä varten.
+  ocpp_cert:
+    name: OCPP-palvelimen varmenne
+    description: PEM-ketjun polku, esimerkiksi /ssl/fullchain.pem. Jätä kaikki kolme OCPP-kenttää tyhjiksi vain luotetussa lähiverkossa.
+  ocpp_key:
+    name: OCPP-palvelimen yksityinen avain
+    description: PEM-avaimen polku, esimerkiksi /ssl/privkey.pem.
+  ocpp_password:
+    name: Laturin salasana
+    description: Vain laturille tarkoitettu WSS-salasana. Käyttäjätunnus on laturin tunnus.
 network:
-  8887/tcp: Sisäänrakennettu OCPP 1.6J WebSocket -palvelin Wallbox Pulsar Plus -laturille
+  8887/tcp: OCPP 1.6J ja 2.x (WS tai WSS)
   7070/tcp: Suora web-käyttöliittymän ja REST-rajapinnan portti (valinnainen Ingressin kanssa)

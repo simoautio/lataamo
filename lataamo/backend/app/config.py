@@ -16,6 +16,9 @@ class RuntimeConfig(BaseSettings):
     http_port: int = 7070
     ocpp_host: str = "0.0.0.0"
     ocpp_port: int = 8887
+    ocpp_cert: str = ""
+    ocpp_key: str = ""
+    ocpp_password: str = ""
     log_level: str = "INFO"
     static_dir: Path | None = None
     default_timezone: str = "Europe/Helsinki"

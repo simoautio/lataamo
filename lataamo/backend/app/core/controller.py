@@ -54,7 +54,7 @@ class ChargingController:
     Async orchestrator connecting:
     - Home Assistant telemetry, spot prices, solar forecast & home battery
     - ControlStateMachine & Departure Planner (one-time + repeating weekly plans)
-    - Pluggable ChargerDriver (OCPP 1.6J / HA Entity / Mock)
+    - Pluggable ChargerDriver (OCPP / HA Entity / Mock)
     - SQLite session accounting, savings summary & audit log
     - Live UI WebSocket & Home Assistant MQTT bridge
     """
@@ -268,13 +268,19 @@ class ChargingController:
             and self.ha_charger_driver is None
         ):
             raise HTTPException(422, "Charger driver unavailable")
+        station_changed = old_charger.ocpp_charge_point_id != new_settings.charger.ocpp_charge_point_id
+        listener_changed = (
+            station_changed
+            or old_charger.ocpp_protocol != new_settings.charger.ocpp_protocol
+            or old_charger.ocpp_experimental_21 != new_settings.charger.ocpp_experimental_21
+        )
         shadow_changed = new_settings.smart.shadow_mode != self.settings.smart.shadow_mode
         if new_settings.smart.shadow_mode and new_settings.charger.driver != ChargerDriverType.HA_ENTITY:
             raise HTTPException(422, "Shadow mode requires the read-only Home Assistant charger sensors")
         if (
             not self.settings.smart.shadow_mode
             and old_charger.driver != ChargerDriverType.MOCK
-            and (shadow_changed or old_charger.driver != new_settings.charger.driver)
+            and (shadow_changed or listener_changed or old_charger.driver != new_settings.charger.driver)
             and self._last_snapshot
             and self._last_snapshot.charger.connected
             and (self._last_snapshot.target_current_a or self._last_snapshot.charger.power_w > 50)
@@ -288,6 +294,7 @@ class ChargingController:
         if (
             old_charger.driver != new_settings.charger.driver
             or shadow_changed
+            or (station_changed and old_charger.driver == ChargerDriverType.OCPP)
             or old_charger.ha_energy_entity != new_settings.charger.ha_energy_entity
         ):
             await self._close_session(self.clock.now())
@@ -296,10 +303,9 @@ class ChargingController:
             self.state_machine = ControlStateMachine()
         new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
         self.settings = await self.repo.save_settings(new_settings)
-        if shadow_changed and self.ocpp_driver is not None:
-            if new_settings.smart.shadow_mode:
-                await self.ocpp_driver.stop()
-            else:
+        if (shadow_changed or listener_changed) and self.ocpp_driver is not None:
+            await self.ocpp_driver.stop()
+            if not new_settings.smart.shadow_mode:
                 await self.ocpp_driver.start()
         self._profile_day = None
 
@@ -469,32 +475,43 @@ class ChargingController:
         self._last_tick_at = now
         vehicle = self.settings.get_active_vehicle()
 
+        if not charger.status_known:
+            return
         if charger.connected and (charger.vehicle_plugged or self._active_session is not None):
+            baseline = charger.meter_start_wh if charger.meter_start_wh is not None else charger.meter_total_wh
             if self._active_session is None:
-                adopted = None
-                if charger.transaction_id is not None:
-                    adopted = await self.repo.find_session_by_ocpp_tx(charger.transaction_id)
-                if adopted is not None and adopted.status == "active":
-                    self._active_session = adopted
-                else:
-                    self._active_session = await self.repo.create_session(
-                        started_at=now,
-                        driver=self.active_driver.name,
-                        mode_at_start=self.settings.smart.active_mode.value,
-                        meter_start_wh=charger.meter_total_wh,
-                        start_soc_pct=telemetry.vehicle_soc_pct,
-                        ocpp_transaction_id=charger.transaction_id,
-                        vehicle_id=vehicle.id,
-                        vehicle_name=vehicle.name,
-                        odometer_km=telemetry.vehicle_odometer_km,
-                    )
-                self._last_meter_wh = charger.meter_total_wh
+                self._active_session = await self.repo.create_session(
+                    started_at=now,
+                    driver=self.active_driver.name,
+                    mode_at_start=self.settings.smart.active_mode.value,
+                    meter_start_wh=baseline,
+                    start_soc_pct=telemetry.vehicle_soc_pct,
+                    vehicle_id=vehicle.id,
+                    vehicle_name=vehicle.name,
+                    odometer_km=telemetry.vehicle_odometer_km,
+                )
+                self._last_meter_wh = baseline if charger.meter_available else None
                 self._last_flush_at = now
 
+            tx = charger.transaction_id
+            session = self._active_session
+            if tx is not None and charger.protocol_version and (
+                session.ocpp_transaction_id_text != str(tx)
+                or session.ocpp_charge_point_id != charger.charge_point_id
+                or session.ocpp_protocol_version != charger.protocol_version
+            ):
+                if session.ocpp_transaction_id_text != str(tx):
+                    self._last_meter_wh = baseline if charger.meter_available else None
+                self._active_session = await self.repo.bind_transaction(
+                    session.id, tx, charger.protocol_version, charger.charge_point_id
+                )
+
             ev_kwh_delta = 0.0
-            if charger.meter_available and self._last_meter_wh is not None:
+            if charger.meter_available:
+                if self._last_meter_wh is None:
+                    self._last_meter_wh = baseline
                 delta_wh = charger.meter_total_wh - self._last_meter_wh
-                if delta_wh > 0 and (self._last_meter_wh > 0 or delta_wh < 1000):
+                if delta_wh > 0 and (charger.meter_start_wh is not None or self._last_meter_wh > 0 or delta_wh < 1000):
                     ev_kwh_delta = delta_wh / 1000.0
             elif (
                 not charger.meter_available
@@ -503,7 +520,7 @@ class ChargingController:
                 and now > self._active_session.started_at
             ):
                 ev_kwh_delta = (charger.power_w * (dt_s / 3600.0)) / 1000.0
-            if charger.meter_total_wh > 0 or self._last_meter_wh is None:
+            if charger.meter_available and (charger.meter_total_wh > 0 or self._last_meter_wh is None):
                 self._last_meter_wh = charger.meter_total_wh
 
             price_total = (
@@ -605,7 +622,6 @@ class ChargingController:
             meter_wh=self._last_meter_wh or 0.0,
             baseline_immediate_cost=baseline,
             end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
-            ocpp_transaction_id=charger.transaction_id if charger else None,
         )
         if updated is not None:
             self._active_session = updated
@@ -827,7 +843,7 @@ class ChargingController:
                     except Exception:
                         logger.exception("Charger command failed")
                         accepted = False
-                    if not accepted:
+                    if not accepted and not (charger.meter_stale or charger.current_mismatch):
                         decision = decision.model_copy(
                             update=dict(
                                 state=ControlState.FAULT,

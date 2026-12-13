@@ -52,4 +52,44 @@ def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
         index_resp = client.get("/")
         assert index_resp.status_code == 200
         assert "Lataamo" in index_resp.text
-        assert "frame-ancestors 'self'" in index_resp.headers.get("content-security-policy", "")
+        assert "frame-ancestors 'self'" in index_resp.headers.get(
+            "content-security-policy", ""
+        )
+
+
+def test_ocpp_listener_and_shadow_isolation(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_config, "password", "test")
+    monkeypatch.setattr(runtime_config, "ocpp_host", "127.0.0.1")
+    monkeypatch.setattr(runtime_config, "ocpp_port", 0)
+    with TestClient(create_app(db_path=tmp_path / "test.db")) as client:
+        client.auth = ("lataamo", "test")
+        settings = client.get("/api/settings").json()
+        driver = client.app.state.controller.ocpp_driver
+        assert driver.get_diagnostics()["listening"]
+        settings["charger"].update(driver="ocpp", ocpp_protocol="ocpp2.0.1")
+        assert client.put("/api/settings", json=settings).status_code == 200
+        assert driver.get_diagnostics()["supported_protocols"] == ["ocpp2.0.1"]
+        assert (
+            client.post(
+                "/api/settings/ocpp/command", json={"action": "test_6a"}
+            ).status_code
+            == 409
+        )
+        settings["charger"]["driver"] = "ha_entity"
+        settings["smart"]["shadow_mode"] = True
+        assert client.put("/api/settings", json=settings).status_code == 200
+        assert not driver.get_diagnostics()["listening"]
+        for action in (
+            "ping",
+            "trigger_meter",
+            "test_pause",
+            "test_6a",
+            "remote_start",
+            "clear_profile",
+        ):
+            assert (
+                client.post(
+                    "/api/settings/ocpp/command", json={"action": action}
+                ).status_code
+                == 409
+            )

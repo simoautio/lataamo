@@ -2,9 +2,25 @@ from __future__ import annotations
 
 import httpx
 import pytest
+
 from app.core.models import AppSettings
 from app.integrations.ha_client import HomeAssistantClient
-from app.integrations.supervisor import SUPERVISOR_CORE_URL, apply_supervisor_autoconfig
+from app.integrations.supervisor import (
+    SUPERVISOR_CORE_URL,
+    apply_supervisor_autoconfig,
+    load_addon_options,
+)
+
+
+def test_invalid_addon_options_cannot_disable_wss(tmp_path, monkeypatch):
+    path = tmp_path / "options.json"
+    monkeypatch.setenv("LATAAMO_HA_OPTIONS_PATH", str(path))
+    with pytest.raises(FileNotFoundError):
+        load_addon_options()
+    path.write_text('{"ocpp_password":"private-value"')
+    with pytest.raises(ValueError) as error:
+        load_addon_options()
+    assert "private-value" not in str(error.value)
 
 
 def test_ha_client_ws_url_handles_supervisor_and_standard_urls() -> None:

@@ -32,6 +32,9 @@ class ChargingSessionRow(Base):
     status: Mapped[str] = mapped_column(String(24), default="active", index=True)
     driver: Mapped[str] = mapped_column(String(24), default="mock")
     ocpp_transaction_id: Mapped[int | None] = mapped_column(Integer, nullable=True, index=True)
+    ocpp_transaction_id_text: Mapped[str | None] = mapped_column(String(128))
+    ocpp_protocol_version: Mapped[str | None] = mapped_column(String(16))
+    ocpp_charge_point_id: Mapped[str | None] = mapped_column(String(128))
     mode_at_start: Mapped[str] = mapped_column(String(24), default="smart")
     vehicle_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
     vehicle_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
@@ -46,6 +49,24 @@ class ChargingSessionRow(Base):
     grid_kwh: Mapped[float] = mapped_column(Float, default=0.0)
     total_cost: Mapped[float] = mapped_column(Float, default=0.0)
     baseline_immediate_cost: Mapped[float] = mapped_column(Float, default=0.0)
+
+
+class OcppTransactionRow(Base):
+    __tablename__ = "ocpp_transactions"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    station: Mapped[str] = mapped_column(index=True)
+    protocol: Mapped[str]
+    tx: Mapped[str]
+    numeric_id: Mapped[int | None] = mapped_column(index=True)
+    started: Mapped[float]
+    updated: Mapped[float]
+    sequence: Mapped[int] = mapped_column(default=-1)
+    meter_at: Mapped[float | None]
+    start_wh: Mapped[float | None]
+    total_wh: Mapped[float | None]
+    ended: Mapped[bool] = mapped_column(default=False)
+    stale: Mapped[bool] = mapped_column(default=False)
 
 
 class SessionSampleRow(Base):

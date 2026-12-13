@@ -7,7 +7,7 @@ from app.core.models import ChargerState
 
 
 class ChargerDriver(ABC):
-    """Unified pluggable interface for Wallbox Pulsar Plus (OCPP 1.6J), HA entities, or Mock simulator."""
+    """Unified pluggable interface for OCPP, HA entities, or Mock simulator."""
 
     name: str = "base"
 

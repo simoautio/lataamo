@@ -1,0 +1,232 @@
+from __future__ import annotations
+
+import asyncio
+import itertools
+from time import monotonic
+
+from ocpp.exceptions import NotImplementedError as ActionNotImplemented
+from ocpp.exceptions import NotSupportedError
+
+from app.core.models import ChargerHardwareStatus as Status
+from app.core.models import OcppPauseStrategy
+
+
+class Commands:
+    """A single worker owns all outbound calls, including boot configuration."""
+
+    timeout = 4.0
+
+    def __init__(self, handler):
+        self.handler = handler
+        self.queue = asyncio.PriorityQueue()
+        self.order = itertools.count()
+        self.pending = {}
+        self.capabilities = dict.fromkeys(
+            ("profile", "start", "stop", "trigger_meter", "configure")
+        )
+        self.last_result = None
+        self.failures = 0
+        self.profile_status = None
+        self.ack_at = 0.0
+        self.start_until = self.stop_until = 0.0
+        self.closed = False
+        self.generation = 0
+        self.uncertain = False
+
+    def reset(self):
+        self.generation += 1
+        self.handler.state.acknowledged_current_a = None
+        self.profile_status = None
+        self.start_until = self.stop_until = 0.0
+
+    def close(self):
+        self.closed = True
+        for future in self.pending.values():
+            if not future.done():
+                future.set_result(False)
+
+    async def submit(self, key: str, operation, priority=2):
+        if self.closed or self.handler.settings.smart.shadow_mode:
+            return False
+        if key not in self.pending:
+            future = asyncio.get_running_loop().create_future()
+            self.pending[key] = future
+            self.queue.put_nowait((priority, next(self.order), key, operation))
+        return await asyncio.shield(self.pending[key])
+
+    async def run(self):
+        while True:
+            _, _, key, operation = await self.queue.get()
+            try:
+                ok = await operation()
+            except Exception as exc:
+                self.handler.log.add("sys", "Command", type(exc).__name__)
+                self.failures += 1
+                ok = False
+            future = self.pending.pop(key)
+            if not future.done():
+                future.set_result(ok)
+
+    async def send(self, capability, payload, valid=lambda: True):
+        action = type(payload).__name__
+        if self.capabilities[capability] is False and capability != "configure":
+            return False
+        for attempt in range(2):
+            if self.closed or not valid() or self.handler.settings.smart.shadow_mode:
+                return False
+            before = monotonic()
+            try:
+                async with asyncio.timeout(self.timeout):
+                    response = await self.handler.call(payload, suppress=False)
+                if action == "SetVariables":
+                    results = response.set_variable_result
+                    status = next(
+                        (
+                            r["attribute_status"]
+                            for r in results
+                            if r["attribute_status"] != "Accepted"
+                        ),
+                        "Accepted" if results else "Rejected",
+                    )
+                else:
+                    status = str(response.status)
+            except TimeoutError:
+                status = "Timeout"
+            except (ActionNotImplemented, NotSupportedError):
+                status = "NotSupported"
+            except Exception as exc:
+                status = type(exc).__name__
+            elapsed = round((monotonic() - before) * 1000)
+            ok = status == "Accepted"
+            if ok or status in (
+                "NotSupported",
+                "NotImplemented",
+                "UnknownComponent",
+                "UnknownVariable",
+            ):
+                self.capabilities[capability] = ok
+            if not ok:
+                self.failures += 1
+            if capability == "profile":
+                self.profile_status = status
+            self.last_result = dict(
+                action=action, status=status, latency_ms=elapsed, ok=ok
+            )
+            self.handler.log.add("out", action, f"{status} · {elapsed} ms")
+            # A lost reply to a start/stop doesn't mean the station didn't act.
+            if (
+                status != "Timeout"
+                or attempt
+                or capability in ("start", "stop")
+                or not self.queue.empty()
+            ):
+                return ok
+            await asyncio.sleep(0.25)
+
+    async def limit(self, amps, urgent=False):
+        h = self.handler
+        state = h.state
+        config = h.settings.charger
+        vehicle = h.settings.get_active_vehicle()
+        target = min(
+            amps, config.max_current_a, vehicle.max_current_a or config.max_current_a
+        )
+        if target < max(config.min_current_a, vehicle.min_current_a or 0):
+            target = 0
+        if target and (state.meter_stale or state.current_mismatch):
+            return False
+        previous = state.requested_current_a
+        if (
+            previous is not None
+            and target > previous
+            and f"limit-{self.generation}" in self.pending
+        ):
+            return False
+        if previous != target:
+            self.generation += 1
+        state.requested_current_a = target
+        generation = self.generation
+        reduction = target == 0 or (previous is not None and target < previous)
+        if (
+            urgent
+            and state.acknowledged_current_a is not None
+            and target < state.acknowledged_current_a
+        ):
+            reduction = True
+
+        def valid():
+            return generation == self.generation and (not target or not h.check_meter())
+
+        async def apply():
+            if not valid():
+                return False
+            now = monotonic()
+            ack = state.acknowledged_current_a
+            pending_stop = now < self.stop_until
+            if pending_stop:
+                return target == 0 and ack == 0
+            tx = state.transaction_id
+            start = (
+                target
+                and tx is None
+                and state.status in (Status.PREPARING, Status.SUSPENDED_EVSE)
+            )
+            remote_pause = (
+                not target
+                and config.ocpp_pause_strategy == OcppPauseStrategy.REMOTE_STOP
+            )
+            if start and now < self.start_until and ack is None:
+                return False
+            if (
+                ack == target
+                and not self.uncertain
+                and not state.current_mismatch
+                and not (start and now >= self.start_until)
+            ):
+                return True
+            if (
+                not urgent
+                and not self.uncertain
+                and ack
+                and target > ack
+                and now - self.ack_at < h.settings.control.min_profile_interval_s
+            ):
+                return True
+            stop_instead = remote_pause or (ack == 0 and state.current_mismatch)
+            if (
+                not target
+                and tx is not None
+                and stop_instead
+                and self.capabilities["stop"] is not False
+            ):
+                ok = await self.stop(tx, valid)
+            else:
+                ok = await self.send("profile", h.profile(target), valid)
+                if not ok and not target and tx is not None and valid():
+                    ok = await self.stop(tx, valid)
+            if not ok:
+                self.uncertain = True
+                return False
+            if state.transaction_id == tx:
+                state.acknowledged_current_a = target
+                self.uncertain = False
+                self.ack_at = monotonic()
+            if not valid():
+                return False
+            if start and monotonic() >= self.start_until:
+                self.start_until = monotonic() + 60
+                if not await self.send("start", h.start_request(), valid):
+                    state.acknowledged_current_a = None
+                    if self.last_result and self.last_result["status"] != "Timeout":
+                        self.start_until = 0
+                    return False
+            return True
+
+        return await self.submit(f"limit-{generation}", apply, 0 if reduction else 1)
+
+    async def stop(self, tx, valid):
+        self.stop_until = monotonic() + 60
+        ok = await self.send("stop", self.handler.stop_request(tx), valid)
+        if not ok and self.last_result and self.last_result["status"] != "Timeout":
+            self.stop_until = 0
+        return ok

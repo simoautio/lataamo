@@ -1,6 +1,6 @@
 # Lataamo Smart EV Charger Controller
 
-Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP 1.6J server** for **Wallbox Pulsar Plus**, dynamic spot pricing, solar surplus charging, and main house fuse protection.
+Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP server** for one home charger, dynamic spot pricing, solar surplus charging, and main house fuse protection.
 
 ## Installation & First Startup
 
@@ -9,6 +9,33 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP 1.
    - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no Long-Lived Access Token needed!
    - **MQTT Broker (Mosquitto)** is auto-discovered automatically if you have the Mosquitto add-on installed, publishing all Lataamo controls & sensors via Home Assistant MQTT Auto-Discovery.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
+
+## Upgrading from 0.3 to 0.4
+
+Back up the add-on or stop the standalone service and copy the data volume. Startup adds a transaction table and three nullable session fields. Existing OCPP integer IDs remain intact and are copied into the textual ID field with protocol `ocpp1.6`. Historical charger identities stay blank when unknown. Existing Wallbox paths, Ingress, MQTT and session history remain available.
+
+## OCPP setup and commissioning
+
+1. Select **Settings → Charger & OCPP → Built-in OCPP**. Use one charger, EVSE 1 and connector 1. The final connection URL must have exactly one path segment, e.g. `ws://192.168.1.10:8887/wallbox-pulsar`. If firmware appends the identity, enter only the base URL. Use the server's reachable LAN address, which may differ from the Ingress hostname.
+2. **Automatic** prefers 2.0.1 over 1.6J. Enable experimental 2.1 to prefer it, or select a specific version to restrict negotiation. Selecting 2.1 explicitly also opts in. Pause before changing identity or protocol. Save and reconnect. The station must offer the corresponding WebSocket subprotocol.
+3. Keep plain WS on an isolated trusted LAN. Anyone with network access can impersonate a known ID. For authenticated WSS, set all three options below and restart. In Compose, put a dedicated certificate chain and key in `./ocpp-tls/`, mounted read-only at `/ssl`. Set `LATAAMO_OCPP_CERT=/ssl/fullchain.pem`, `LATAAMO_OCPP_KEY=/ssl/privkey.pem` and `LATAAMO_OCPP_PASSWORD` in the protected `.env` file. An incomplete configuration fails startup. WSS replaces WS on the same port.
+4. Configure the station with `wss://<certificate-hostname>:8887/<charge-point-id>`, the issuing CA, its charge point ID as HTTP Basic username and a unique randomly generated charger password. Keep this separate from UI credentials and the remote start tag. Protect options, keys and backups, and rotate the password after commissioning. The server requires TLS 1.2 or newer in WSS mode. See the [Open Charge Alliance Security Operations Guide, sections 4 and 10](https://openchargealliance.org/wp-content/uploads/2026/01/ocpp_security_operations_guide-2.pdf). Local driver authorization accepts tags from the configured station.
+5. Under supervision, verify connection, serial number, protocol, phase currents and register units. **Test connection** checks ping/pong. Request a meter reading and verify its timestamp advances. With a vehicle plugged in and charging already permitted, compare the 6 A test with measured current. Verify the pause actually stops draw. The next controller update may replace test limits. Select stop-transaction pausing if the charger cannot hold a 0 A profile. A rejected zero profile also attempts a transaction stop when possible.
+6. Verify recovery after a network interruption and test the charger's own offline limits before unattended use. A disconnected charger cannot be controlled. A missing power/current reading during charging requests a pause after three configured sample intervals, with a 30-second minimum. A heartbeat or energy-only report cannot release this fault. Check station time, sampling configuration and measured draw. Reconnecting with an active transaction requires fresh telemetry. A command acknowledgement alone does not establish that the current changed.
+
+### Simulated coverage
+
+| Capability | 1.6J | 2.0.1 | 2.1 experimental |
+|---|---|---|---|
+| Boot, authorization, connector status, transaction start and end | Tested | Tested | Tested |
+| Current profiles, pause and resume | Tested | Tested | Tested |
+| Remote start | Tested | Tested | Tested |
+| Transaction stop command | Tested | Tested | Tested |
+| Metering | One phase and register | Three phases, register and multiplied units | Three phases, register and multiplied units |
+| Configuration and triggered samples | Tested | Tested | Tested |
+| Restart and replay protection | Tested | Tested | Shared 2.x implementation |
+
+Tests also cover protocol restrictions, authenticated WSS, stale readings, delayed commands and a simulated 24-hour session. Capability indicators reflect responses from the connected station. Verify each feature on your hardware. Formal OCPP certification requires separate conformance testing. Bidirectional charging, Plug & Charge certificate management, public billing and multi-charger balancing are outside this release.
 
 ## Upgrading to 0.3
 
@@ -47,7 +74,7 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 
 ## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
 
-1. In Lataamo → **Settings → Charger & OCPP**, set **Active Driver** to **Built-in OCPP 1.6J** and click **Save Settings**.
+1. In Lataamo → **Settings → Charger & OCPP**, set **Active Driver** to **Built-in OCPP** and click **Save Settings**.
 2. In the **Wallbox App** (`Settings → OCPP`):
    - Enable OCPP
    - **URL**: `ws://<home-assistant-ip>:8887` (or `ws://<home-assistant-ip>:8887/wallbox-pulsar`)
@@ -61,3 +88,6 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 | `log_level` | `INFO` | Backend log verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
 | `auto_configure_ha` | `true` | Automatically connect to Home Assistant Core via Supervisor API |
 | `auto_configure_mqtt` | `true` | Automatically discover and connect to the HA Mosquitto broker service |
+| `ocpp_cert` | Empty | PEM certificate chain path in the read-only `/ssl` mount |
+| `ocpp_key` | Empty | PEM private key path in `/ssl` |
+| `ocpp_password` | Empty | Dedicated password for authenticated WSS |

@@ -11,7 +11,12 @@ import pytest
 import websockets
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
-from app.core.models import AppSettings, ChargerDriverType, OcppPauseStrategy
+from app.core.models import (
+    AppSettings,
+    ChargerDriverType,
+    ChargerHardwareStatus,
+    OcppPauseStrategy,
+)
 from app.db.database import Database
 from app.db.repository import Repository
 from app.drivers.ocpp.commands import Commands
@@ -40,6 +45,7 @@ class Simulator:
         self.received = asyncio.Event()
         self.configured = asyncio.Event()
         self.counter = 0
+        self.silent = set()
 
     async def listen(self):
         async for message in self.socket:
@@ -49,6 +55,8 @@ class Simulator:
                 continue
             action, payload = rest
             self.requests.append(action)
+            if action in self.silent:
+                continue
             reply = {"status": "Accepted"}
             if action == "SetChargingProfile":
                 profile = (
@@ -679,3 +687,67 @@ def test_phase_energy_and_unit_validation():
     )
     assert normalize(readings, state, 230) == (True, 6000)
     assert state.phase_currents_a == (0, 12, 0) and state.power_w == 2760
+
+
+async def test_unanswered_stop_still_allows_reductions(station, monkeypatch):
+    monkeypatch.setattr(Commands, "timeout", 0.15)
+    driver, settings = station
+    settings.charger.ocpp_pause_strategy = OcppPauseStrategy.REMOTE_STOP
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StartTransaction", connectorId=1, idTag="t", meterStart=0, timestamp=stamp()
+        )
+        assert await driver.set_current_limit(16)
+        cp.silent.add("RemoteStopTransaction")
+        assert not await driver.set_current_limit(0)
+        assert await driver.set_current_limit(6, urgent=True)
+        assert cp.profiles[-1] == 6
+        assert await driver.set_current_limit(0)
+        assert cp.profiles[-1] == 0
+        assert cp.requests.count("RemoteStopTransaction") == 1
+
+
+async def test_stale_flag_does_not_latch_outside_a_transaction(station):
+    from time import monotonic
+
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        assert await driver.set_current_limit(10)
+        h = driver._station
+        h.draw_since = monotonic() - 60
+        await cp.call("Heartbeat")
+        assert not (await driver.get_state()).meter_stale
+        # A transaction that ends while stale must not block the next session.
+        tx = await cp.call(
+            "StartTransaction", connectorId=1, idTag="t", meterStart=0, timestamp=stamp()
+        )
+        h.draw_since -= 60
+        assert (await driver.get_state()).meter_stale
+        await cp.call(
+            "StopTransaction", transactionId=tx["transactionId"], timestamp=stamp(), meterStop=0
+        )
+        await cp.call(
+            "StatusNotification", connectorId=1, status="SuspendedEVSE", errorCode="NoError"
+        )
+        assert not (await driver.get_state()).meter_stale
+        assert await driver.set_current_limit(10)
+
+
+async def test_station_fault_clears_on_connector_zero_available(station):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        await cp.call(
+            "StatusNotification", connectorId=0, status="Faulted", errorCode="GroundFailure"
+        )
+        assert (await driver.get_state()).status == ChargerHardwareStatus.FAULTED
+        await cp.call(
+            "StatusNotification", connectorId=0, status="Available", errorCode="NoError"
+        )
+        state = await driver.get_state()
+        assert state.status == ChargerHardwareStatus.PREPARING and state.vehicle_plugged

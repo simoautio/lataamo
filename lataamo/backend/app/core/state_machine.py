@@ -68,7 +68,8 @@ class ControlStateMachine:
             if charger.phase_currents_a is not None:
                 ev_i = charger.phase_currents_a
                 drawing_indices = [idx for idx, val in enumerate(ev_i) if val > 0.5]
-                phase_indices = drawing_indices if drawing_indices else list(range(active_phases))
+                # Until the EV draws, its phases are unknown: every site phase counts.
+                phase_indices = drawing_indices or list(range(len(grid_i)))
                 per_phase_limits = [
                     ev_i[idx] + (effective_fuse_a - grid_i[idx]) for idx in phase_indices
                 ]
@@ -76,10 +77,8 @@ class ControlStateMachine:
                 ev_per_phase = (
                     charger.power_w / (voltage * active_phases) if charger.power_w > 0 else 0.0
                 )
-                phase_indices = list(range(active_phases))
-                per_phase_limits = [
-                    ev_per_phase + (effective_fuse_a - grid_i[idx]) for idx in phase_indices
-                ]
+                # Unknown EV phases: the min over all phases includes the one the EV is on.
+                per_phase_limits = [ev_per_phase + (effective_fuse_a - g) for g in grid_i]
             max_ev_fuse_a = math.floor(min(per_phase_limits))
         else:
             max_site_w = effective_fuse_a * voltage * settings.site.site_phases

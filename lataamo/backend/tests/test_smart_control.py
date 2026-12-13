@@ -322,3 +322,12 @@ def test_forecast_large_house_load_forces_an_earlier_start():
     assert plan.is_current_slot_planned
     assert plan.latest_start < prices[1].slot_start
     assert plan.amps_by_slot == {NOW: 13}
+
+
+async def test_min_current_above_max_rejected(controller):
+    from fastapi import HTTPException
+
+    with pytest.raises(HTTPException) as exc:
+        await controller.update_vehicle_limits(max_current_a=8, min_current_a=10)
+    assert exc.value.status_code == 422
+    assert controller.settings.charger.max_current_a == 16

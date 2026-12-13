@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import ssl
 from collections.abc import Callable
 from typing import Any
@@ -15,6 +16,8 @@ from app.drivers.ocpp.common import wire_logger
 from app.drivers.ocpp.protocol import OcppLogBuffer, OcppProtocolHandler
 from app.drivers.ocpp.v2 import Ocpp21Handler, Ocpp201Handler
 from app.drivers.ocpp.v16 import WallboxOcpp16Handler
+
+logger = logging.getLogger(__name__)
 
 HANDLERS = {
     handler.protocol_version: handler
@@ -149,6 +152,7 @@ class OcppChargerDriver(ChargerDriver):
         except ConnectionClosed:
             pass
         except Exception as exc:
+            logger.exception("OCPP connection failed")
             self._log.add("sys", "Error", type(exc).__name__)
         finally:
             self._log.add("sys", "Disconnect", version)

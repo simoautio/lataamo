@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.4.2
+- OCPP: an unanswered stop request no longer blocks current reductions. A missing-meter fault no longer outlives its transaction or blocks a new session. A station-level fault clears when the station reports Available again.
+- OCPP: charging profiles send the configured phase count instead of a measured one. Watchdog errors are logged instead of silently disabling the stale-meter pause.
+- Home Assistant charger: an `unavailable` or `unknown` status entity now means the charger is offline, not unplugged. `not_charging` is no longer read as charging.
+- Fuse protection: when the EV's phase is unknown, every site phase is checked, not just L1.
+- Settings with a minimum current above the maximum are rejected.
+
 ## 0.4.1
 - Increased text sizes and improved contrast across the dashboard, settings and session history.
 - Added Home Assistant-style navigation with visible tab labels on phones and larger charging controls.

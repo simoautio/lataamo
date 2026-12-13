@@ -86,7 +86,7 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
             await controller.stop()
             await db.close()
 
-    app = FastAPI(title="Lataamo Smart EV Charger Controller", version="0.4.1", lifespan=lifespan)
+    app = FastAPI(title="Lataamo Smart EV Charger Controller", version="0.4.2", lifespan=lifespan)
 
     @app.exception_handler(RequestValidationError)
     async def invalid_input(request, exc):

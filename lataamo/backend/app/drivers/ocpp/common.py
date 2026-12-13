@@ -15,6 +15,8 @@ from app.drivers.ocpp.commands import Commands
 from app.drivers.ocpp.metering import normalize, timestamp
 from app.drivers.ocpp.transactions import Transactions
 
+logger = logging.getLogger(__name__)
+
 # The library logs entire frames, including authorization tokens and CALL errors.
 wire_logger = logging.Logger("ocpp.wire")
 wire_logger.addHandler(logging.NullHandler())
@@ -46,6 +48,7 @@ class Station:
         )
         self.commands = Commands(self)
         self.configuration = None
+        self.station_fault = None
         self.finished = asyncio.Event()
 
     @property
@@ -64,7 +67,6 @@ class Station:
             self.last_sample = row.meter_at or 0
             self.state.meter_total_wh = row.total_wh or 0
             self.state.meter_available = row.total_wh is not None
-            self.state.meter_stale = row.stale
             if not row.ended:
                 self.attach()
                 # A restored register is useful for accounting, never proof of live draw.
@@ -193,6 +195,8 @@ class Station:
         if status == Status.FINISHING and self.commands.stop_until > monotonic():
             status = Status.SUSPENDED_EVSE
         self.state.transaction_id = None
+        # Staleness describes the ended transaction's telemetry, not the next one.
+        self.state.meter_stale = False
         self.commands.reset()
         self.draw_since = None
         self.set_status(status)
@@ -203,6 +207,8 @@ class Station:
         now = time()
         for reading in sorted(readings, key=lambda x: timestamp(x["timestamp"]) or 0):
             stamp = timestamp(reading["timestamp"])
+            if stamp and stamp > now + 5:
+                self.log.add("sys", "Clock", f"Sample {stamp - now:.0f} s in the future ignored")
             if (
                 not stamp
                 or stamp <= self.last_sample
@@ -250,11 +256,7 @@ class Station:
 
     def check_meter(self):
         s = self.state
-        if (
-            s.status == Status.CHARGING
-            or (s.acknowledged_current_a or 0) > 0
-            or self.transactions.active
-        ):
+        if s.status == Status.CHARGING or self.transactions.active:
             self.draw_since = self.draw_since or monotonic()
             age = (
                 time() - s.last_meter_at.timestamp()
@@ -268,11 +270,14 @@ class Station:
     async def watch(self):
         while True:
             await asyncio.sleep(1)
-            if (
-                self.check_meter()
-                and self.settings.charger.driver == ChargerDriverType.OCPP
-            ):
-                await self.apply_current_limit(0, urgent=True)
+            try:
+                if (
+                    self.check_meter()
+                    and self.settings.charger.driver == ChargerDriverType.OCPP
+                ):
+                    await self.apply_current_limit(0, urgent=True)
+            except Exception:
+                logger.exception("OCPP stale-meter watchdog failed; retrying")
             if monotonic() - self.seen > 180:
                 self.log.add("sys", "Timeout", "No OCPP activity")
                 await self._connection.close(code=1001)
@@ -281,6 +286,8 @@ class Station:
     def build_charger_state(self, default_phases):
         self.check_meter()
         s = self.state.model_copy()
+        if self.station_fault:
+            s.status = self.station_fault
         if s.meter_start_wh is not None:
             s.energy_session_wh = max(0, round(s.meter_total_wh - s.meter_start_wh, 2))
         if s.meter_stale:

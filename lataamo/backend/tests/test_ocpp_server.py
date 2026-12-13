@@ -265,3 +265,25 @@ async def test_ha_entity_fallback_driver() -> None:
 
     await drv.set_current_limit(0, urgent=True)
     assert ("switch", "turn_off", {"entity_id": "switch.wallbox_pause"}) in fake_ha.calls
+
+
+@pytest.mark.asyncio
+async def test_ha_status_unavailable_is_offline_not_unplugged() -> None:
+    from app.drivers.ha_charger import _map_ha_status
+
+    settings = AppSettings()
+    settings.home_assistant.enabled = True
+    settings.charger.ha_switch_entity = "switch.wallbox_pause"
+    settings.charger.ha_status_entity = "sensor.wallbox_status"
+    fake_ha = _FakeHAClient()
+    drv = HAChargerDriver(get_settings=lambda: settings, get_ha_client=lambda: fake_ha)  # type: ignore[arg-type]
+    for raw in ("unavailable", "unknown"):
+        fake_ha.states["sensor.wallbox_status"]["state"] = raw
+        st = await drv.get_state()
+        assert st.connected is False and st.status == ChargerHardwareStatus.UNAVAILABLE
+
+    assert _map_ha_status("not_charging", 0, True) == (ChargerHardwareStatus.PREPARING, True)
+    assert _map_ha_status("Discharging", 0, True)[0] != ChargerHardwareStatus.CHARGING
+    assert _map_ha_status("Charging", 0, True) == (ChargerHardwareStatus.CHARGING, True)
+    assert _map_ha_status("Ready", 0, True) == (ChargerHardwareStatus.AVAILABLE, False)
+    assert _map_ha_status("Locked, car connected", 0, False)[0] == ChargerHardwareStatus.SUSPENDED_EVSE

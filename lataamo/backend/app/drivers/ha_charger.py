@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from collections.abc import Callable
 from datetime import UTC, datetime
 from typing import Any
@@ -27,25 +28,25 @@ def _parse_float(raw: Any) -> float | None:
 def _map_ha_status(
     raw_state: str, power_w: float, switch_on: bool
 ) -> tuple[ChargerHardwareStatus, bool]:
-    s = raw_state.strip().lower()
-    if any(k in s for k in ("fault", "error")):
+    # Match whole-word prefixes: "unavailable" is not "available", "not_charging" is not charging.
+    s = re.sub(r"[^a-z]+", " ", raw_state.lower())
+
+    def has(*keys: str) -> bool:
+        return any(re.search(rf"\b{k}", s) for k in keys)
+
+    if has("fault", "error"):
         return ChargerHardwareStatus.FAULTED, True
-    if any(k in s for k in ("disconnected", "ready", "available", "unplugged", "idle")):
+    if has("disconnected", "ready", "available", "unplugged", "idle"):
         if power_w > 100.0:
             return ChargerHardwareStatus.CHARGING, True
         return ChargerHardwareStatus.AVAILABLE, False
-    if "charging" in s:
+    if has("charging") and not has("not charging"):
         return ChargerHardwareStatus.CHARGING, True
-    if any(k in s for k in ("paused", "waiting", "scheduled", "locked", "suspended")):
+    if has("paused", "waiting", "scheduled", "locked", "suspended"):
         return (
             ChargerHardwareStatus.SUSPENDED_EVSE
             if not switch_on
             else ChargerHardwareStatus.SUSPENDED_EV,
-            True,
-        )
-    if any(k in s for k in ("connected", "preparing", "plugged", "finishing", "complete")):
-        return (
-            ChargerHardwareStatus.CHARGING if power_w > 100.0 else ChargerHardwareStatus.PREPARING,
             True,
         )
     return (
@@ -83,7 +84,14 @@ class HAChargerDriver(ChargerDriver):
         ch = settings.charger
         ha = self._get_ha()
 
-        if not settings.home_assistant.enabled or not ha.connected:
+        status_raw = ""
+        if ch.ha_status_entity:
+            status_raw = str((ha.get_entity_state(ch.ha_status_entity) or {}).get("state") or "")
+        if (
+            not settings.home_assistant.enabled
+            or not ha.connected
+            or status_raw.strip().lower() in ("unavailable", "unknown")
+        ):
             return ChargerState(
                 connected=False,
                 vehicle_plugged=False,
@@ -114,12 +122,6 @@ class HAChargerDriver(ChargerDriver):
             st = ha.get_entity_state(ch.ha_switch_entity)
             if st:
                 switch_on = str(st.get("state", "")).lower() == "on"
-
-        status_raw = ""
-        if ch.ha_status_entity:
-            st = ha.get_entity_state(ch.ha_status_entity)
-            if st:
-                status_raw = str(st.get("state") or "")
 
         hw_status, plugged = _map_ha_status(status_raw, power_w, switch_on)
         if not switch_on:

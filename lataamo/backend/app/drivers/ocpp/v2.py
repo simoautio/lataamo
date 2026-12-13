@@ -161,7 +161,7 @@ class Station2(Station):
                             {
                                 "start_period": 0,
                                 "limit": target,
-                                "number_phases": self.state.active_phases,
+                                "number_phases": self.settings.charger.default_phases,
                             }
                         ],
                     }

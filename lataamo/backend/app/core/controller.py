@@ -253,6 +253,18 @@ class ChargingController:
         self._pin_departure(new_settings)
         if new_settings.smart.planner_enabled:
             self._validate_goal(new_settings)
+        c = new_settings.charger
+        spans = [(c.min_current_a, c.max_current_a)] + [
+            (
+                max(c.min_current_a, v.min_current_a or 0),
+                min(c.max_current_a, v.max_current_a or c.max_current_a),
+            )
+            for v in new_settings.vehicles
+        ]
+        if (c, new_settings.vehicles) != (self.settings.charger, self.settings.vehicles) and any(
+            lo > hi for lo, hi in spans
+        ):
+            raise HTTPException(422, "Minimum current exceeds maximum current")
         old_zone = self.settings.site.timezone
         old_charger = self.settings.charger
         old_ha = self.settings.home_assistant

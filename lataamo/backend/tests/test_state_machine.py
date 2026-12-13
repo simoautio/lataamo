@@ -256,3 +256,16 @@ def test_single_phase_vehicle_pv_surplus_calculation() -> None:
     d_1p = sm.evaluate(clock.now(), settings, tel, _charger(phases=1))
     assert d_1p.state == ControlState.CHARGING
     assert d_1p.target_current_a == 8
+
+
+def test_single_phase_ev_on_unknown_phase_checks_every_phase() -> None:
+    sm = ControlStateMachine()
+    settings = _base_settings(ChargeMode.NOW)
+    now = datetime(2026, 12, 12, 18, 0, tzinfo=UTC)
+    # 1-phase EV wired to L2 at 16 A; only total EV power is known.
+    tel = SiteTelemetry(timestamp=now, grid_power_w=9200.0, grid_phase_currents_a=(5.0, 30.0, 5.0))
+    ev = _charger(status=ChargerHardwareStatus.CHARGING, power_w=16 * 230, offered_a=16, phases=1)
+    assert sm.compute_fuse_limit_a(settings, tel, ev) == 10  # 16 + (24 - 30)
+    # Not drawing yet: every phase counts until the EV's phase is known.
+    house = SiteTelemetry(timestamp=now, grid_power_w=6900.0, grid_phase_currents_a=(5.0, 20.0, 5.0))
+    assert sm.compute_fuse_limit_a(settings, house, _charger(phases=1, phase_currents=(0.0, 0.0, 0.0))) == 4

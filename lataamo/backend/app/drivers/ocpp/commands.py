@@ -163,11 +163,13 @@ class Commands:
             now = monotonic()
             ack = state.acknowledged_current_a
             pending_stop = now < self.stop_until
-            if pending_stop:
+            # An unanswered stop must not block reductions; only a raise waits for it.
+            if pending_stop and ack is not None and target >= ack:
                 return target == 0 and ack == 0
             tx = state.transaction_id
             start = (
                 target
+                and not pending_stop
                 and tx is None
                 and state.status in (Status.PREPARING, Status.SUSPENDED_EVSE)
             )
@@ -197,12 +199,13 @@ class Commands:
                 not target
                 and tx is not None
                 and stop_instead
+                and not pending_stop
                 and self.capabilities["stop"] is not False
             ):
                 ok = await self.stop(tx, valid)
             else:
                 ok = await self.send("profile", h.profile(target), valid)
-                if not ok and not target and tx is not None and valid():
+                if not ok and not target and tx is not None and not pending_stop and valid():
                     ok = await self.stop(tx, valid)
             if not ok:
                 self.uncertain = True

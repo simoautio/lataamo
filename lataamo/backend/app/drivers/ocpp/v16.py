@@ -28,9 +28,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
     async def status_notification(self, connector_id, status, **kwargs):
         self.touch("StatusNotification", status)
         stamp = timestamp(kwargs.get("timestamp"))
-        if connector_id == 1 or (
-            connector_id == 0 and status in ("Faulted", "Unavailable")
-        ):
+        if connector_id in (0, 1):
             row = self.transactions.active
             if stamp and (
                 stamp < self.last_status
@@ -38,7 +36,12 @@ class WallboxOcpp16Handler(Station, ChargePoint):
             ):
                 return call_result.StatusNotification()
             self.last_status = stamp or self.last_status
-            if status == "Available":
+            if connector_id == 0:
+                # A station-level fault overrides connector 1 until the station recovers.
+                self.station_fault = (
+                    Status(status) if status in ("Faulted", "Unavailable") else None
+                )
+            elif status == "Available":
                 await self.end(Status.AVAILABLE, stamp)
             else:
                 self.set_status(Status(status))
@@ -81,6 +84,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
         self, connector_id, meter_value, transaction_id=None, **kwargs
     ):
         if connector_id != 1:
+            self.touch("MeterValues", f"connector {connector_id}")
             return call_result.MeterValues()
         if transaction_id is not None:
             if not self.transactions.active:
@@ -139,7 +143,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                         {
                             "start_period": 0,
                             "limit": target,
-                            "number_phases": self.state.active_phases,
+                            "number_phases": self.settings.charger.default_phases,
                         }
                     ],
                 },

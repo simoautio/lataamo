@@ -101,7 +101,7 @@ export const translations = {
       gridPowerUnit: { label: "Grid power unit", help: "Unit the grid power sensor reports in." },
     },
     setup: {
-      warnNoPhases: "Phase current sensors are recommended: set all three (L1–L3) for the most accurate fuse protection.",
+      warnNoPhases: "Fuse protection uses total grid power, which can't see one overloaded phase.",
       warnNoMeter: "Lataamo won't charge: without a house meter it holds the charger at the failsafe current (0 A).",
       ocppWaiting: "Waiting for the charger to connect…",
       ocppConnected: "Connected",
@@ -288,7 +288,7 @@ export const translations = {
       gridPowerUnit: { label: "Verkkotehon yksikkö", help: "Yksikkö, jolla verkkotehon sensori raportoi." },
     },
     setup: {
-      warnNoPhases: "Vaihevirtasensorit ovat suositeltuja: aseta kaikki kolme (L1–L3) tarkinta sulakesuojaa varten.",
+      warnNoPhases: "Sulakesuoja käyttää verkon kokonaistehoa, joka ei havaitse yhden vaiheen ylikuormitusta.",
       warnNoMeter: "Lataamo ei lataa: ilman talon mittaria se pitää laturin turvavirrassa (0 A).",
       ocppWaiting: "Odotetaan laturin yhdistämistä…",
       ocppConnected: "Yhdistetty",

@@ -29,7 +29,7 @@ export function FuseSection({ form, patch, entities, wizard }: SectionProps) {
     <Card title={t.settings.sections.fuse.title} purpose={t.settings.sections.fuse.purpose}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field {...t.fields.mainFuse}>
-          <NumberField value={form.site.main_fuse_a}
+          <NumberField min={10} max={100} value={form.site.main_fuse_a}
             onChange={(v) => patch("site", { main_fuse_a: v })} className={inputCls} />
         </Field>
       </div>
@@ -58,15 +58,15 @@ export function FuseSection({ form, patch, entities, wizard }: SectionProps) {
       {!wizard && (
         <Advanced>
           <Field {...t.fields.safetyMargin}>
-            <NumberField step="0.01" value={form.site.fuse_safety_margin}
+            <NumberField step="0.01" min={0.7} max={1} value={form.site.fuse_safety_margin}
               onChange={(v) => patch("site", { fuse_safety_margin: v })} className={inputCls} />
           </Field>
           <Field {...t.fields.failsafeCurrent}>
-            <NumberField value={form.site.failsafe_current_a}
+            <NumberField min={0} max={32} value={form.site.failsafe_current_a}
               onChange={(v) => patch("site", { failsafe_current_a: v })} className={inputCls} />
           </Field>
           <Field {...t.fields.fuseRecovery}>
-            <NumberField value={form.control.fuse_recovery_delay_s}
+            <NumberField min={5} max={300} value={form.control.fuse_recovery_delay_s}
               onChange={(v) => patch("control", { fuse_recovery_delay_s: v })} className={inputCls} />
           </Field>
           <Field {...t.fields.sitePhases}>

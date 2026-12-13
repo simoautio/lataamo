@@ -406,9 +406,9 @@ export function SettingsView({
           lanHost={hints.lan_host} timeZone={timeZone} />
       )}
 
-      {/* TAB: Vehicles Manager */}
       {tab === "fuse" && <FuseSection form={form} patch={patch} entities={haEntities} />}
 
+      {/* TAB: Vehicles Manager */}
       {tab === "vehicles" && (
         <div className="space-y-4">
           {form.vehicles.map((veh, idx) => (

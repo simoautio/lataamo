@@ -212,14 +212,21 @@ export function Energyflow({
           </div>
         </div>
 
-        {/* Compact inline legend strip */}
+        {/* Compact inline legend strip with direct evcc drill-down buttons */}
         <div className="mt-3.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 text-caption text-[var(--evcc-muted)] tabular-nums">
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
-            <span className="inline-flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenForecast();
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md transition hover:text-[var(--evcc-text)]"
+            >
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
               {fi ? "Aurinko" : "Solar"}{" "}
               <strong className="font-semibold text-[var(--evcc-text)]">{formatPower(solarW)}</strong>
-            </span>
+            </button>
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-full bg-slate-500 dark:bg-slate-400" />
               {fi ? "Talo" : "Home"}{" "}
@@ -230,7 +237,14 @@ export function Energyflow({
               EV <strong className="font-semibold text-[var(--evcc-text)]">{formatPower(evW)}</strong>
             </span>
             {batEnabled && (
-              <span className="inline-flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenBattery();
+                }}
+                className="inline-flex items-center gap-1.5 rounded-md underline-offset-2 transition hover:text-teal-500 hover:underline"
+              >
                 <span className="h-2 w-2 rounded-full bg-teal-500" />
                 {fi ? "Akku" : "Battery"}{" "}
                 <strong className="font-semibold text-[var(--evcc-text)]">
@@ -238,7 +252,7 @@ export function Energyflow({
                     ? `${Math.round(telemetry.battery_soc_pct)}%`
                     : formatPower(telemetry.battery_power_w)}
                 </strong>
-              </span>
+              </button>
             )}
           </div>
 
@@ -252,6 +266,11 @@ export function Energyflow({
             <strong className="font-semibold text-[var(--evcc-text)]">
               {formatPower(gridExportW > 25 ? gridExportW : gridImportW)}
             </strong>
+            {gridExportW > 25 && current_price?.feedin_price_c_kwh !== undefined && (
+              <span className="text-amber-500">
+                ({current_price.feedin_price_c_kwh.toFixed(1)} {fi ? "snt" : "c"})
+              </span>
+            )}
           </span>
         </div>
       </div>
@@ -269,7 +288,15 @@ export function Energyflow({
                   </span>
                   {fi ? "Aurinkotuotto" : "PV Production"}
                 </span>
-                <span className="font-mono font-semibold tabular-nums">{formatPower(solarW)}</span>
+                <span className="font-mono font-semibold tabular-nums">
+                  {formatPower(solarW)}
+                  {solarW > 50 && (
+                    <span className="ml-1.5 text-caption font-normal text-[var(--evcc-muted)]">
+                      ({Math.round((Math.max(0, solarW - gridExportW) / solarW) * 100)}%{" "}
+                      {fi ? "omakäyttö" : "self-use"})
+                    </span>
+                  )}
+                </span>
               </div>
               <div className="flex items-center justify-between">
                 <span className="flex items-center gap-2 text-[var(--evcc-muted)]">

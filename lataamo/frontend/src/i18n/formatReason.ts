@@ -80,6 +80,12 @@ export function formatStatusReason(
         return `Vähimmäisvaraus (${p.soc ?? 0}% < ${p.min_soc ?? 0}%) • ladataan ${p.amps ?? 0} A`;
       case "charging_battery_boost":
         return `Akku-boost aktiivinen (kotiakku ${p.battery_soc ?? 0}%) • ${p.amps ?? 0} A`;
+      case "charging_battery_buffer":
+        return `Kotiakun puskurilataus (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) • ${p.amps ?? 0} A`;
+      case "charging_precondition":
+        return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
+      case "charging_co2_limit":
+        return `Vähäpäästöinen sähkö (${p.co2 ?? 0} ≤ ${p.limit ?? 0} g/kWh) • ${p.amps ?? 0} A`;
       case "charging_now":
         return `Pikalataus käynnissä • ${p.amps ?? 0} A`;
       case "charging_min_pv":
@@ -112,6 +118,8 @@ export function formatStatusReason(
       }
       case "standby_smart_price":
         return `Odottaa halvempaa hintaa (${p.price ?? 0} > ${p.limit ?? 0} snt/kWh) tai aurinkoa`;
+      case "standby_smart_co2":
+        return `Odottaa puhtaampaa sähköä (${p.co2 ?? 0} > ${p.limit ?? 0} g/kWh) tai aurinkoa`;
       case "standby_smart_waiting":
         return "Älykäs valmiustila — odottaa aurinkoa tai pörssihintoja";
       case "standby_pv":
@@ -140,6 +148,12 @@ export function formatStatusReason(
       return `Min SoC priority (${p.soc ?? 0}% < ${p.min_soc ?? 0}%) • ${p.amps ?? 0} A`;
     case "charging_battery_boost":
       return `Battery Boost active (home battery ${p.battery_soc ?? 0}%) • ${p.amps ?? 0} A`;
+    case "charging_battery_buffer":
+      return `Home battery buffer (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) • ${p.amps ?? 0} A`;
+    case "charging_precondition":
+      return `Preconditioning before departure (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
+    case "charging_co2_limit":
+      return `Low CO₂ grid (${p.co2 ?? 0} ≤ ${p.limit ?? 0} g/kWh) • ${p.amps ?? 0} A`;
     case "charging_now":
       return `Fast charging • ${p.amps ?? 0} A`;
     case "charging_min_pv":
@@ -172,6 +186,8 @@ export function formatStatusReason(
     }
     case "standby_smart_price":
       return `Waiting for cheaper price (${p.price ?? 0} > ${p.limit ?? 0} c/kWh) or solar`;
+    case "standby_smart_co2":
+      return `Waiting for cleaner grid (${p.co2 ?? 0} > ${p.limit ?? 0} g/kWh) or solar`;
     case "standby_smart_waiting":
       return "Smart standby — waiting for solar or spot prices";
     case "standby_pv":

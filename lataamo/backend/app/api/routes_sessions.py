@@ -80,18 +80,32 @@ async def patch_session(
     return updated.model_dump(mode="json")
 
 
+@router.delete("/{session_id}")
+async def delete_session(session_id: int, request: Request) -> dict:
+    controller = request.app.state.controller
+    deleted = await controller.repo.delete_session(session_id)
+    if not deleted:
+        raise HTTPException(
+            status_code=404,
+            detail="Session not found or currently active",
+        )
+    controller._savings_cached_at = None
+    return {"deleted": True, "id": session_id}
+
+
 @router.get("/export.csv")
 async def export_sessions_csv(
     request: Request,
     period: str = "all",
     vehicle_id: str | None = None,
 ) -> Response:
+    safe_period = period if period in ("30d", "365d", "all") else "all"
     controller = request.app.state.controller
     now = controller.clock.now()
     since = None
-    if period == "30d":
+    if safe_period == "30d":
         since = now - timedelta(days=30)
-    elif period == "365d":
+    elif safe_period == "365d":
         since = now - timedelta(days=365)
 
     veh_filter = vehicle_id if vehicle_id and vehicle_id != "all" else None
@@ -152,7 +166,7 @@ async def export_sessions_csv(
     return Response(
         content=buf.getvalue(),
         media_type="text/csv; charset=utf-8",
-        headers={"Content-Disposition": f'attachment; filename="lataamo-sessions-{period}.csv"'},
+        headers={"Content-Disposition": f'attachment; filename="lataamo-sessions-{safe_period}.csv"'},
     )
 
 

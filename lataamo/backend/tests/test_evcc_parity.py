@@ -190,3 +190,185 @@ def test_api_vehicle_limits_preview_logs_and_csv_export(tmp_path, monkeypatch) -
         assert r5.status_code == 200
         assert "text/csv" in r5.headers["content-type"]
         assert "Total kWh" in r5.text
+
+        # Sanitized CSV Content-Disposition ignores invalid period values
+        r6 = client.get("/api/sessions/export.csv?period=bad%22header")
+        assert r6.status_code == 200
+        assert 'filename="lataamo-sessions-all.csv"' in r6.headers["content-disposition"]
+
+        # Sanitized settings JSON export
+        r7 = client.get("/api/settings/export.json")
+        assert r7.status_code == 200
+        assert r7.json()["home_assistant"]["token"] == ""
+        assert r7.json()["mqtt"]["password"] == ""
+
+        # Phase override & battery buffer_start_soc_pct via quick endpoints
+        r8 = client.patch("/api/vehicle/limits", json={"phases_configured": 1})
+        assert r8.status_code == 200
+        assert r8.json()["charger"]["active_phases"] == 1
+
+        r9 = client.post("/api/battery/settings", json={"buffer_start_soc_pct": 95})
+        assert r9.status_code == 200
+
+        # CO2 smart limit & preconditioning via /api/planner
+        r10 = client.post(
+            "/api/planner",
+            json={
+                "smart_cost_type": "co2",
+                "co2_threshold_g_kwh": 120.0,
+                "planner_precondition_min": 30,
+            },
+        )
+        assert r10.status_code == 200
+
+        # Deleting a non-existent session returns 404
+        r11 = client.delete("/api/sessions/999999")
+        assert r11.status_code == 404
+
+        # Unplug to complete active mock session, then edit odometer & delete it
+        client.post("/api/simulator", json={"plugged": False})
+        sessions = client.get("/api/sessions?period=all").json()["sessions"]
+        completed = [s for s in sessions if s["status"] == "completed"]
+        assert completed
+        sid = completed[0]["id"]
+        patched = client.patch(
+            f"/api/sessions/{sid}", json={"odometer_km": 42500, "notes": "home charge"}
+        )
+        assert patched.status_code == 200
+        assert patched.json()["odometer_km"] == 42500
+        assert client.get(f"/api/sessions/{sid}/samples").status_code == 200
+        assert client.delete(f"/api/sessions/{sid}").status_code == 200
+        assert client.delete(f"/api/sessions/{sid}").status_code == 404
+
+
+def test_battery_buffer_start_soc_hysteresis() -> None:
+    clock = ManualClock(datetime(2026, 6, 15, 19, 0, tzinfo=UTC))
+    sm = ControlStateMachine()
+    settings = AppSettings()
+    settings.smart.active_mode = ChargeMode.PV
+    settings.battery.enabled = True
+    settings.battery.buffer_soc_pct = 80
+    settings.battery.buffer_start_soc_pct = 90
+    charger = ChargerState(
+        connected=True,
+        vehicle_plugged=True,
+        status=ChargerHardwareStatus.SUSPENDED_EVSE,
+        active_phases=3,
+    )
+
+    # Below buffer_start_soc_pct (85% < 90%) -> does NOT start from battery
+    d1 = sm.evaluate(
+        clock.now(),
+        settings,
+        SiteTelemetry(timestamp=clock.now(), grid_power_w=400.0, battery_soc_pct=85.0),
+        charger,
+    )
+    assert d1.state == ControlState.CONNECTED_STANDBY
+
+    # Reaches 92% >= 90% -> starts buffer charging
+    d2 = sm.evaluate(
+        clock.now(),
+        settings,
+        SiteTelemetry(timestamp=clock.now(), grid_power_w=400.0, battery_soc_pct=92.0),
+        charger,
+    )
+    assert d2.state == ControlState.CHARGING
+    assert d2.reason_code == "charging_battery_buffer"
+
+    # Drops to 84% (still > 80% buffer_soc_pct) -> keeps charging via hysteresis
+    d3 = sm.evaluate(
+        clock.now(),
+        settings,
+        SiteTelemetry(timestamp=clock.now(), grid_power_w=400.0, battery_soc_pct=84.0),
+        charger,
+    )
+    assert d3.state == ControlState.CHARGING
+    assert d3.reason_code == "charging_battery_buffer"
+
+    # Drops to 80% (<= buffer_soc_pct) -> stops buffer charging
+    d4 = sm.evaluate(
+        clock.now(),
+        settings,
+        SiteTelemetry(timestamp=clock.now(), grid_power_w=400.0, battery_soc_pct=80.0),
+        charger,
+    )
+    assert d4.state != ControlState.CHARGING
+
+
+def test_departure_preconditioning_keeps_charger_enabled_at_limit_soc() -> None:
+    # 20 minutes before 07:00 UTC departure with 30-min preconditioning window
+    now = datetime(2026, 12, 14, 6, 40, tzinfo=UTC)
+    sm = ControlStateMachine()
+    settings = AppSettings()
+    settings.site.timezone = "UTC"
+    settings.smart.active_mode = ChargeMode.SMART
+    settings.smart.planner_enabled = True
+    settings.smart.planner_departure_time = "2026-12-14T07:00:00+00:00"
+    settings.smart.planner_target_type = PlannerTargetType.SOC
+    settings.smart.planner_target_value = 80.0
+    settings.smart.planner_precondition_min = 30
+    settings.get_active_vehicle().limit_soc_pct = 80
+
+    charger = ChargerState(
+        connected=True,
+        vehicle_plugged=True,
+        status=ChargerHardwareStatus.SUSPENDED_EV,
+        active_phases=3,
+    )
+    tel = SiteTelemetry(timestamp=now, grid_power_w=600.0, vehicle_soc_pct=80.0)
+    plan = compute_charge_plan(now, settings, _slots(now, [10.0] * 8), 0.0, 80.0, 3)
+    assert plan.preconditioning_active is True
+
+    decision = sm.evaluate(now, settings, tel, charger, plan=plan)
+    assert decision.state == ControlState.CHARGING
+    assert decision.charge_source == "precondition"
+    assert decision.reason_code == "charging_precondition"
+    assert decision.target_current_a >= 6
+
+
+def test_co2_smart_cost_limit() -> None:
+    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
+    sm = ControlStateMachine()
+    settings = AppSettings()
+    settings.smart.active_mode = ChargeMode.SMART
+    settings.smart.price_threshold_enabled = True
+    settings.smart.smart_cost_type = "co2"
+    settings.smart.co2_threshold_g_kwh = 100.0
+    charger = ChargerState(
+        connected=True,
+        vehicle_plugged=True,
+        status=ChargerHardwareStatus.SUSPENDED_EVSE,
+        active_phases=3,
+    )
+
+    d_high = sm.evaluate(
+        now,
+        settings,
+        SiteTelemetry(timestamp=now, grid_power_w=500.0, co2_g_kwh=180.0),
+        charger,
+    )
+    assert d_high.state == ControlState.CONNECTED_STANDBY
+    assert d_high.reason_code == "standby_smart_co2"
+
+    d_low = sm.evaluate(
+        now,
+        settings,
+        SiteTelemetry(timestamp=now, grid_power_w=500.0, co2_g_kwh=75.0),
+        charger,
+    )
+    assert d_low.state == ControlState.CHARGING
+    assert d_low.charge_source == "co2"
+    assert d_low.reason_code == "charging_co2_limit"
+
+
+def test_phase_override_changes_pv_surplus_calculation() -> None:
+    now = datetime(2026, 6, 15, 12, 0, tzinfo=UTC)
+    sm = ControlStateMachine()
+    settings = AppSettings()
+    charger = ChargerState(connected=True, vehicle_plugged=True, active_phases=3)
+    # 2300 W solar export -> 3.33 A on 3P (< 6A), but 10 A on 1P (>= 6A)!
+    tel = SiteTelemetry(timestamp=now, grid_power_w=-2300.0, solar_power_w=2800.0)
+
+    assert sm.compute_pv_surplus_a(settings, tel, charger) < 4.0
+    settings.charger.phases_configured = 1
+    assert sm.compute_pv_surplus_a(settings, tel, charger) == 10.0

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.0
+- **Departure Preconditioning:** Added optional preconditioning window (`0..60 min`) to one-time and repeating plans so cabin preheating runs off wall power before departure even after the SoC limit is reached.
+- **CO₂ Smart Charging Limit:** Smart Cost Limit now supports both Electricity Price (`c/kWh`) and Grid CO₂ Intensity (`g/kWh`) with live intensity feedback.
+- **Home Battery Buffer Start SoC:** Implemented `bufferStartSoc` → `bufferSoc` hysteresis in PV and Smart modes, plus a visual Battery Zones bar in the Home Battery dialog.
+- **1P / 3P / Auto Phase Switching:** Added phase configuration (`Auto`, `1-phase`, `3-phase`) in Loadpoint quick controls, OCPP charging profiles, Mock simulator, and MQTT.
+- **Full MQTT Parity:** Added bidirectional MQTT controls (`active_vehicle`, `phases`, `min_current_a`, `limit_soc_pct`, `min_soc_pct`, `limit_energy_kwh`, `battery_boost`), binary sensors (`vehicle_connected`, `charging`), and live site/savings telemetry sensors.
+- **Usability Parity:** Added floating drag tooltip & quick SoC/kWh limit presets on `VehicleSocBar`, animated PV/fuse countdown bars, complete Loadpoint quick drawer, clickable Energyflow drill-downs & self-consumption %, header Activity & Alerts modal (`/api/events`), quick departure presets & visual strategy cards in `ChargingPlanModal`, clickable Session Detail inspector with solar/grid interval chart, odometer editing & session deletion, Settings unsaved-changes guard (`Discard`, `Ctrl/Cmd+S`, `beforeunload`), one-click OCPP URL copy, vehicle icon picker, and sanitized Settings JSON export.
+
 ## 0.5.1
 - Refreshed UI across dark and light modes with elevated surfaces, frosted header navigation, unified emerald accents, tabular telemetry readouts, custom sliders, an upgraded interactive Vehicle SoC gauge, and gradient 48-hour outlook charts.
 - Home Assistant entity dropdowns in Settings and the setup wizard now filter strictly to relevant sensor types (power, phase current, spot price, solar forecast, battery SoC, distance, energy, CO₂, charger status) with an optional "Show all" toggle and click-outside/Esc dismissal.

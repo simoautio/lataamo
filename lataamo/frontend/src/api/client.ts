@@ -2,6 +2,7 @@ import type {
   AppSettings,
   ChargeMode,
   ChargePlan,
+  ControlEventRecord,
   HaEntityItem,
   HaValidationResult,
   LiveSnapshot,
@@ -12,6 +13,7 @@ import type {
   PricesResponse,
   SetupHints,
   RepeatingPlan,
+  SessionSample,
   SessionSummary,
   SessionsResponse,
 } from "../types/api";
@@ -72,6 +74,7 @@ export const api = {
     limit_energy_kwh?: number;
     max_current_a?: number;
     min_current_a?: number;
+    phases_configured?: 0 | 1 | 3;
   }) =>
     apiFetch<LiveSnapshot>("./api/vehicle/limits", {
       method: "PATCH",
@@ -81,6 +84,7 @@ export const api = {
     boost_active?: boolean;
     priority_soc_pct?: number;
     buffer_soc_pct?: number;
+    buffer_start_soc_pct?: number;
     boost_min_soc_pct?: number;
     grid_charge_lock?: boolean;
   }) =>
@@ -94,9 +98,12 @@ export const api = {
     planner_target_value?: number;
     planner_departure_time?: string;
     planner_strategy?: PlanStrategy;
+    planner_precondition_min?: number;
     repeating_plans?: RepeatingPlan[];
     price_threshold_enabled?: boolean;
     price_threshold_c?: number;
+    smart_cost_type?: "price" | "co2";
+    co2_threshold_g_kwh?: number;
     solar_forecast_enabled?: boolean;
   }) =>
     apiFetch<LiveSnapshot>("./api/planner", {
@@ -108,6 +115,7 @@ export const api = {
     target_value: number;
     departure_time: string;
     strategy: PlanStrategy;
+    precondition_min?: number;
     solar_forecast_enabled?: boolean;
   }) =>
     apiFetch<ChargePlan>("./api/planner/preview", {
@@ -138,10 +146,19 @@ export const api = {
       method: "PATCH",
       body: JSON.stringify(payload),
     }),
+  deleteSession: (id: number) =>
+    apiFetch<{ deleted: boolean; id: number }>(`./api/sessions/${id}`, {
+      method: "DELETE",
+    }),
+  getSessionSamples: (id: number) =>
+    apiFetch<SessionSample[]>(`./api/sessions/${id}/samples`),
   exportSessionsCsvUrl: (period = "all", vehicle_id = "all") =>
     apiUrl(
       `./api/sessions/export.csv?period=${encodeURIComponent(period)}&vehicle_id=${encodeURIComponent(vehicle_id)}`
     ),
+  exportSettingsJsonUrl: () => apiUrl("./api/settings/export.json"),
+  getEvents: (limit = 50) =>
+    apiFetch<ControlEventRecord[]>(`./api/events?limit=${limit}`),
   getSettings: () => apiFetch<AppSettings>("./api/settings"),
   getHints: () => apiFetch<SetupHints>("./api/settings/hints"),
   appearance: (patch: Partial<Pick<AppSettings["site"], "language" | "theme">>) =>

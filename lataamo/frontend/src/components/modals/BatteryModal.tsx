@@ -20,10 +20,13 @@ export function BatteryModal({
   const bat = settings.battery;
   const [priority, setPriority] = useState(bat.priority_soc_pct);
   const [buffer, setBuffer] = useState(bat.buffer_soc_pct);
+  const [bufferStart, setBufferStart] = useState(bat.buffer_start_soc_pct ?? 90);
   const [boostMin, setBoostMin] = useState(bat.boost_min_soc_pct);
   const [boostActive, setBoostActive] = useState(bat.boost_active);
   const [gridLock, setGridLock] = useState(bat.grid_charge_lock);
   const [saving, setSaving] = useState(false);
+
+  const liveSoc = snapshot.telemetry.battery_soc_pct;
 
   const save = async () => {
     setSaving(true);
@@ -31,6 +34,7 @@ export function BatteryModal({
       const next = await api.updateBatterySettings({
         priority_soc_pct: priority,
         buffer_soc_pct: buffer,
+        buffer_start_soc_pct: bufferStart,
         boost_min_soc_pct: boostMin,
         boost_active: boostActive,
         grid_charge_lock: gridLock,
@@ -53,20 +57,76 @@ export function BatteryModal({
       onClose={onClose}
     >
       <div className="space-y-3.5 text-xs">
-        {snapshot.telemetry.battery_soc_pct !== null && (
-          <div className="flex items-center justify-between rounded-xl border border-teal-500/30 bg-teal-500/10 px-4 py-3 text-sm tabular-nums">
-            <span className="font-medium text-teal-700 dark:text-teal-300">
-              {fi ? "Kotiakun varaustaso nyt" : "Current Home Battery SoC"}
+        {/* Visual Home Battery Zone Bar (evcc style) */}
+        <div className="evcc-inset space-y-2.5 rounded-xl p-4">
+          <div className="flex items-center justify-between text-sm tabular-nums">
+            <span className="font-medium text-[var(--evcc-muted)]">
+              {fi ? "Kotiakun vyöhykkeet" : "Home Battery Zones"}
             </span>
-            <strong className="text-lg font-bold text-teal-600 dark:text-teal-300">
-              {Math.round(snapshot.telemetry.battery_soc_pct)}%
-            </strong>
+            {liveSoc !== null && (
+              <strong className="text-lg font-bold text-teal-600 dark:text-teal-300">
+                {Math.round(liveSoc)}%
+              </strong>
+            )}
           </div>
-        )}
+          <div className="relative h-5 w-full overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+            {/* Priority zone (0 -> priority) */}
+            <div
+              className="absolute top-0 bottom-0 left-0 bg-teal-600/35"
+              style={{ width: `${priority}%` }}
+            />
+            {/* Buffer discharge zone (buffer -> 100%) */}
+            <div
+              className="absolute top-0 right-0 bottom-0 bg-emerald-500/25"
+              style={{ width: `${Math.max(0, 100 - buffer)}%` }}
+            />
+            {/* Live battery SoC fill */}
+            {liveSoc !== null && (
+              <div
+                className="relative h-full rounded-r-full bg-gradient-to-r from-teal-600 to-teal-400 transition-all duration-300"
+                style={{ width: `${Math.max(0, Math.min(100, liveSoc))}%` }}
+              />
+            )}
+            {/* Priority marker */}
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-teal-300"
+              style={{ left: `${priority}%` }}
+              title={`Priority ${priority}%`}
+            />
+            {/* Buffer marker */}
+            <div
+              className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-emerald-400"
+              style={{ left: `${buffer}%` }}
+              title={`Buffer ${buffer}%`}
+            />
+            {/* Buffer Start marker */}
+            {bufferStart > 0 && (
+              <div
+                className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-amber-400"
+                style={{ left: `${bufferStart}%` }}
+                title={`Buffer Start ${bufferStart}%`}
+              />
+            )}
+          </div>
+          <div className="flex flex-wrap justify-between gap-2 text-caption text-[var(--evcc-muted)] tabular-nums">
+            <span>
+              {fi ? "Prioriteetti" : "Priority"} {priority}%
+            </span>
+            <span>
+              {fi ? "Puskuri" : "Buffer"} {buffer}%
+            </span>
+            <span>
+              {fi ? "Puskurin käynnistys" : "Buffer start"}{" "}
+              {bufferStart > 0 ? `${bufferStart}%` : fi ? "Pois" : "Off"}
+            </span>
+          </div>
+        </div>
 
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
-            <span>{fi ? "Kotiakun prioriteettiraja (Priority SoC)" : "Home Battery Priority SoC"}</span>
+            <span>
+              {fi ? "Kotiakun prioriteettiraja (Priority SoC)" : "Home Battery Priority SoC"}
+            </span>
             <strong className="font-semibold">{priority}%</strong>
           </div>
           <input
@@ -106,8 +166,35 @@ export function BatteryModal({
           </p>
         </div>
 
+        <div className="evcc-inset space-y-2.5 rounded-xl p-4">
+          <div className="flex justify-between font-medium tabular-nums">
+            <span>
+              {fi ? "Puskurin käynnistysraja (Buffer Start SoC)" : "Buffer Start SoC"}
+            </span>
+            <strong className="font-semibold">
+              {bufferStart > 0 ? `${bufferStart}%` : fi ? "Pois" : "Off"}
+            </strong>
+          </div>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={5}
+            value={bufferStart}
+            onChange={(e) => setBufferStart(Number(e.target.value))}
+            className="w-full"
+          />
+          <p className="text-caption text-[var(--evcc-muted)]">
+            {fi
+              ? "Kun kotiakku täyttyy tähän tasoon, aloita auton lataus kotiakusta aina puskurirajaan asti (0% = pois)."
+              : "When the home battery reaches this level, start EV charging down to Buffer SoC (0% = off)."}
+          </p>
+        </div>
+
         <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 font-medium">
-          <span>{fi ? "Akku-boost (lataa kotiakusta autoon)" : "Battery Boost (draw from home battery)"}</span>
+          <span>
+            {fi ? "Akku-boost (lataa kotiakusta autoon)" : "Battery Boost (draw from home battery)"}
+          </span>
           <input
             type="checkbox"
             checked={boostActive}

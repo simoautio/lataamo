@@ -54,6 +54,9 @@ class MockChargerDriver(ChargerDriver):
             self._offered_a = 0
         self._plugged = plugged
 
+    def set_phases(self, phases: int) -> None:
+        self._phases = max(1, min(3, phases))
+
     def set_soc(self, soc_pct: float) -> None:
         self._soc_pct = max(0.0, min(100.0, soc_pct))
 

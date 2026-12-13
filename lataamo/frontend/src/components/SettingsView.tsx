@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
   AlertTriangle,
   Car,
@@ -6,6 +6,7 @@ import {
   Cpu,
   FileText,
   Plug,
+  RotateCcw,
   Save,
   Shield,
   SlidersHorizontal,
@@ -39,10 +40,13 @@ export function SettingsView({
   onSettingsSaved: (s: AppSettings) => void;
   onRunSetup?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const fi = lang === "fi";
   const [tab, setTab] = useState<Tab>("charger");
   const {
     form,
+    dirty,
+    reset,
     loadError,
     patch,
     patchVehicle,
@@ -57,6 +61,37 @@ export function SettingsView({
   } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
+  const doSave = useCallback(async () => {
+    setSavedMsg(null);
+    const updated = await save();
+    if (updated) {
+      onSettingsSaved(updated);
+      setSavedMsg(t.settings.savedMsg);
+    }
+  }, [save, onSettingsSaved, t.settings.savedMsg]);
+
+  // Cmd/Ctrl+S keyboard shortcut & beforeunload warning for unsaved edits
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        if (dirty && !saving) void doSave();
+      }
+    };
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (dirty) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("beforeunload", onBeforeUnload);
+    };
+  }, [dirty, saving, doSave]);
+
   if (!form) {
     return (
       <div
@@ -69,15 +104,6 @@ export function SettingsView({
       </div>
     );
   }
-
-  const doSave = async () => {
-    setSavedMsg(null);
-    const updated = await save();
-    if (updated) {
-      onSettingsSaved(updated);
-      setSavedMsg(t.settings.savedMsg);
-    }
-  };
   const saveFailed = !!error;
   const statusMsg = error ? `${t.settings.saveFailed}: ${error}` : savedMsg;
 
@@ -124,16 +150,43 @@ export function SettingsView({
           })}
         </div>
 
-        <button
-          type="button"
-          disabled={saving}
-          onClick={doSave}
-          className="inline-flex items-center gap-2 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-4 py-2.5 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:opacity-50"
-        >
-          <Save className="h-4 w-4" />
-          {saving ? t.settings.saving : t.settings.save}
-        </button>
+        <div className="flex items-center gap-2">
+          {dirty && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={reset}
+              className="evcc-card inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium text-[var(--evcc-muted)] transition hover:text-[var(--evcc-text)] disabled:opacity-50"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+              {fi ? "Kumoa" : "Discard"}
+            </button>
+          )}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void doSave()}
+            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-sm transition disabled:opacity-50 ${
+              dirty
+                ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 ring-2 ring-emerald-500/40 hover:brightness-105"
+                : "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 opacity-85 hover:opacity-100"
+            }`}
+          >
+            <Save className="h-4 w-4" />
+            {saving ? t.settings.saving : t.settings.save}
+            {dirty && <span className="h-2 w-2 rounded-full bg-slate-950/70" />}
+          </button>
+        </div>
       </div>
+
+      {dirty && !statusMsg && (
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300">
+          <span>
+            {fi ? "Tallentamattomia muutoksia" : "You have unsaved changes"}
+          </span>
+          <span className="font-mono text-caption opacity-80">Ctrl / ⌘ + S</span>
+        </div>
+      )}
 
       {statusMsg && (
         <div

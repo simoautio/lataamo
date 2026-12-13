@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Terminal } from "lucide-react";
+import { Check, Copy, Terminal } from "lucide-react";
 import { api } from "../../api/client";
 import { formatDuration, formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
@@ -17,9 +17,21 @@ export function OcppConnect({ charger, diag, lanHost, onChange, onIdBlur }: {
   onChange: (partial: Partial<Charger>) => void;
   onIdBlur?: () => void;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const [copied, setCopied] = useState(false);
   const host = lanHost ?? (window.location.hostname || "localhost");
   const url = `${diag?.secure ? "wss" : "ws"}://${host}:${diag?.port ?? 8887}/${charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
+
+  const copyUrl = async () => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // clipboard API unavailable in non-secure context
+    }
+  };
+
   return (
     <div className="space-y-3">
       <span
@@ -33,8 +45,16 @@ export function OcppConnect({ charger, diag, lanHost, onChange, onIdBlur }: {
           : diag && !diag.listening ? t.setup.ocppNotListening : t.setup.ocppWaiting}
       </span>
       <div>
-        <div className="evcc-inset rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
+        <div className="evcc-inset flex items-center justify-between gap-2 rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
           <span className="break-all">{url}</span>
+          <button
+            type="button"
+            onClick={() => void copyUrl()}
+            className="evcc-card inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-sans text-caption font-semibold text-[var(--evcc-text)] transition hover:border-emerald-500/45"
+          >
+            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+            {copied ? (lang === "fi" ? "Kopioitu" : "Copied") : lang === "fi" ? "Kopioi" : "Copy"}
+          </button>
         </div>
         <p className="mt-1 text-caption text-slate-500">{t.settings.lanHint}</p>
       </div>

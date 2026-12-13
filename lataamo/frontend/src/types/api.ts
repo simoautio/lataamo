@@ -40,6 +40,7 @@ export interface RepeatingPlan {
   target_type: PlannerTargetType;
   target_value: number;
   strategy: PlanStrategy;
+  precondition_min?: number;
 }
 
 export interface HomeBatterySettings {
@@ -143,7 +144,33 @@ export interface ChargePlan {
   estimated_cost: number;
   deadline_warning: boolean;
   awaiting_tomorrow_prices: boolean;
+  precondition_min?: number;
+  preconditioning_active?: boolean;
   message: string;
+}
+
+export interface SessionSample {
+  id: number;
+  timestamp: string;
+  interval_s: number;
+  ev_kwh_delta: number;
+  solar_kwh_delta: number;
+  grid_kwh_delta: number;
+  spot_price_c_kwh: number;
+  total_price_c_kwh: number;
+  cost_delta: number;
+  offered_current_a: number;
+  mode: string;
+}
+
+export interface ControlEventRecord {
+  id: number;
+  timestamp: string;
+  event_type: string;
+  from_state: string;
+  to_state: string;
+  reason: string;
+  metadata: Record<string, string | number | boolean | null>;
 }
 
 export interface SessionSummary {
@@ -350,6 +377,7 @@ export interface AppSettings {
     min_current_a: number;
     max_current_a: number;
     default_phases: number;
+    phases_configured?: 0 | 1 | 3;
     ocpp_charge_point_id: string;
     ocpp_protocol: "auto" | "ocpp1.6" | "ocpp2.0.1" | "ocpp2.1";
     ocpp_experimental_21: boolean;
@@ -376,11 +404,14 @@ export interface AppSettings {
     active_mode: ChargeMode;
     price_threshold_enabled: boolean;
     price_threshold_c: number;
+    smart_cost_type?: "price" | "co2";
+    co2_threshold_g_kwh?: number;
     planner_enabled: boolean;
     planner_target_type: PlannerTargetType;
     planner_target_value: number;
     planner_departure_time: string;
     planner_strategy: PlanStrategy;
+    planner_precondition_min?: number;
     repeating_plans: RepeatingPlan[];
     active_vehicle_id: string;
     limit_energy_kwh: number;

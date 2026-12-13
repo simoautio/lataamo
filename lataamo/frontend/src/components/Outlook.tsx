@@ -249,11 +249,24 @@ export function Outlook({ prices, snapshot }: { prices: PricesResponse; snapshot
           </h2>
         </div>
         {plan && (
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-caption font-semibold text-rose-600 tabular-nums dark:text-rose-300">
-            <CalendarClock className="h-3.5 w-3.5" />
-            {time(plan.departure_at)} · {plan.target_value}
-            {plan.target_type === "soc" ? "%" : " kWh"}
-          </span>
+          <div className="flex flex-wrap items-center gap-2">
+            {(plan.precondition_min ?? 0) > 0 && (
+              <span
+                className={`inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-caption font-semibold tabular-nums ${
+                  plan.preconditioning_active
+                    ? "border-amber-500/45 bg-amber-500/18 text-amber-700 dark:text-amber-300"
+                    : "border-amber-500/25 bg-amber-500/8 text-amber-600 dark:text-amber-400"
+                }`}
+              >
+                {fi ? "Esilämmitys" : "Precond"} +{plan.precondition_min}m
+              </span>
+            )}
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-caption font-semibold text-rose-600 tabular-nums dark:text-rose-300">
+              <CalendarClock className="h-3.5 w-3.5" />
+              {time(plan.departure_at)} · {plan.target_value}
+              {plan.target_type === "soc" ? "%" : " kWh"}
+            </span>
+          </div>
         )}
       </div>
 

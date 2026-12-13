@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Check, Coins, Download, Edit3, Leaf, RefreshCw, Sparkles, X, Zap } from "lucide-react";
+import { Coins, Download, Edit3, Leaf, RefreshCw, Sparkles, Zap } from "lucide-react";
 import { api } from "../api/client";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
-import type { ChargeMode, SessionsResponse, VehicleProfile } from "../types/api";
+import { SessionDetailModal } from "./modals/SessionDetailModal";
+import type { ChargeMode, SessionSummary, SessionsResponse, VehicleProfile } from "../types/api";
 
 export function SessionHistory({
   vehicles = [],
@@ -18,9 +19,7 @@ export function SessionHistory({
   const [vehicleId, setVehicleId] = useState("all");
   const [data, setData] = useState<SessionsResponse | null>(null);
   const [loading, setLoading] = useState(false);
-  const [editingId, setEditingId] = useState<number | null>(null);
-  const [editNotes, setEditNotes] = useState("");
-  const [editVehicle, setEditVehicle] = useState("");
+  const [selectedSession, setSelectedSession] = useState<SessionSummary | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -55,15 +54,6 @@ export function SessionHistory({
       now: t.modes.now,
     };
     return map[m as ChargeMode] ?? m;
-  };
-
-  const saveEdit = async (id: number) => {
-    await api.patchSession(id, {
-      vehicle_id: editVehicle || undefined,
-      notes: editNotes,
-    });
-    setEditingId(null);
-    load();
   };
 
   return (
@@ -280,7 +270,8 @@ export function SessionHistory({
                 {data.sessions.map((s) => (
                   <tr
                     key={s.id}
-                    className="transition hover:bg-[var(--evcc-surface-alt)]/55"
+                    onClick={() => setSelectedSession(s)}
+                    className="cursor-pointer transition hover:bg-[var(--evcc-surface-alt)]/55"
                   >
                     <td className="py-3 pr-3 font-mono text-[var(--evcc-muted)]">
                       {formatTime(s.started_at, locale, timeZone, {
@@ -291,34 +282,19 @@ export function SessionHistory({
                       })}
                     </td>
                     <td className="py-3 pr-3">
-                      {editingId === s.id ? (
-                        <div className="flex flex-col gap-1.5">
-                          <select
-                            value={editVehicle}
-                            onChange={(e) => setEditVehicle(e.target.value)}
-                            className="evcc-inset rounded-lg px-2 py-1 text-xs"
-                          >
-                            {vehicles.map((v) => (
-                              <option key={v.id} value={v.id}>
-                                {v.name}
-                              </option>
-                            ))}
-                          </select>
-                          <input
-                            value={editNotes}
-                            onChange={(e) => setEditNotes(e.target.value)}
-                            placeholder={fi ? "Muistiinpano..." : "Note..."}
-                            className="evcc-inset rounded-lg px-2 py-1 text-xs"
-                          />
-                        </div>
-                      ) : (
-                        <div>
-                          <div className="font-medium">{s.vehicle_name || s.vehicle_id || "—"}</div>
-                          {s.notes && (
-                            <div className="text-caption text-[var(--evcc-muted)]">{s.notes}</div>
+                      <div>
+                        <div className="font-medium">{s.vehicle_name || s.vehicle_id || "—"}</div>
+                        <div className="flex flex-wrap items-center gap-x-2 text-caption text-[var(--evcc-muted)]">
+                          {(s.start_soc_pct !== null || s.end_soc_pct !== null) && (
+                            <span>
+                              {s.start_soc_pct !== null ? Math.round(s.start_soc_pct) : "—"}%→
+                              {s.end_soc_pct !== null ? Math.round(s.end_soc_pct) : "—"}%
+                            </span>
                           )}
+                          {s.odometer_km !== null && <span>{Math.round(s.odometer_km)} km</span>}
+                          {s.notes && <span className="truncate max-w-40">{s.notes}</span>}
                         </div>
-                      )}
+                      </div>
                     </td>
                     <td className="py-3 pr-3">
                       <span
@@ -356,39 +332,17 @@ export function SessionHistory({
                       {s.estimated_savings >= 0 ? "+" : ""}€{s.estimated_savings.toFixed(2)}
                     </td>
                     <td className="py-3 text-right">
-                      {editingId === s.id ? (
-                        <div className="inline-flex items-center gap-1">
-                          <button
-                            type="button"
-                            onClick={() => saveEdit(s.id)}
-                            title={fi ? "Tallenna" : "Save"}
-                            className="rounded-lg bg-emerald-500 p-1.5 text-slate-950 transition hover:bg-emerald-400"
-                          >
-                            <Check className="h-3.5 w-3.5" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditingId(null)}
-                            title={fi ? "Peruuta" : "Cancel"}
-                            className="evcc-inset rounded-lg p-1.5 text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setEditingId(s.id);
-                            setEditVehicle(s.vehicle_id || vehicles[0]?.id || "");
-                            setEditNotes(s.notes || "");
-                          }}
-                          className="rounded-lg p-1.5 text-[var(--evcc-muted)] transition hover:bg-[var(--evcc-surface-alt)] hover:text-emerald-500"
-                          title={fi ? "Muokkaa" : "Edit"}
-                        >
-                          <Edit3 className="h-3.5 w-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setSelectedSession(s);
+                        }}
+                        className="rounded-lg p-1.5 text-[var(--evcc-muted)] transition hover:bg-[var(--evcc-surface-alt)] hover:text-emerald-500"
+                        title={fi ? "Tiedot & muokkaus" : "Details & edit"}
+                      >
+                        <Edit3 className="h-3.5 w-3.5" />
+                      </button>
                     </td>
                   </tr>
                 ))}
@@ -397,6 +351,16 @@ export function SessionHistory({
           </div>
         )}
       </section>
+
+      {selectedSession && (
+        <SessionDetailModal
+          session={selectedSession}
+          vehicles={vehicles}
+          timeZone={timeZone}
+          onClose={() => setSelectedSession(null)}
+          onChanged={load}
+        />
+      )}
     </div>
   );
 }

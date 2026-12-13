@@ -2,12 +2,12 @@ import { useEffect, useState, type ChangeEvent } from "react";
 import {
   Battery,
   CalendarClock,
-  Car,
   ChevronRight,
   Clock,
   CloudSun,
   Flame,
   Gauge,
+  Leaf,
   Plug,
   Power,
   SlidersHorizontal,
@@ -17,7 +17,14 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
-import { formatDuration, formatPower, formatStatusReason, formatTime } from "../i18n/formatReason";
+import {
+  formatCountdown,
+  formatDuration,
+  formatPower,
+  formatStatusReason,
+  formatTime,
+} from "../i18n/formatReason";
+import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
 import type { AppSettings, ChargeMode, LiveSnapshot } from "../types/api";
 
@@ -46,12 +53,19 @@ export function LoadpointCard({
   const maxCurrent = useDraft(settings?.charger.max_current_a ?? 16, async (v) =>
     onUpdated(await api.updateVehicleLimits({ max_current_a: v }))
   );
+  const minCurrent = useDraft(settings?.charger.min_current_a ?? 6, async (v) =>
+    onUpdated(await api.updateVehicleLimits({ min_current_a: v }))
+  );
   const minSoc = useDraft(activeVehicle?.min_soc_pct ?? 0, async (v) =>
     onUpdated(await api.updateVehicleLimits({ min_soc_pct: v }))
+  );
+  const limitEnergy = useDraft(settings?.smart.limit_energy_kwh ?? 0, async (v) =>
+    onUpdated(await api.updateVehicleLimits({ limit_energy_kwh: v }))
   );
   const isMock = snapshot.charger.protocol_version === "mock";
   const batEnabled = Boolean(settings?.battery.enabled);
   const batBoost = Boolean(settings?.battery.boost_active);
+  const phasesConfigured = settings?.charger.phases_configured ?? 0;
 
   const modes: { id: ChargeMode; label: string; icon: typeof Power }[] = [
     { id: "off", label: t.modes.off, icon: Power },
@@ -79,6 +93,15 @@ export function LoadpointCard({
     }
   };
 
+  const handlePhases = async (phases: 0 | 1 | 3) => {
+    setBusy(true);
+    try {
+      onUpdated(await api.updateVehicleLimits({ phases_configured: phases }));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const toggleBatteryBoost = async () => {
     setBusy(true);
     try {
@@ -94,20 +117,41 @@ export function LoadpointCard({
   const isFault =
     snapshot.control_state === "fuse_paused" || snapshot.control_state === "fault";
 
+  // Countdown progress bar for enable/disable/fuse-recovery timers
+  const totalDelayS =
+    snapshot.control_state === "enable_pending"
+      ? settings?.control.enable_delay_s ?? 60
+      : snapshot.control_state === "disable_pending"
+        ? settings?.control.disable_delay_s ?? 180
+        : snapshot.control_state === "fuse_paused"
+          ? settings?.control.fuse_recovery_delay_s ?? 30
+          : 0;
+  const showCountdown = snapshot.countdown_s > 0 && totalDelayS > 0;
+  const countdownPct = showCountdown
+    ? Math.max(0, Math.min(100, ((totalDelayS - snapshot.countdown_s) / totalDelayS) * 100))
+    : 0;
+
   const activePlan = snapshot.plan;
+  const precondTag =
+    activePlan?.precondition_min && activePlan.precondition_min > 0
+      ? ` · +${activePlan.precondition_min}m`
+      : "";
   const planChipText =
     activePlan && activePlan.departure_at
       ? `${formatTime(activePlan.departure_at, locale, timeZone)} · ${
           activePlan.target_type === "soc"
             ? `${Math.round(activePlan.target_value)}%`
             : `${activePlan.target_value} kWh`
-        }`
+        }${precondTag}`
       : fi
         ? "Ei suunnitelmaa"
         : "No plan";
 
+  const isCo2Cost = settings?.smart.smart_cost_type === "co2";
   const costChipText = settings?.smart.price_threshold_enabled
-    ? `≤ ${settings.smart.price_threshold_c.toFixed(1)} ${fi ? "snt" : "c"}`
+    ? isCo2Cost
+      ? `≤ ${Math.round(settings.smart.co2_threshold_g_kwh ?? 150)} g`
+      : `≤ ${settings.smart.price_threshold_c.toFixed(1)} ${fi ? "snt" : "c"}`
     : fi
       ? "Pois"
       : "Off";
@@ -159,10 +203,13 @@ export function LoadpointCard({
           </div>
 
           <div className="flex items-center gap-2">
-            {/* Vehicle Selector */}
+            {/* Vehicle Selector with custom icon */}
             {vehicles.length > 0 && (
               <div className="relative flex items-center">
-                <Car className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--evcc-muted)]" />
+                <VehicleIcon
+                  icon={activeVehicle?.icon}
+                  className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--evcc-muted)]"
+                />
                 <select
                   value={activeVehicle?.id ?? vehicles[0].id}
                   disabled={busy}
@@ -193,6 +240,27 @@ export function LoadpointCard({
             </button>
           </div>
         </div>
+
+        {/* Animated Countdown Progress Bar for PV hysteresis / Fuse recovery */}
+        {showCountdown && (
+          <div className="mt-3 flex items-center gap-2.5">
+            <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
+              <div
+                className={`h-full rounded-full transition-all duration-500 ${
+                  snapshot.control_state === "enable_pending"
+                    ? "bg-emerald-500"
+                    : snapshot.control_state === "fuse_paused"
+                      ? "bg-sky-500"
+                      : "bg-amber-400"
+                }`}
+                style={{ width: `${countdownPct}%` }}
+              />
+            </div>
+            <span className="font-mono text-caption font-semibold text-[var(--evcc-muted)] tabular-nums">
+              {formatCountdown(snapshot.countdown_s)}
+            </span>
+          </div>
+        )}
 
         {/* Interactive VehicleSoC Battery Bar */}
         <div className="mt-6">
@@ -239,7 +307,9 @@ export function LoadpointCard({
               {formatPower(snapshot.charger.power_w)}
             </div>
             <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
-              {snapshot.charger.offered_current_a} A · {snapshot.charger.active_phases}P
+              {snapshot.charger.offered_current_a} A ·{" "}
+              {phasesConfigured || snapshot.charger.active_phases}P
+              {phasesConfigured ? "" : " (auto)"}
             </div>
           </div>
 
@@ -298,8 +368,8 @@ export function LoadpointCard({
                 : "evcc-inset text-[var(--evcc-muted)] hover:border-emerald-500/45 hover:text-[var(--evcc-text)]"
             }`}
           >
-            <Sparkles className="h-3.5 w-3.5" />
-            <span>{fi ? "Hintaraja" : "Cost Limit"}:</span>
+            {isCo2Cost ? <Leaf className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
+            <span>{isCo2Cost ? "CO₂" : fi ? "Hintaraja" : "Cost Limit"}:</span>
             <strong className="font-semibold tabular-nums">{costChipText}</strong>
           </button>
 
@@ -323,9 +393,39 @@ export function LoadpointCard({
           )}
         </div>
 
-        {/* Quick Drawer: Max/Min Current + Min SoC + Built-in Simulator buttons */}
+        {/* Quick Drawer: Phases + Max/Min Current + Min SoC + Energy Limit + Simulator */}
         {showQuickDrawer && settings && (
           <div className="evcc-inset mt-4 space-y-4 rounded-xl p-4 text-xs">
+            {/* Phase Switcher (Auto / 1P / 3P) */}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="font-medium text-[var(--evcc-muted)]">
+                {fi ? "Vaiheet" : "Phases"}
+              </span>
+              <div className="evcc-card flex gap-1 rounded-xl p-1">
+                {(
+                  [
+                    { id: 0, label: fi ? "Automaattinen" : "Auto" },
+                    { id: 1, label: fi ? "1-vaihe" : "1-phase" },
+                    { id: 3, label: fi ? "3-vaihe" : "3-phase" },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={busy}
+                    onClick={() => void handlePhases(opt.id)}
+                    className={`rounded-lg px-2.5 py-1 text-caption font-semibold transition ${
+                      phasesConfigured === opt.id
+                        ? "bg-emerald-500/18 text-emerald-700 ring-1 ring-emerald-500/35 dark:text-emerald-300"
+                        : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="flex flex-col gap-2">
                 <span className="flex justify-between text-[var(--evcc-muted)]">
@@ -334,12 +434,22 @@ export function LoadpointCard({
                     {maxCurrent.value} A
                   </strong>
                 </span>
+                <input type="range" min={6} max={32} step={1} {...maxCurrent} className="w-full" />
+              </label>
+
+              <label className="flex flex-col gap-2">
+                <span className="flex justify-between text-[var(--evcc-muted)]">
+                  <span>{fi ? "Minimivirta" : "Min Current"}</span>
+                  <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
+                    {minCurrent.value} A
+                  </strong>
+                </span>
                 <input
                   type="range"
                   min={6}
-                  max={32}
+                  max={Math.min(16, maxCurrent.value)}
                   step={1}
-                  {...maxCurrent}
+                  {...minCurrent}
                   className="w-full"
                 />
               </label>
@@ -351,12 +461,22 @@ export function LoadpointCard({
                     {minSoc.value}%
                   </strong>
                 </span>
+                <input type="range" min={0} max={60} step={5} {...minSoc} className="w-full" />
+              </label>
+
+              <label className="flex flex-col gap-2">
+                <span className="flex justify-between text-[var(--evcc-muted)]">
+                  <span>{fi ? "Istunnon energiaraja" : "Session Energy Limit"}</span>
+                  <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
+                    {limitEnergy.value > 0 ? `${limitEnergy.value} kWh` : fi ? "Ei rajaa" : "Off"}
+                  </strong>
+                </span>
                 <input
                   type="range"
                   min={0}
-                  max={60}
+                  max={100}
                   step={5}
-                  {...minSoc}
+                  {...limitEnergy}
                   className="w-full"
                 />
               </label>

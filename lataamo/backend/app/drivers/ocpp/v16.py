@@ -143,7 +143,8 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                         {
                             "start_period": 0,
                             "limit": target,
-                            "number_phases": self.settings.charger.default_phases,
+                            "number_phases": self.settings.charger.phases_configured
+                            or self.settings.charger.default_phases,
                         }
                     ],
                 },

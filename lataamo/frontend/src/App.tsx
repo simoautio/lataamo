@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
+  Bell,
   Eye,
   History,
   Moon,
@@ -21,6 +22,7 @@ import { SetupWizard } from "./components/SetupWizard";
 import { SettingsView } from "./components/SettingsView";
 import { BatteryModal } from "./components/modals/BatteryModal";
 import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
+import { EventsModal } from "./components/modals/EventsModal";
 import { ForecastModal } from "./components/modals/ForecastModal";
 import { SavingsModal } from "./components/modals/SavingsModal";
 import { SmartCostModal } from "./components/modals/SmartCostModal";
@@ -29,7 +31,7 @@ import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
 type Page = "dashboard" | "sessions" | "settings";
-type ActiveModal = "plan" | "cost" | "forecast" | "savings" | "battery" | null;
+type ActiveModal = "plan" | "cost" | "forecast" | "savings" | "battery" | "events" | null;
 
 function applyTheme(mode: ThemeMode) {
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
@@ -224,6 +226,22 @@ export default function App() {
               </span>
             )}
 
+            {/* Activity / Alerts button */}
+            {snapshot && (
+              <button
+                type="button"
+                onClick={() => setModal("events")}
+                title={lang === "fi" ? "Tapahtumat & ilmoitukset" : "Activity & Alerts"}
+                className="evcc-inset relative rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
+              >
+                <Bell className="size-4" />
+                {(snapshot.control_state === "fault" ||
+                  snapshot.control_state === "fuse_paused") && (
+                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-[var(--evcc-surface)]" />
+                )}
+              </button>
+            )}
+
             {/* Forecast quick button */}
             {snapshot && (
               <button
@@ -388,6 +406,7 @@ export default function App() {
       {modal === "cost" && settings && (
         <SmartCostModal
           settings={settings}
+          snapshot={snapshot}
           prices={prices}
           onClose={() => setModal(null)}
           onSaved={(next) => {
@@ -412,6 +431,9 @@ export default function App() {
             refreshAuxiliary();
           }}
         />
+      )}
+      {modal === "events" && (
+        <EventsModal timeZone={settings?.site.timezone} onClose={() => setModal(null)} />
       )}
     </div>
   );

@@ -108,8 +108,16 @@ export function useSettingsForm() {
     return filled;
   };
 
+  const dirty = Boolean(form && saved && JSON.stringify(form) !== JSON.stringify(saved));
+  const reset = () => {
+    if (saved) {
+      setForm(saved);
+      setError(null);
+    }
+  };
+
   return {
-    form, saved, loadError, patch, patchVehicle, setVehicles, save, saving, error, clearError: () => setError(null),
+    form, saved, dirty, reset, loadError, patch, patchVehicle, setVehicles, save, saving, error, clearError: () => setError(null),
     entities, reloadEntities, applySuggestions, hints,
   };
 }

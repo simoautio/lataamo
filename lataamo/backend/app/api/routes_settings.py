@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Request
+from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.core.models import AppSettings, ChargerDriverType
@@ -37,6 +38,16 @@ async def get_hints(request: Request) -> dict[str, str | None]:
     return await request.app.state.controller.ha_client.setup_hints()
 
 
+@router.get("/export.json")
+async def export_settings_json(request: Request) -> Response:
+    sanitized = public_settings(request.app.state.controller.settings)
+    return Response(
+        content=sanitized.model_dump_json(indent=2),
+        media_type="application/json; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="lataamo-settings.json"'},
+    )
+
+
 @router.get("", response_model=AppSettings)
 async def get_settings(request: Request) -> AppSettings:
     return public_settings(request.app.state.controller.settings)
@@ -56,6 +67,7 @@ async def put_settings(body: AppSettings, request: Request) -> AppSettings:
     body.battery = old.battery.model_copy(
         update={k: getattr(body.battery, k) for k in SETTINGS_PAGE_BATTERY}
     )
+    body.charger.phases_configured = old.charger.phases_configured
     if "setup_complete" not in body.site.model_fields_set:
         body.site.setup_complete = old.site.setup_complete
     if body.home_assistant.url == old.home_assistant.url and not body.home_assistant.token:

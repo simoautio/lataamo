@@ -37,14 +37,20 @@ class ControlStateMachine:
         self._enable_since: datetime | None = None
         self._disable_since: datetime | None = None
         self._fuse_ok_since: datetime | None = None
+        self._buffer_start_active: bool = False
         self._last_charge_source: Literal[
-            "none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"
+            "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
         ] = "none"
 
     def reset_timers(self) -> None:
         self._enable_since = None
         self._disable_since = None
         self._fuse_ok_since = None
+
+    def _effective_phases(self, settings: AppSettings, charger: ChargerState) -> int:
+        if settings.charger.phases_configured in (1, 3):
+            return settings.charger.phases_configured
+        return max(1, min(3, charger.active_phases or settings.charger.default_phases))
 
     def _effective_limits(self, settings: AppSettings) -> tuple[int, int]:
         veh = settings.get_active_vehicle()
@@ -61,7 +67,7 @@ class ControlStateMachine:
         _, max_a = self._effective_limits(settings)
         effective_fuse_a = settings.site.main_fuse_a * settings.site.fuse_safety_margin
         voltage = settings.site.nominal_voltage_v
-        active_phases = max(1, min(3, charger.active_phases or settings.charger.default_phases))
+        active_phases = self._effective_phases(settings, charger)
 
         if telemetry.grid_phase_currents_a is not None:
             grid_i = telemetry.grid_phase_currents_a
@@ -103,7 +109,7 @@ class ControlStateMachine:
         - When battery SoC >= buffer_soc_pct, battery discharge can additionally buffer clouds.
         """
         voltage = settings.site.nominal_voltage_v
-        active_phases = max(1, min(3, charger.active_phases or settings.charger.default_phases))
+        active_phases = self._effective_phases(settings, charger)
         available_w = charger.power_w - telemetry.grid_power_w + settings.control.residual_grid_w
 
         bat = settings.battery
@@ -147,7 +153,9 @@ class ControlStateMachine:
             reason_code: str,
             reason_params: dict[str, Any] | None = None,
             urgent: bool = False,
-            source: Literal["none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"] = "none",
+            source: Literal[
+                "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+            ] = "none",
             countdown_s: int = 0,
         ) -> ControlDecision:
             self.state = next_state
@@ -202,13 +210,17 @@ class ControlStateMachine:
             self.reset_timers()
             return make_decision(ControlState.CONNECTED_STANDBY, 0, "Mode is Off", "mode_off")
 
-        # 4. Vehicle Limit SoC / Limit Energy kWh cutoff (unless an active plan targets higher)
+        # 4. Vehicle Limit SoC / Limit Energy kWh cutoff (unless an active plan targets higher or preconditioning)
+        preconditioning = bool(
+            mode == ChargeMode.SMART and plan and plan.preconditioning_active
+        )
         effective_limit_soc = vehicle.limit_soc_pct
         if plan and plan.target_type == PlannerTargetType.SOC and plan.departure_at:
             effective_limit_soc = max(effective_limit_soc, int(round(plan.target_value)))
 
         if (
-            telemetry.vehicle_soc_pct is not None
+            not preconditioning
+            and telemetry.vehicle_soc_pct is not None
             and effective_limit_soc < 100
             and telemetry.vehicle_soc_pct >= effective_limit_soc
         ):
@@ -222,7 +234,8 @@ class ControlStateMachine:
             )
 
         if (
-            telemetry.vehicle_soc_pct is None
+            not preconditioning
+            and telemetry.vehicle_soc_pct is None
             and settings.smart.limit_energy_kwh > 0
             and session_kwh >= settings.smart.limit_energy_kwh
         ):
@@ -265,11 +278,21 @@ class ControlStateMachine:
                 urgent=True,
             )
 
-        # 6. Determine immediate charging triggers (Min SoC, Battery Boost, Now, Min+PV, Smart price/plan/negative feed-in)
+        # Update home battery buffer-start hysteresis (evcc bufferStartSoc)
+        bat = settings.battery
+        if bat.enabled and telemetry.battery_soc_pct is not None and bat.buffer_start_soc_pct > 0:
+            if telemetry.battery_soc_pct >= bat.buffer_start_soc_pct:
+                self._buffer_start_active = True
+            elif telemetry.battery_soc_pct <= bat.buffer_soc_pct:
+                self._buffer_start_active = False
+        else:
+            self._buffer_start_active = False
+
+        # 6. Determine immediate charging triggers (Min SoC, Preconditioning, Plan, Battery Boost/Buffer, Now, Min+PV, Smart price/CO2/negative feed-in)
         immediate_wanted = False
-        immediate_source: Literal["none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"] = (
-            "none"
-        )
+        immediate_source: Literal[
+            "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+        ] = "none"
         immediate_reason = ""
         immediate_code = "charging_now"
         immediate_params: dict[str, Any] = {"amps": fuse_limit_a}
@@ -291,6 +314,16 @@ class ControlStateMachine:
                 "amps": fuse_limit_a,
             }
             immediate_reason = f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {fuse_limit_a}A"
+        elif preconditioning:
+            immediate_wanted = True
+            immediate_source = "precondition"
+            immediate_target_a = fuse_limit_a
+            immediate_code = "charging_precondition"
+            immediate_params = {
+                "amps": fuse_limit_a,
+                "minutes": plan.precondition_min if plan else 0,
+            }
+            immediate_reason = f"Preconditioning active before departure at {fuse_limit_a}A"
         elif mode == ChargeMode.SMART and plan and (plan.departure_at or plan.is_current_slot_planned):
             # Unforecast solar between planned slots is free: let the PV logic below use it.
             # Its enable/disable delays keep a passing cloud from toggling the charger.
@@ -375,10 +408,18 @@ class ControlStateMachine:
                 f"Min+PV charging at {immediate_target_a}A (PV surplus {pv_surplus_a:.1f}A)"
             )
         elif mode == ChargeMode.SMART:
+            co2_mode = settings.smart.smart_cost_type == "co2"
             price_hit = (
                 settings.smart.price_threshold_enabled
+                and not co2_mode
                 and current_price is not None
                 and current_price.total_price_c_kwh <= settings.smart.price_threshold_c
+            )
+            co2_hit = (
+                settings.smart.price_threshold_enabled
+                and co2_mode
+                and telemetry.co2_g_kwh is not None
+                and telemetry.co2_g_kwh <= settings.smart.co2_threshold_g_kwh
             )
             neg_feedin_hit = (
                 settings.tariff.smart_feedin_negative_price
@@ -386,11 +427,11 @@ class ControlStateMachine:
                 and current_price.feedin_price_c_kwh < 0.0
                 and pv_surplus_a >= min_a
             )
-            if price_hit or neg_feedin_hit:
+            if price_hit or co2_hit or neg_feedin_hit:
                 immediate_wanted = True
-                immediate_source = "price"
+                immediate_source = "co2" if co2_hit and not price_hit else "price"
                 immediate_target_a = fuse_limit_a
-                if neg_feedin_hit and not price_hit:
+                if neg_feedin_hit and not price_hit and not co2_hit:
                     immediate_target_a = min(fuse_limit_a, math.floor(pv_surplus_a))
                     immediate_code = "charging_negative_feedin"
                     immediate_params = {
@@ -398,6 +439,18 @@ class ControlStateMachine:
                         "feedin": round(current_price.feedin_price_c_kwh, 2) if current_price else 0,
                     }
                     immediate_reason = "Smart: negative export price — absorbing solar into EV"
+                elif co2_hit:
+                    assert telemetry.co2_g_kwh is not None
+                    immediate_code = "charging_co2_limit"
+                    immediate_params = {
+                        "co2": round(telemetry.co2_g_kwh),
+                        "limit": round(settings.smart.co2_threshold_g_kwh),
+                        "amps": fuse_limit_a,
+                    }
+                    immediate_reason = (
+                        f"Smart: CO2 intensity {telemetry.co2_g_kwh:.0f} <= "
+                        f"{settings.smart.co2_threshold_g_kwh:.0f} g/kWh"
+                    )
                 else:
                     assert current_price is not None
                     immediate_code = "charging_price_limit"
@@ -410,6 +463,28 @@ class ControlStateMachine:
                         f"Smart: spot price {current_price.total_price_c_kwh:.2f} <= "
                         f"{settings.smart.price_threshold_c:.2f} c/kWh"
                     )
+            elif self._buffer_start_active and telemetry.battery_soc_pct is not None:
+                immediate_wanted = True
+                immediate_source = "battery_boost"
+                immediate_target_a = min(fuse_limit_a, max(min_a, math.floor(pv_surplus_a)))
+                immediate_code = "charging_battery_buffer"
+                immediate_params = {
+                    "battery_soc": round(telemetry.battery_soc_pct, 0),
+                    "buffer_soc": bat.buffer_soc_pct,
+                    "amps": immediate_target_a,
+                }
+                immediate_reason = f"Home battery buffer start active at {immediate_target_a}A"
+        elif mode == ChargeMode.PV and self._buffer_start_active and telemetry.battery_soc_pct is not None:
+            immediate_wanted = True
+            immediate_source = "battery_boost"
+            immediate_target_a = min(fuse_limit_a, max(min_a, math.floor(pv_surplus_a)))
+            immediate_code = "charging_battery_buffer"
+            immediate_params = {
+                "battery_soc": round(telemetry.battery_soc_pct, 0),
+                "buffer_soc": bat.buffer_soc_pct,
+                "amps": immediate_target_a,
+            }
+            immediate_reason = f"Home battery buffer start active at {immediate_target_a}A"
 
         # 7. House Fuse Protection check (hard safety ceiling)
         if fuse_limit_a < min_a:
@@ -503,8 +578,8 @@ class ControlStateMachine:
             ControlState.VEHICLE_FULL,
         )
 
-        # Exit price slot immediately when it ends at night (avoid 180s peak grid draw)
-        if was_charging and self._last_charge_source == "price" and pv_amps < min_a:
+        # Exit price/CO2 slot immediately when it ends at night (avoid 180s peak grid draw)
+        if was_charging and self._last_charge_source in ("price", "co2", "precondition") and pv_amps < min_a:
             self.reset_timers()
             return make_decision(
                 ControlState.CONNECTED_STANDBY,
@@ -601,6 +676,21 @@ class ControlStateMachine:
                     f"Smart standby: waiting for solar or planned slot at {plan.next_planned_start.strftime('%H:%M')} UTC",
                     "standby_smart_plan",
                     {"next_start": plan.next_planned_start.isoformat()},
+                )
+            if (
+                settings.smart.smart_cost_type == "co2"
+                and settings.smart.price_threshold_enabled
+                and telemetry.co2_g_kwh is not None
+            ):
+                return make_decision(
+                    ControlState.CONNECTED_STANDBY,
+                    0,
+                    f"Smart standby: CO2 {telemetry.co2_g_kwh:.0f} > {settings.smart.co2_threshold_g_kwh:.0f} g/kWh",
+                    "standby_smart_co2",
+                    {
+                        "co2": round(telemetry.co2_g_kwh),
+                        "limit": round(settings.smart.co2_threshold_g_kwh),
+                    },
                 )
             if current_price is not None:
                 return make_decision(

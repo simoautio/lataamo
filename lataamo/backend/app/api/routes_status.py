@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from datetime import timedelta
+from typing import Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
@@ -36,12 +37,14 @@ class VehicleLimitsRequest(BaseModel):
     limit_energy_kwh: float | None = None
     max_current_a: int | None = None
     min_current_a: int | None = None
+    phases_configured: Literal[0, 1, 3] | None = None
 
 
 class BatteryBoostRequest(BaseModel):
     boost_active: bool | None = None
     priority_soc_pct: int | None = None
     buffer_soc_pct: int | None = None
+    buffer_start_soc_pct: int | None = None
     boost_min_soc_pct: int | None = None
     grid_charge_lock: bool | None = None
 
@@ -52,9 +55,12 @@ class PlannerUpdateRequest(BaseModel):
     planner_target_value: float | None = None
     planner_departure_time: str | None = None
     planner_strategy: PlanStrategy | None = None
+    planner_precondition_min: int | None = None
     repeating_plans: list[RepeatingPlan] | None = None
     price_threshold_enabled: bool | None = None
     price_threshold_c: float | None = None
+    smart_cost_type: Literal["price", "co2"] | None = None
+    co2_threshold_g_kwh: float | None = None
     solar_forecast_enabled: bool | None = None
 
 
@@ -63,6 +69,7 @@ class PlannerPreviewRequest(BaseModel):
     target_value: float = 80.0
     departure_time: str = "07:00"
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    precondition_min: int | None = None
     solar_forecast_enabled: bool | None = None
 
 
@@ -126,6 +133,7 @@ async def patch_vehicle_limits(body: VehicleLimitsRequest, request: Request) -> 
         limit_energy_kwh=body.limit_energy_kwh,
         max_current_a=body.max_current_a,
         min_current_a=body.min_current_a,
+        phases_configured=body.phases_configured,
     )
     return await controller.run_once()
 
@@ -140,6 +148,8 @@ async def update_battery_settings(body: BatteryBoostRequest, request: Request) -
         updated.battery.priority_soc_pct = max(0, min(100, body.priority_soc_pct))
     if body.buffer_soc_pct is not None:
         updated.battery.buffer_soc_pct = max(0, min(100, body.buffer_soc_pct))
+    if body.buffer_start_soc_pct is not None:
+        updated.battery.buffer_start_soc_pct = max(0, min(100, body.buffer_start_soc_pct))
     if body.boost_min_soc_pct is not None:
         updated.battery.boost_min_soc_pct = max(5, min(90, body.boost_min_soc_pct))
     if body.grid_charge_lock is not None:
@@ -157,9 +167,12 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
         target_value=body.planner_target_value,
         departure_time=body.planner_departure_time,
         strategy=body.planner_strategy,
+        precondition_min=body.planner_precondition_min,
         repeating_plans=body.repeating_plans,
         price_threshold_enabled=body.price_threshold_enabled,
         price_threshold_c=body.price_threshold_c,
+        smart_cost_type=body.smart_cost_type,
+        co2_threshold_g_kwh=body.co2_threshold_g_kwh,
         solar_forecast_enabled=body.solar_forecast_enabled,
     )
     return await controller.run_once()
@@ -174,6 +187,7 @@ async def preview_planner(body: PlannerPreviewRequest, request: Request) -> Char
         departure_time=body.departure_time,
         strategy=body.strategy,
         solar_forecast_enabled=body.solar_forecast_enabled,
+        precondition_min=body.precondition_min,
     )
 
 

@@ -92,6 +92,7 @@ class RepeatingPlan(BaseModel):
     target_type: PlannerTargetType = PlannerTargetType.SOC
     target_value: float = Field(default=80.0, ge=1.0, le=150.0)
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    precondition_min: int = Field(default=0, ge=0, le=120)
 
     @field_validator("weekdays")
     @classmethod
@@ -198,6 +199,7 @@ class ChargerSettings(BaseModel):
     min_current_a: int = Field(default=6, ge=6, le=16)
     max_current_a: int = Field(default=16, ge=6, le=32)
     default_phases: int = Field(default=3, ge=1, le=3)
+    phases_configured: Literal[0, 1, 3] = 0  # 0 = auto, 1 = 1P, 3 = 3P
     ocpp_charge_point_id: str = Field(default="wallbox-pulsar", pattern=r"^[a-zA-Z0-9._~-]{1,128}$")
     ocpp_protocol: Literal["auto", "ocpp1.6", "ocpp2.0.1", "ocpp2.1"] = "auto"
     ocpp_experimental_21: bool = False
@@ -227,11 +229,14 @@ class SmartSettings(BaseModel):
     active_mode: ChargeMode = ChargeMode.SMART
     price_threshold_enabled: bool = True
     price_threshold_c: float = Field(default=8.0, ge=-50.0, le=500.0)
+    smart_cost_type: Literal["price", "co2"] = "price"
+    co2_threshold_g_kwh: float = Field(default=150.0, ge=0.0, le=1000.0)
     planner_enabled: bool = False
     planner_target_type: PlannerTargetType = PlannerTargetType.SOC
     planner_target_value: float = Field(default=80.0, ge=1.0, le=150.0)
     planner_departure_time: str = "07:00"
     planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    planner_precondition_min: int = Field(default=0, ge=0, le=120)
     repeating_plans: list[RepeatingPlan] = Field(default_factory=list)
     active_vehicle_id: str = "default-ev"
     limit_energy_kwh: float = Field(
@@ -376,6 +381,7 @@ class ChargePlan(BaseModel):
     departure_at: datetime | None = None
     source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    precondition_min: int = Field(default=0, ge=0, le=120)
     target_type: PlannerTargetType = PlannerTargetType.SOC
     target_value: float = 0.0
     target_kwh_total: float = 0.0
@@ -396,6 +402,8 @@ class ChargePlan(BaseModel):
     estimated_cost: float = 0.0
     deadline_warning: bool = False
     awaiting_tomorrow_prices: bool = False
+    precondition_min: int = 0
+    preconditioning_active: bool = False
     message: str = ""
 
 
@@ -410,7 +418,9 @@ class ControlDecision(BaseModel):
     reason_code: str = "standby"
     reason_params: dict[str, Any] = Field(default_factory=dict)
     urgent: bool = False
-    charge_source: Literal["none", "pv", "price", "now", "min_pv", "min_soc", "battery_boost"] = "none"
+    charge_source: Literal[
+        "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+    ] = "none"
     enable_timer_s: float = 0.0
     disable_timer_s: float = 0.0
     fuse_recovery_timer_s: float = 0.0

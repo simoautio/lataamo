@@ -28,6 +28,12 @@ def test_mqtt_discovery_payloads_cover_controls_and_sensors() -> None:
     assert "homeassistant/text/lataamo/planner_departure_time/config" in payloads
     assert "homeassistant/sensor/lataamo/ev_power_w/config" in payloads
     assert "homeassistant/sensor/lataamo/session_savings_eur/config" in payloads
+    assert "homeassistant/select/lataamo/active_vehicle/config" in payloads
+    assert "homeassistant/select/lataamo/phases/config" in payloads
+    assert "homeassistant/number/lataamo/limit_soc_pct/config" in payloads
+    assert "homeassistant/switch/lataamo/battery_boost/config" in payloads
+    assert "homeassistant/binary_sensor/lataamo/vehicle_connected/config" in payloads
+    assert "homeassistant/binary_sensor/lataamo/charging/config" in payloads
 
     mode_cfg = payloads["homeassistant/select/lataamo/mode/config"]
     assert mode_cfg["command_topic"] == "lataamo/set/mode"
@@ -90,13 +96,27 @@ async def test_mqtt_commands_match_controller_signatures() -> None:
         ("planner_target_value", "70"),
         ("planner_departure_time", "07:30"),
         ("max_current_a", "10"),
+        ("min_current_a", "8"),
+        ("limit_soc_pct", "85"),
+        ("min_soc_pct", "20"),
+        ("limit_energy_kwh", "25"),
+        ("active_vehicle", "guest"),
+        ("phases", "1"),
+        ("battery_boost", "ON"),
     ]:
         await bridge._handle_command(topic, payload)
     controller.set_mode.assert_awaited_once_with(ChargeMode.NOW)
+    controller.set_active_vehicle.assert_awaited_once_with("guest")
     controller.update_planner.assert_any_await(target_value=70.0)
     controller.update_planner.assert_any_await(departure_time="07:30")
     assert controller.update_planner.await_count == 5
-    assert controller.update_settings.await_args.args[0].charger.max_current_a == 10
+    controller.update_vehicle_limits.assert_any_await(min_current_a=8)
+    controller.update_vehicle_limits.assert_any_await(limit_soc_pct=85)
+    controller.update_vehicle_limits.assert_any_await(min_soc_pct=20)
+    controller.update_vehicle_limits.assert_any_await(limit_energy_kwh=25.0)
+    controller.update_vehicle_limits.assert_any_await(phases_configured=1)
+    assert controller.update_settings.await_args_list[0].args[0].charger.max_current_a == 10
+    assert controller.update_settings.await_args_list[1].args[0].battery.boost_active is True
 
 
 def test_reported_version_matches_pyproject() -> None:

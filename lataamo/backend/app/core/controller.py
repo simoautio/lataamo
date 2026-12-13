@@ -4,7 +4,7 @@ import asyncio
 import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
@@ -315,6 +315,9 @@ class ChargingController:
             self.state_machine = ControlStateMachine()
         new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
         self.settings = await self.repo.save_settings(new_settings)
+        self.mock_driver.set_phases(
+            self.settings.charger.phases_configured or self.settings.charger.default_phases
+        )
         if (shadow_changed or listener_changed) and self.ocpp_driver is not None:
             await self.ocpp_driver.stop()
             if not new_settings.smart.shadow_mode:
@@ -370,6 +373,7 @@ class ChargingController:
         limit_energy_kwh: float | None = None,
         max_current_a: int | None = None,
         min_current_a: int | None = None,
+        phases_configured: Literal[0, 1, 3] | None = None,
     ) -> AppSettings:
         updated = self.settings.model_copy(deep=True)
         for v in updated.vehicles:
@@ -385,6 +389,8 @@ class ChargingController:
             updated.charger.max_current_a = max(6, min(32, max_current_a))
         if min_current_a is not None:
             updated.charger.min_current_a = max(6, min(16, min_current_a))
+        if phases_configured is not None:
+            updated.charger.phases_configured = phases_configured
         return await self.update_settings(updated)
 
     async def update_planner(
@@ -394,9 +400,12 @@ class ChargingController:
         target_value: float | None = None,
         departure_time: str | None = None,
         strategy: PlanStrategy | None = None,
+        precondition_min: int | None = None,
         repeating_plans: list[RepeatingPlan] | None = None,
         price_threshold_enabled: bool | None = None,
         price_threshold_c: float | None = None,
+        smart_cost_type: Literal["price", "co2"] | None = None,
+        co2_threshold_g_kwh: float | None = None,
         solar_forecast_enabled: bool | None = None,
     ) -> AppSettings:
         updated = self.settings.model_copy(deep=True)
@@ -410,12 +419,18 @@ class ChargingController:
             updated.smart.planner_departure_time = departure_time
         if strategy is not None:
             updated.smart.planner_strategy = strategy
+        if precondition_min is not None:
+            updated.smart.planner_precondition_min = max(0, min(120, precondition_min))
         if repeating_plans is not None:
             updated.smart.repeating_plans = repeating_plans
         if price_threshold_enabled is not None:
             updated.smart.price_threshold_enabled = price_threshold_enabled
         if price_threshold_c is not None:
             updated.smart.price_threshold_c = price_threshold_c
+        if smart_cost_type is not None:
+            updated.smart.smart_cost_type = smart_cost_type
+        if co2_threshold_g_kwh is not None:
+            updated.smart.co2_threshold_g_kwh = max(0.0, min(1000.0, co2_threshold_g_kwh))
         if solar_forecast_enabled is not None:
             updated.smart.solar_forecast_enabled = solar_forecast_enabled
         return await self.update_settings(updated)
@@ -427,6 +442,7 @@ class ChargingController:
         departure_time: str,
         strategy: PlanStrategy,
         solar_forecast_enabled: bool | None = None,
+        precondition_min: int | None = None,
     ) -> ChargePlan:
         """Compute a live preview without persisting settings (for the Charging Plan modal)."""
         now = self.clock.now()
@@ -436,6 +452,8 @@ class ChargingController:
         temp.smart.planner_target_value = target_value
         temp.smart.planner_departure_time = departure_time
         temp.smart.planner_strategy = strategy
+        if precondition_min is not None:
+            temp.smart.planner_precondition_min = max(0, min(120, precondition_min))
         temp.smart.repeating_plans = []
         if solar_forecast_enabled is not None:
             temp.smart.solar_forecast_enabled = solar_forecast_enabled
@@ -721,18 +739,19 @@ class ChargingController:
         solar, house, _ = self.profiles.predict(now, settings, telemetry)
         limit = self.state_machine.compute_fuse_limit_a(settings, telemetry, charger)
         surplus = self.state_machine.compute_pv_surplus_a(settings, telemetry, charger)
+        phases = settings.charger.phases_configured or charger.active_phases
         return compute_charge_plan(
             now,
             settings,
             self._price_slots,
             session_kwh,
             telemetry.vehicle_soc_pct,
-            charger.active_phases,
+            phases,
             solar,
             house_by_slot=house,
             measured_limit_a=self._measured_limit,
             current_limit_a=limit,
-            actual_surplus_w=surplus * settings.site.nominal_voltage_v * charger.active_phases,
+            actual_surplus_w=surplus * settings.site.nominal_voltage_v * phases,
             calibrated=True,
         )
 
@@ -834,7 +853,7 @@ class ChargingController:
                     and battery.enabled
                     and battery.grid_charge_lock
                     and bool(battery.discharge_lock_entity)
-                    and decision.charge_source == "price"
+                    and decision.charge_source in ("price", "co2", "precondition")
                     and decision.target_current_a > 0
                 )
                 if not await self._battery_lock(lock):

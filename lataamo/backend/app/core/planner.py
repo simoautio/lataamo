@@ -33,6 +33,7 @@ class _ResolvedGoal:
     target_value: float
     strategy: PlanStrategy
     source_plan_id: str | None
+    precondition_min: int = 0
 
 
 def floor_to_slot(dt: datetime) -> datetime:
@@ -99,6 +100,7 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
                     target_value=smart.planner_target_value,
                     strategy=smart.planner_strategy,
                     source_plan_id=None,
+                    precondition_min=smart.planner_precondition_min,
                 )
             )
 
@@ -112,6 +114,7 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
                     target_value=rp.target_value,
                     strategy=rp.strategy,
                     source_plan_id=rp.id,
+                    precondition_min=rp.precondition_min,
                 )
             )
 
@@ -196,6 +199,12 @@ def compute_charge_plan(
             0.0, target_kwh_total - session_kwh_charged * smart.charging_efficiency
         )
 
+    precond_active = (
+        goal.precondition_min > 0
+        and now_utc >= goal.departure_utc - timedelta(minutes=goal.precondition_min)
+        and now_utc < goal.departure_utc
+    )
+
     if battery_kwh_remaining <= 0.001:
         return ChargePlan(
             generated_at=now_utc,
@@ -207,7 +216,9 @@ def compute_charge_plan(
             target_kwh_total=round(target_kwh_total, 2),
             target_kwh_remaining=0.0,
             slots_required=0,
-            message="Target already reached",
+            precondition_min=goal.precondition_min,
+            preconditioning_active=precond_active,
+            message="Preconditioning active" if precond_active else "Target already reached",
         )
 
     total_kwh_needed = battery_kwh_remaining / smart.charging_efficiency
@@ -370,5 +381,7 @@ def compute_charge_plan(
         estimated_savings=round((baseline - cost_c) / 100, 3),
         deadline_warning=warning,
         awaiting_tomorrow_prices=unknown,
+        precondition_min=goal.precondition_min,
+        preconditioning_active=precond_active,
         message=message,
     )

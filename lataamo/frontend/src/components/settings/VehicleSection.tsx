@@ -1,7 +1,8 @@
-import { Car, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 import { EntityPicker } from "../EntityPicker";
 import { NumberField } from "../NumberField";
+import { VEHICLE_ICONS, VehicleIcon } from "../VehicleIcon";
 import { Advanced, Field, inputCls } from "./Field";
 import type { ChargeMode, HaEntityItem, VehicleProfile } from "../../types/api";
 
@@ -44,12 +45,32 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
   entities: HaEntityItem[];
   wizard?: boolean;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const fi = lang === "fi";
   return (
     <div className="space-y-4">
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div className="grid gap-4 sm:grid-cols-4">
         <Field {...t.fields.vehicleName}>
           <input value={v.name} onChange={(e) => onChange({ name: e.target.value })} className={inputCls} />
+        </Field>
+        <Field label={fi ? "Kuvake" : "Icon"}>
+          <div className="evcc-inset flex gap-1 rounded-xl p-1">
+            {VEHICLE_ICONS.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                title={fi ? item.labelFi : item.labelEn}
+                onClick={() => onChange({ icon: item.id })}
+                className={`flex flex-1 items-center justify-center rounded-lg py-1.5 transition ${
+                  (v.icon || "car") === item.id
+                    ? "bg-emerald-500/18 text-emerald-600 ring-1 ring-emerald-500/35 dark:text-emerald-300"
+                    : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+                }`}
+              >
+                <VehicleIcon icon={item.id} className="h-4 w-4" />
+              </button>
+            ))}
+          </div>
         </Field>
         <Field {...t.fields.vehicleCapacity}>
           <NumberField min={5} max={250} value={v.capacity_kwh}
@@ -114,7 +135,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }
         <section key={v.id} className="evcc-card space-y-4 rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold">
-              <Car className="h-4 w-4 text-emerald-500" />
+              <VehicleIcon icon={v.icon} className="h-4 w-4 text-emerald-500" />
               <span>{v.name}</span>
               <span className="font-mono text-caption text-slate-500">({v.id})</span>
             </div>

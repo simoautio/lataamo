@@ -129,6 +129,106 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
                 "icon": "mdi:clock-outline",
             },
         ),
+        (
+            f"{prefix}/select/lataamo/active_vehicle/config",
+            {
+                **common("active_vehicle", "Active Vehicle"),
+                "options": [v.id for v in settings.vehicles] or ["default-ev"],
+                "value_template": "{{ value_json.active_vehicle }}",
+                "command_topic": f"{base}/set/active_vehicle",
+                "icon": "mdi:car-electric",
+            },
+        ),
+        (
+            f"{prefix}/select/lataamo/phases/config",
+            {
+                **common("phases", "Charging Phases"),
+                "options": ["auto", "1", "3"],
+                "value_template": "{{ value_json.phases }}",
+                "command_topic": f"{base}/set/phases",
+                "icon": "mdi:sine-wave",
+            },
+        ),
+        (
+            f"{prefix}/number/lataamo/min_current_a/config",
+            {
+                **common("min_current_a", "Min Charging Current"),
+                "value_template": "{{ value_json.min_current_a }}",
+                "command_topic": f"{base}/set/min_current_a",
+                "unit_of_measurement": "A",
+                "min": 6,
+                "max": 16,
+                "step": 1,
+                "icon": "mdi:current-ac",
+            },
+        ),
+        (
+            f"{prefix}/number/lataamo/limit_soc_pct/config",
+            {
+                **common("limit_soc_pct", "Vehicle Charge Limit"),
+                "value_template": "{{ value_json.limit_soc_pct }}",
+                "command_topic": f"{base}/set/limit_soc_pct",
+                "unit_of_measurement": "%",
+                "min": 20,
+                "max": 100,
+                "step": 5,
+                "icon": "mdi:battery-charging-80",
+            },
+        ),
+        (
+            f"{prefix}/number/lataamo/min_soc_pct/config",
+            {
+                **common("min_soc_pct", "Vehicle Min SoC"),
+                "value_template": "{{ value_json.min_soc_pct }}",
+                "command_topic": f"{base}/set/min_soc_pct",
+                "unit_of_measurement": "%",
+                "min": 0,
+                "max": 80,
+                "step": 5,
+                "icon": "mdi:battery-alert",
+            },
+        ),
+        (
+            f"{prefix}/number/lataamo/limit_energy_kwh/config",
+            {
+                **common("limit_energy_kwh", "Session Energy Limit"),
+                "value_template": "{{ value_json.limit_energy_kwh }}",
+                "command_topic": f"{base}/set/limit_energy_kwh",
+                "unit_of_measurement": "kWh",
+                "min": 0,
+                "max": 200,
+                "step": 5,
+                "icon": "mdi:lightning-bolt",
+            },
+        ),
+        (
+            f"{prefix}/switch/lataamo/battery_boost/config",
+            {
+                **common("battery_boost", "Home Battery Boost"),
+                "value_template": "{{ 'ON' if value_json.battery_boost else 'OFF' }}",
+                "command_topic": f"{base}/set/battery_boost",
+                "payload_on": "ON",
+                "payload_off": "OFF",
+                "icon": "mdi:home-battery",
+            },
+        ),
+        # Binary Sensors
+        (
+            f"{prefix}/binary_sensor/lataamo/vehicle_connected/config",
+            {
+                **common("vehicle_connected", "Vehicle Connected"),
+                "value_template": "{{ 'ON' if value_json.vehicle_connected else 'OFF' }}",
+                "device_class": "plug",
+            },
+        ),
+        (
+            f"{prefix}/binary_sensor/lataamo/charging/config",
+            {
+                **common("charging", "Charging Active"),
+                "value_template": "{{ 'ON' if value_json.charging else 'OFF' }}",
+                "device_class": "battery_charging",
+            },
+        ),
         # Sensors
         (
             f"{prefix}/sensor/lataamo/control_state/config",
@@ -230,12 +330,82 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
                 "icon": "mdi:clock-start",
             },
         ),
+        (
+            f"{prefix}/sensor/lataamo/vehicle_soc_pct/config",
+            {
+                **common("vehicle_soc_pct", "Vehicle SoC"),
+                "value_template": "{{ value_json.vehicle_soc_pct }}",
+                "device_class": "battery",
+                "state_class": "measurement",
+                "unit_of_measurement": "%",
+            },
+        ),
+        (
+            f"{prefix}/sensor/lataamo/solar_power_w/config",
+            {
+                **common("solar_power_w", "Solar Power"),
+                "value_template": "{{ value_json.solar_power_w }}",
+                "device_class": "power",
+                "state_class": "measurement",
+                "unit_of_measurement": "W",
+            },
+        ),
+        (
+            f"{prefix}/sensor/lataamo/grid_power_w/config",
+            {
+                **common("grid_power_w", "Grid Power"),
+                "value_template": "{{ value_json.grid_power_w }}",
+                "device_class": "power",
+                "state_class": "measurement",
+                "unit_of_measurement": "W",
+            },
+        ),
+        (
+            f"{prefix}/sensor/lataamo/house_power_w/config",
+            {
+                **common("house_power_w", "House Power"),
+                "value_template": "{{ value_json.house_power_w }}",
+                "device_class": "power",
+                "state_class": "measurement",
+                "unit_of_measurement": "W",
+            },
+        ),
+        (
+            f"{prefix}/sensor/lataamo/pv_surplus_a/config",
+            {
+                **common("pv_surplus_a", "PV Surplus Current"),
+                "value_template": "{{ value_json.pv_surplus_a }}",
+                "device_class": "current",
+                "state_class": "measurement",
+                "unit_of_measurement": "A",
+            },
+        ),
+        (
+            f"{prefix}/sensor/lataamo/savings_30d_eur/config",
+            {
+                **common("savings_30d_eur", "30-Day Estimated Savings"),
+                "value_template": "{{ value_json.savings_30d_eur }}",
+                "unit_of_measurement": settings.tariff.currency,
+                "icon": "mdi:piggy-bank",
+            },
+        ),
+        (
+            f"{prefix}/sensor/lataamo/solar_share_30d_pct/config",
+            {
+                **common("solar_share_30d_pct", "30-Day Solar Share"),
+                "value_template": "{{ value_json.solar_share_30d_pct }}",
+                "unit_of_measurement": "%",
+                "icon": "mdi:solar-power",
+            },
+        ),
     ]
     return entries
 
 
 def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[str, Any]:
     sess = snapshot.active_session
+    veh = snapshot.active_vehicle or settings.get_active_vehicle()
+    d30 = snapshot.savings_summary.get("30d") or {}
     departure = settings.smart.planner_departure_time
     if "T" in departure:
         departure = (
@@ -243,28 +413,53 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
             .astimezone(ZoneInfo(settings.site.timezone))
             .strftime("%H:%M")
         )
+    phases_str = (
+        "auto"
+        if settings.charger.phases_configured == 0
+        else str(settings.charger.phases_configured)
+    )
     return {
         "mode": snapshot.mode.value,
         "control_state": snapshot.control_state.value,
         "charger_status": snapshot.charger.status.value,
+        "vehicle_connected": snapshot.charger.vehicle_plugged,
+        "charging": snapshot.control_state.value == "charging",
         "ev_power_w": round(snapshot.charger.power_w, 1),
+        "solar_power_w": round(snapshot.telemetry.solar_power_w, 1),
+        "grid_power_w": round(snapshot.telemetry.grid_power_w, 1),
+        "house_power_w": round(snapshot.telemetry.house_power_w, 1),
+        "pv_surplus_a": round(snapshot.pv_surplus_a, 2),
+        "vehicle_soc_pct": (
+            round(snapshot.telemetry.vehicle_soc_pct, 1)
+            if snapshot.telemetry.vehicle_soc_pct is not None
+            else None
+        ),
         "offered_current_a": snapshot.charger.offered_current_a,
         "target_current_a": snapshot.target_current_a,
         "fuse_limit_a": snapshot.fuse_limit_a,
         "active_price_c_kwh": (
             round(snapshot.current_price.total_price_c_kwh, 2) if snapshot.current_price else None
         ),
+        "active_vehicle": veh.id,
+        "phases": phases_str,
+        "limit_soc_pct": veh.limit_soc_pct,
+        "min_soc_pct": veh.min_soc_pct,
+        "limit_energy_kwh": settings.smart.limit_energy_kwh,
+        "battery_boost": settings.battery.boost_active,
         "planner_enabled": settings.smart.planner_enabled,
         "price_threshold_enabled": settings.smart.price_threshold_enabled,
         "price_threshold_c": settings.smart.price_threshold_c,
         "planner_target_value": settings.smart.planner_target_value,
         "planner_departure_time": departure,
         "shadow_mode": snapshot.shadow_mode,
+        "min_current_a": settings.charger.min_current_a,
         "max_current_a": settings.charger.max_current_a,
         "session_energy_kwh": round(sess.total_kwh, 3) if sess else 0.0,
         "session_solar_share_pct": round(sess.solar_share_pct, 1) if sess else 0.0,
         "session_cost_eur": round(sess.total_cost, 3) if sess else 0.0,
         "session_savings_eur": round(sess.estimated_savings, 3) if sess else 0.0,
+        "savings_30d_eur": round(float(d30.get("estimated_savings", 0.0)), 2),
+        "solar_share_30d_pct": round(float(d30.get("solar_share_pct", 0.0)), 1),
         "next_planned_start": (
             snapshot.plan.next_planned_start.isoformat()
             if snapshot.plan and snapshot.plan.next_planned_start
@@ -346,6 +541,26 @@ class MqttBridge:
             elif subtopic == "max_current_a":
                 updated = controller.settings.model_copy(deep=True)
                 updated.charger.max_current_a = max(6, min(32, int(round(float(val)))))
+                await controller.update_settings(updated)
+            elif subtopic == "min_current_a":
+                await controller.update_vehicle_limits(min_current_a=int(round(float(val))))
+            elif subtopic == "limit_soc_pct":
+                await controller.update_vehicle_limits(limit_soc_pct=int(round(float(val))))
+            elif subtopic == "min_soc_pct":
+                await controller.update_vehicle_limits(min_soc_pct=int(round(float(val))))
+            elif subtopic == "limit_energy_kwh":
+                await controller.update_vehicle_limits(limit_energy_kwh=float(val))
+            elif subtopic == "active_vehicle":
+                await controller.set_active_vehicle(val)
+            elif subtopic == "phases":
+                phase_map = {"auto": 0, "0": 0, "1": 1, "3": 3}
+                if val.lower() in phase_map:
+                    await controller.update_vehicle_limits(
+                        phases_configured=phase_map[val.lower()]
+                    )
+            elif subtopic == "battery_boost":
+                updated = controller.settings.model_copy(deep=True)
+                updated.battery.boost_active = val.upper() in ("ON", "TRUE", "1")
                 await controller.update_settings(updated)
         except Exception as exc:
             logger.warning("Invalid MQTT command %s=%r: %s", subtopic, val, exc)

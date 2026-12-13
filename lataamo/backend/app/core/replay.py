@@ -8,6 +8,7 @@ from app.core.planner import compute_charge_plan, floor_to_slot
 
 
 def replay(rows, settings):
+    settings = settings.model_copy(deep=True)
     results = []
     step = timedelta(minutes=15)
     previous = None

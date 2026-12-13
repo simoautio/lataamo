@@ -305,6 +305,15 @@ class Repository:
             await session.refresh(row)
             return _row_to_session_summary(row)
 
+    async def delete_session(self, session_id: int) -> bool:
+        async with self.db.session_factory() as session:
+            row = await session.get(ChargingSessionRow, session_id)
+            if row is None or row.status == "active":
+                return False
+            await session.delete(row)
+            await session.commit()
+            return True
+
     async def update_session_metadata(
         self,
         session_id: int,

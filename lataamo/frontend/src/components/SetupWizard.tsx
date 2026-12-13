@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 import { ChargerSection, driverChoice } from "./settings/ChargerSection";
@@ -7,7 +8,7 @@ import { FuseSection, meterStatus, realCharger } from "./settings/FuseSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
-import { VehicleFields } from "./settings/VehicleSection";
+import { VehicleFields, newVehicle } from "./settings/VehicleSection";
 import { useSettingsForm } from "./settings/useSettingsForm";
 
 export const STEPS = ["welcome", "charger", "fuse", "price", "solar", "vehicle", "done"] as const;
@@ -29,6 +30,12 @@ function clearStep() {
     // ignore
   }
 }
+
+export const STEP_SUGGESTIONS: Partial<Record<(typeof STEPS)[number], string[]>> = {
+  fuse: ["grid_power_entity", "phase_l1_current_entity", "phase_l2_current_entity", "phase_l3_current_entity"],
+  price: ["price_entity"],
+  solar: ["solar_power_entity", "solar_forecast_entity", "solar_forecast_tomorrow_entity", "battery_soc_entity", "battery_power_entity"],
+};
 
 type Status = "ok" | "warn" | "unused";
 
@@ -60,6 +67,51 @@ export function SetupWizard({ snapshot, onDone }: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hints.time_zone, saved === null]);
 
+  const id = STEPS[step];
+  const [suggestions, setSuggestions] = useState<Record<string, string> | null>(null);
+  const detectStarted = useRef(false);
+  const applied = useRef(new Set<string>());
+  const tried = useRef<string | null>(null);
+  const ready = !!form && !!saved;
+  const choiceNow = form ? driverChoice(form) : null;
+  const choiceSaved = saved ? driverChoice(saved) : null;
+
+  // Entities refresh on every step; auto-detect runs once, on the first step after Welcome.
+  useEffect(() => {
+    if (!ready) return;
+    void f.reloadEntities();
+    if (id !== "welcome" && !detectStarted.current) {
+      detectStarted.current = true;
+      api.autodetectHaEntities().then((r) => setSuggestions(r.suggestions ?? {})).catch(() => setSuggestions({}));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, ready]);
+
+  // Suggestions fill empty fields once per step; nothing is saved until Next.
+  useEffect(() => {
+    if (!ready || !suggestions || applied.current.has(id)) return;
+    applied.current.add(id);
+    const keys = STEP_SUGGESTIONS[id];
+    if (keys) f.applySuggestions(suggestions, keys);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, ready, suggestions]);
+
+  // Vehicle step: offer one vehicle to fill in when only the guest exists.
+  useEffect(() => {
+    if (id === "vehicle" && form && !form.vehicles.some((v) => v.id !== "guest")) {
+      f.setVehicles([...form.vehicles, newVehicle(t.settings.newVehicleName)]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, ready]);
+
+  // Charger step: save the driver choice at once so OCPP can start listening.
+  const saveCharger = () => { tried.current = choiceNow; void f.save(); };
+  useEffect(() => {
+    if (id !== "charger" || !ready || f.saving || choiceNow === choiceSaved || tried.current === choiceNow) return;
+    saveCharger();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [id, ready, choiceNow, choiceSaved, f.saving]);
+
   if (!form || !saved) {
     return <div className="py-20 text-center text-sm text-slate-500">{f.loadError ?? "…"}</div>;
   }
@@ -76,7 +128,6 @@ export function SetupWizard({ snapshot, onDone }: {
     if (await f.save()) setStep(step + 1);
   };
 
-  const id = STEPS[step];
   const vehicle = form.vehicles.find((v) => v.id !== "guest");
   const sp = { form, patch, entities, wizard: true };
 
@@ -140,7 +191,11 @@ export function SetupWizard({ snapshot, onDone }: {
             )}
           </>
         )}
-        {id === "charger" && <ChargerSection {...sp} snapshot={snapshot} lanHost={hints.lan_host} timeZone={form.site.timezone} />}
+        {id === "charger" && <ChargerSection {...sp} snapshot={snapshot} lanHost={hints.lan_host} timeZone={form.site.timezone}
+        onIdBlur={() => { if (form.charger.ocpp_charge_point_id !== saved.charger.ocpp_charge_point_id && !f.saving) void f.save(); }} />}
+        {id === "charger" && choiceNow === "ocpp" && !snapshot?.ocpp_diagnostics?.connected && (
+          <p className="text-sm opacity-70">{s.ocppWaiting} {s.ocppWaitingNote}</p>
+        )}
         {id === "fuse" && <FuseSection {...sp} />}
         {id === "price" && <PriceSection {...sp} />}
         {id === "solar" && (
@@ -172,6 +227,15 @@ export function SetupWizard({ snapshot, onDone }: {
               </li>
             ))}
           </ul>
+        )}
+
+        {id === "solar" && (
+          <button type="button" className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={() => {
+            // Drop unreviewed suggestions for this step; stored values stay as they are.
+            const h = saved.home_assistant as unknown as Record<string, unknown>;
+            patch("home_assistant", Object.fromEntries((STEP_SUGGESTIONS.solar ?? []).map((k) => [k, h[k]])));
+            setStep(step + 1);
+          }}>{s.noSolar}</button>
         )}
 
         {f.error && <p className="text-sm text-rose-600">{f.error}</p>}

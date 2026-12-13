@@ -162,6 +162,7 @@ export const translations = {
       warnNoPhases: "Fuse protection uses total grid power, which can't see one overloaded phase.",
       warnNoMeter: "Lataamo won't charge: without a house meter it holds the charger at the failsafe current (0 A).",
       ocppWaiting: "Waiting for the charger to connect…",
+      ocppWaitingNote: "You can continue meanwhile; the connection finishes in the background.",
       ocppConnected: "Connected",
       ocppNotListening: "OCPP server is off in shadow mode.",
       steps: {
@@ -441,6 +442,7 @@ export const translations = {
       warnNoPhases: "Sulakesuoja käyttää verkon kokonaistehoa, joka ei havaitse yhden vaiheen ylikuormitusta.",
       warnNoMeter: "Lataamo ei lataa: ilman talon mittaria se pitää laturin turvavirrassa (0 A).",
       ocppWaiting: "Odotetaan laturin yhdistämistä…",
+      ocppWaitingNote: "Voit jatkaa sillä välin; yhteys muodostuu taustalla.",
       ocppConnected: "Yhdistetty",
       ocppNotListening: "OCPP-palvelin on pois päältä varjotilassa.",
       steps: {

@@ -9,7 +9,7 @@ import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
 import { VehicleFields, newVehicle } from "./settings/VehicleSection";
-import { useSettingsForm } from "./settings/useSettingsForm";
+import { SUGGESTION_FIELDS, useSettingsForm } from "./settings/useSettingsForm";
 
 export const STEPS = ["welcome", "charger", "fuse", "price", "solar", "vehicle", "done"] as const;
 const STEP_KEY = "lataamo_setup_step";
@@ -49,7 +49,24 @@ export function SetupWizard({ snapshot, onDone }: {
   const { form, saved, patch, entities, hints } = f;
   const [step, setStepState] = useState(readStep);
 
-  const setStep = (n: number) => {
+  // Fields each step's suggestions filled (key -> suggested value), so leaving without Next can undo them.
+  const filled = useRef(new Map<string, Record<string, string>>());
+  const applied = useRef(new Set<string>());
+
+  // keep=true (Next) keeps them, since Next saves; anything else reverts the still-unchanged ones.
+  const setStep = (n: number, keep = false) => {
+    const cur = STEPS[step];
+    const mine = filled.current.get(cur);
+    if (!keep && mine && saved && form) {
+      for (const [key, val] of Object.entries(mine)) {
+        const [section, field] = SUGGESTION_FIELDS[key];
+        const now = (form[section] as unknown as Record<string, unknown>)[field];
+        const old = (saved[section] as unknown as Record<string, unknown>)[field];
+        if (now === val) patch(section, { [field]: old });
+      }
+      filled.current.delete(cur);
+      applied.current.delete(cur);
+    }
     setStepState(n);
     f.clearError();
     try {
@@ -70,7 +87,6 @@ export function SetupWizard({ snapshot, onDone }: {
   const id = STEPS[step];
   const [suggestions, setSuggestions] = useState<Record<string, string> | null>(null);
   const detectStarted = useRef(false);
-  const applied = useRef(new Set<string>());
   const tried = useRef<string | null>(null);
   const ready = !!form && !!saved;
   const choiceNow = form ? driverChoice(form) : null;
@@ -92,7 +108,15 @@ export function SetupWizard({ snapshot, onDone }: {
     if (!ready || !suggestions || applied.current.has(id)) return;
     applied.current.add(id);
     const keys = STEP_SUGGESTIONS[id];
-    if (keys) f.applySuggestions(suggestions, keys);
+    if (keys && form) {
+      const mine: Record<string, string> = {};
+      for (const k of keys) {
+        const [section, field] = SUGGESTION_FIELDS[k];
+        if (suggestions[k] && !(form[section] as unknown as Record<string, unknown>)[field]) mine[k] = suggestions[k];
+      }
+      filled.current.set(id, mine);
+      f.applySuggestions(suggestions, keys);
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id, ready, suggestions]);
 
@@ -125,7 +149,7 @@ export function SetupWizard({ snapshot, onDone }: {
   };
 
   const next = async () => {
-    if (await f.save()) setStep(step + 1);
+    if (await f.save()) setStep(step + 1, true);
   };
 
   const vehicle = form.vehicles.find((v) => v.id !== "guest");
@@ -194,7 +218,7 @@ export function SetupWizard({ snapshot, onDone }: {
         {id === "charger" && <ChargerSection {...sp} snapshot={snapshot} lanHost={hints.lan_host} timeZone={form.site.timezone}
         onIdBlur={() => { if (form.charger.ocpp_charge_point_id !== saved.charger.ocpp_charge_point_id && !f.saving) void f.save(); }} />}
         {id === "charger" && choiceNow === "ocpp" && !snapshot?.ocpp_diagnostics?.connected && (
-          <p className="text-sm opacity-70">{s.ocppWaiting} {s.ocppWaitingNote}</p>
+          <p className="text-sm opacity-70">{s.ocppWaitingNote}</p>
         )}
         {id === "fuse" && <FuseSection {...sp} />}
         {id === "price" && <PriceSection {...sp} />}
@@ -230,12 +254,7 @@ export function SetupWizard({ snapshot, onDone }: {
         )}
 
         {id === "solar" && (
-          <button type="button" className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={() => {
-            // Drop unreviewed suggestions for this step; stored values stay as they are.
-            const h = saved.home_assistant as unknown as Record<string, unknown>;
-            patch("home_assistant", Object.fromEntries((STEP_SUGGESTIONS.solar ?? []).map((k) => [k, h[k]])));
-            setStep(step + 1);
-          }}>{s.noSolar}</button>
+          <button type="button" className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-semibold" onClick={() => setStep(step + 1)}>{s.noSolar}</button>
         )}
 
         {f.error && <p className="text-sm text-rose-600">{f.error}</p>}

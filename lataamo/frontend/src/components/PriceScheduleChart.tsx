@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { PriceSlot, PricesResponse } from "../types/api";
 
@@ -89,7 +90,7 @@ export function PriceScheduleChart({
           {hovered ? (
             <>
               <strong className="text-slate-900 dark:text-slate-100">
-                {new Date(hovered.slot_start).toLocaleString(locale, {
+                {formatTime(hovered.slot_start, locale, prices.timezone, {
                   weekday: "short",
                   hour: "2-digit",
                   minute: "2-digit",
@@ -206,10 +207,7 @@ export function PriceScheduleChart({
             if (!item) return null;
             return (
               <span key={idx}>
-                {new Date(item.slot_start).toLocaleTimeString(locale, {
-                  hour: "2-digit",
-                  minute: "2-digit",
-                })}
+                {formatTime(item.slot_start, locale, prices.timezone)}
               </span>
             );
           }

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { AlertTriangle, Plus, Trash2 } from "lucide-react";
 import { api } from "../../api/client";
+import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
 import { PriceScheduleChart } from "../PriceScheduleChart";
@@ -39,10 +40,9 @@ export function ChargingPlanModal({
   );
   const [targetValue, setTargetValue] = useState(settings.smart.planner_target_value);
   const [departure, setDeparture] = useState(() => {
-    const local = (d: Date) => new Intl.DateTimeFormat("sv-SE", {
-      timeZone:settings.site.timezone, year:"numeric", month:"2-digit", day:"2-digit",
-      hour:"2-digit",minute:"2-digit",hourCycle:"h23"
-    }).format(d).replace(" ", "T");
+    const local = (d: Date) => formatTime(d, "sv-SE", settings.site.timezone, {
+      year:"numeric", month:"2-digit", day:"2-digit", hour:"2-digit",minute:"2-digit",hourCycle:"h23"
+    }).replace(" ", "T");
     const saved = settings.smart.planner_departure_time;
     if (saved.includes("T") && Date.parse(saved) > Date.now()) return local(new Date(saved));
     const time = saved.includes("T") ? local(new Date(saved)).slice(-5) : saved;
@@ -300,10 +300,7 @@ export function ChargingPlanModal({
                     <span>
                       {fi ? "Valmis" : "Done"}{" "}
                       <strong>
-                        {new Date(preview.estimated_finish_at).toLocaleTimeString(locale, {
-                          hour: "2-digit",
-                          minute: "2-digit",
-                        })}
+                        {formatTime(preview.estimated_finish_at, locale, settings.site.timezone)}
                       </strong>
                     </span>
                   )}

@@ -260,11 +260,14 @@ export default function App() {
           <div className="py-20 text-center text-sm text-slate-500">{t.app.connecting}</div>
         )}
 
-        {page === "sessions" && <SessionHistory vehicles={settings?.vehicles} />}
+        {page === "sessions" && (
+          <SessionHistory vehicles={settings?.vehicles} timeZone={settings?.site.timezone} />
+        )}
 
         {page === "settings" && (
           <SettingsView
             snapshot={snapshot}
+            timeZone={settings?.site.timezone}
             onSettingsSaved={(s) => {
               setSettings(s);
               if (s.site.language) setLang(s.site.language);

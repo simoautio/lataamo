@@ -8,20 +8,20 @@ import {
   Home,
   Plus,
   Radio,
-  RefreshCw,
   Save,
   Shield,
   Sparkles,
-  Terminal,
   Trash2,
   XCircle,
   Zap,
 } from "lucide-react";
 import { api } from "../api/client";
-import { formatDuration } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import { NumberField } from "./NumberField";
 import { EntityPicker } from "./EntityPicker";
+import { Field, inputCls } from "./settings/Field";
+import { LogsTab } from "./settings/LogsTab";
+import { OcppSettings } from "./settings/OcppSettings";
 import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
@@ -29,21 +29,23 @@ import type {
   HaEntityItem,
   HaValidationResult,
   LiveSnapshot,
-  LogEntry,
-  OcppPauseStrategy,
   ThemeMode,
 } from "../types/api";
 
 type Tab = "ha" | "charger" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
+type Section = Exclude<keyof AppSettings, "vehicles">;
 
 export function SettingsView({
   snapshot,
+  timeZone,
   onSettingsSaved,
 }: {
   snapshot: LiveSnapshot | null;
+  /** Saved site timezone, not the one being edited. */
+  timeZone?: string;
   onSettingsSaved: (s: AppSettings) => void;
 }) {
-  const { t, lang, setLang, locale } = useI18n();
+  const { t, lang, setLang } = useI18n();
   const fi = lang === "fi";
   const [tab, setTab] = useState<Tab>("ha");
   const [form, setForm] = useState<AppSettings | null>(null);
@@ -56,11 +58,9 @@ export function SettingsView({
   const [haEntities, setHaEntities] = useState<HaEntityItem[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
-  const [ocppFilter, setOcppFilter] = useState("");
-  const [ocppBusy, setOcppBusy] = useState(false);
-  const [ocppMsg, setOcppMsg] = useState<string | null>(null);
-  const [logs, setLogs] = useState<LogEntry[]>([]);
-  const [logCategory, setLogCategory] = useState("all");
+
+  const patch = <K extends Section>(section: K, partial: Partial<AppSettings[K]>) =>
+    setForm((f) => f && { ...f, [section]: { ...f[section], ...partial } });
 
   const loadHaEntities = useCallback(async (url?: string, token?: string) => {
     try {
@@ -82,21 +82,6 @@ export function SettingsView({
       })
       .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
   }, [loadHaEntities]);
-
-  const loadLogs = useCallback(async (cat: string) => {
-    try {
-      const res = await api.getLogs(cat);
-      setLogs(res.entries || []);
-    } catch {
-      setLogs([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (tab === "logs") {
-      loadLogs(logCategory);
-    }
-  }, [tab, logCategory, loadLogs]);
 
   if (!form) {
     return (
@@ -197,21 +182,6 @@ export function SettingsView({
     }
   };
 
-  const runOcppCmd = async (action: string) => {
-    setOcppBusy(true);
-    setOcppMsg(t.settings.charger.sendingCmd);
-    try {
-      const res = await api.ocppCommand(action);
-      const status = res.ok ? (fi ? "Onnistui" : "Successful") : t.settings.charger.cmdFailed;
-      const latency = res.latency_ms ?? res.result?.latency_ms;
-      setOcppMsg(latency == null ? status : status + " · " + latency + " ms");
-    } catch {
-      setOcppMsg(t.settings.charger.cmdFailed);
-    } finally {
-      setOcppBusy(false);
-    }
-  };
-
   const addVehicle = () => {
     const id = `ev-${Date.now()}`;
     setForm({
@@ -236,16 +206,6 @@ export function SettingsView({
     });
   };
 
-  const diag = snapshot?.ocpp_diagnostics;
-  const host = window.location.hostname || "localhost";
-  const ocppPort = diag?.port ?? 8887;
-  const canTest = diag?.connected && !ocppBusy && form.charger.driver === "ocpp"
-    && !form.smart.shadow_mode && !snapshot?.shadow_mode && form.charger.ocpp_charge_point_id === diag.charge_point_id;
-  const caps = diag?.capabilities;
-  const localTime = (value?: string | null) => value ? new Date(value).toLocaleString(locale) : "—";
-  const amps = (value?: number | null) => value == null ? "—" : value.toLocaleString(locale) + " A";
-  const ocppUrl = `${diag?.secure ? "wss" : "ws"}://${host}:${ocppPort}/${form.charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
-
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
     { id: "ha", label: t.settings.tabs.ha, icon: <Home className="h-3.5 w-3.5" /> },
     { id: "charger", label: t.settings.tabs.charger, icon: <Cpu className="h-3.5 w-3.5" /> },
@@ -256,8 +216,6 @@ export function SettingsView({
     { id: "logs", label: fi ? "Lokit" : "Logs", icon: <FileText className="h-3.5 w-3.5" /> },
   ];
 
-  const inputCls =
-    "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
   // undefined = price entity not in the loaded HA list; "" = entity has no unit.
   const detectedPriceUnit = haEntities.find(
     (e) => e.entity_id === form.home_assistant.price_entity,
@@ -318,12 +276,7 @@ export function SettingsView({
                 <input
                   type="checkbox"
                   checked={form.home_assistant.enabled}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      home_assistant: { ...form.home_assistant, enabled: e.target.checked },
-                    })
-                  }
+                  onChange={(e) => patch("home_assistant", { enabled: e.target.checked })}
                   className="h-4 w-4 accent-emerald-500"
                 />
                 {t.settings.ha.enable}
@@ -368,43 +321,29 @@ export function SettingsView({
             )}
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">{t.settings.ha.url}</label>
+              <Field label={t.settings.ha.url}>
                 <input
                   value={form.home_assistant.url}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      home_assistant: { ...form.home_assistant, url: e.target.value },
-                    })
-                  }
+                  onChange={(e) => patch("home_assistant", { url: e.target.value })}
                   placeholder="http://supervisor/core"
                   className={inputCls}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">{t.settings.ha.token}</label>
+              </Field>
+              <Field label={t.settings.ha.token}>
                 <input
                   type="password"
                   value={form.home_assistant.token}
                   autoComplete="new-password"
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      home_assistant: { ...form.home_assistant, token: e.target.value },
-                    })
-                  }
+                  onChange={(e) => patch("home_assistant", { token: e.target.value })}
                   placeholder={fi?"Tyhjä säilyttää nykyisen avaimen":"Leave blank to keep saved token"}
                   className={inputCls}
                 />
-              </div>
+              </Field>
 
               <EntityPicker
                 label={t.settings.ha.gridPower}
                 value={form.home_assistant.grid_power_entity}
-                onChange={(v) =>
-                  setForm({ ...form, home_assistant: { ...form.home_assistant, grid_power_entity: v } })
-                }
+                onChange={(v) => patch("home_assistant", { grid_power_entity: v })}
                 entities={haEntities}
                 categories={["power", "sensor"]}
                 placeholder="sensor.shelly_3em_total_power"
@@ -412,9 +351,7 @@ export function SettingsView({
               <EntityPicker
                 label={t.settings.ha.solarPower}
                 value={form.home_assistant.solar_power_entity}
-                onChange={(v) =>
-                  setForm({ ...form, home_assistant: { ...form.home_assistant, solar_power_entity: v } })
-                }
+                onChange={(v) => patch("home_assistant", { solar_power_entity: v })}
                 entities={haEntities}
                 categories={["power", "sensor"]}
                 placeholder="sensor.inverter_active_power"
@@ -422,9 +359,7 @@ export function SettingsView({
               <EntityPicker
                 label={t.settings.ha.spotPrice}
                 value={form.home_assistant.price_entity}
-                onChange={(v) =>
-                  setForm({ ...form, home_assistant: { ...form.home_assistant, price_entity: v } })
-                }
+                onChange={(v) => patch("home_assistant", { price_entity: v })}
                 entities={haEntities}
                 categories={["price", "sensor"]}
                 placeholder="sensor.nordpool_kwh_fi_eur_3_10_0255"
@@ -432,9 +367,7 @@ export function SettingsView({
               <EntityPicker
                 label={fi ? "CO₂-intensiteetti (valinnainen)" : "CO₂ Intensity Entity (optional)"}
                 value={form.home_assistant.co2_entity}
-                onChange={(v) =>
-                  setForm({ ...form, home_assistant: { ...form.home_assistant, co2_entity: v } })
-                }
+                onChange={(v) => patch("home_assistant", { co2_entity: v })}
                 entities={haEntities}
                 categories={["co2", "sensor"]}
                 placeholder="sensor.electricity_maps_co2_intensity"
@@ -442,12 +375,7 @@ export function SettingsView({
               <EntityPicker
                 label={t.settings.ha.solarForecastToday}
                 value={form.home_assistant.solar_forecast_entity}
-                onChange={(v) =>
-                  setForm({
-                    ...form,
-                    home_assistant: { ...form.home_assistant, solar_forecast_entity: v },
-                  })
-                }
+                onChange={(v) => patch("home_assistant", { solar_forecast_entity: v })}
                 entities={haEntities}
                 categories={["solar_forecast", "sensor"]}
                 placeholder="sensor.solcast_pv_forecast_forecast_today"
@@ -455,12 +383,7 @@ export function SettingsView({
               <EntityPicker
                 label={t.settings.ha.solarForecastTomorrow}
                 value={form.home_assistant.solar_forecast_tomorrow_entity}
-                onChange={(v) =>
-                  setForm({
-                    ...form,
-                    home_assistant: { ...form.home_assistant, solar_forecast_tomorrow_entity: v },
-                  })
-                }
+                onChange={(v) => patch("home_assistant", { solar_forecast_tomorrow_entity: v })}
                 entities={haEntities}
                 categories={["solar_forecast", "sensor"]}
                 placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
@@ -474,9 +397,7 @@ export function SettingsView({
                     key={field}
                     label={`L${idx + 1} ${t.settings.ha.phaseCurrent}`}
                     value={form.home_assistant[field]}
-                    onChange={(v) =>
-                      setForm({ ...form, home_assistant: { ...form.home_assistant, [field]: v } })
-                    }
+                    onChange={(v) => patch("home_assistant", { [field]: v })}
                     entities={haEntities}
                     categories={["current", "sensor"]}
                     placeholder={`sensor.meter_current_l${idx + 1}`}
@@ -489,15 +410,7 @@ export function SettingsView({
               <input
                 type="checkbox"
                 checked={form.home_assistant.grid_power_inverted}
-                onChange={(e) =>
-                  setForm({
-                    ...form,
-                    home_assistant: {
-                      ...form.home_assistant,
-                      grid_power_inverted: e.target.checked,
-                    },
-                  })
-                }
+                onChange={(e) => patch("home_assistant", { grid_power_inverted: e.target.checked })}
                 className="h-4 w-4 accent-emerald-500"
               />
               {t.settings.ha.invertGrid}
@@ -537,9 +450,7 @@ export function SettingsView({
               <input
                 type="checkbox"
                 checked={form.battery.enabled}
-                onChange={(e) =>
-                  setForm({ ...form, battery: { ...form.battery, enabled: e.target.checked } })
-                }
+                onChange={(e) => patch("battery", { enabled: e.target.checked })}
                 className="h-4 w-4 accent-teal-500"
               />
               <Battery className="h-4 w-4 text-teal-500" />
@@ -551,7 +462,7 @@ export function SettingsView({
                 <EntityPicker
                   label={fi ? "Kotiakun tehosensori (+ purku, - lataus)" : "Battery Power Entity (+ discharge, - charge)"}
                   value={form.battery.power_entity}
-                  onChange={(v) => setForm({ ...form, battery: { ...form.battery, power_entity: v } })}
+                  onChange={(v) => patch("battery", { power_entity: v })}
                   entities={haEntities}
                   categories={["power", "sensor"]}
                   placeholder="sensor.battery_power"
@@ -559,7 +470,7 @@ export function SettingsView({
                 <EntityPicker
                   label={fi ? "Kotiakun varaustaso (SoC %)" : "Battery SoC Entity (%)"}
                   value={form.battery.soc_entity}
-                  onChange={(v) => setForm({ ...form, battery: { ...form.battery, soc_entity: v } })}
+                  onChange={(v) => patch("battery", { soc_entity: v })}
                   entities={haEntities}
                   categories={["battery_soc", "sensor"]}
                   placeholder="sensor.battery_soc"
@@ -567,25 +478,17 @@ export function SettingsView({
                 <EntityPicker
                   label={fi ? "Purun esto (ON estää purun)" : "Discharge lock switch (ON blocks discharge)"}
                   value={form.battery.discharge_lock_entity}
-                  onChange={v => setForm({...form,battery:{...form.battery,discharge_lock_entity:v}})}
+                  onChange={(v) => patch("battery", { discharge_lock_entity: v })}
                   entities={haEntities} categories={["switch"]}
                   placeholder="switch.inverter_discharge_lock"
                 />
-                <div>
-                  <label className="mb-1 block text-xs text-slate-500">
-                    {fi ? "Kapasiteetti (kWh)" : "Capacity (kWh)"}
-                  </label>
+                <Field label={fi ? "Kapasiteetti (kWh)" : "Capacity (kWh)"}>
                   <NumberField
                     value={form.battery.capacity_kwh}
-                    onChange={(v) =>
-                      setForm({
-                        ...form,
-                        battery: { ...form.battery, capacity_kwh: v },
-                      })
-                    }
+                    onChange={(v) => patch("battery", { capacity_kwh: v })}
                     className={inputCls}
                   />
-                </div>
+                </Field>
               </div>
             )}
           </section>
@@ -599,301 +502,64 @@ export function SettingsView({
             <h3 className="mb-4 text-sm font-semibold">{t.settings.charger.sectionTitle}</h3>
             <label className="mb-4 flex items-start gap-3 text-sm">
               <input type="checkbox" checked={form.smart.shadow_mode}
-                onChange={e => setForm({...form, smart:{...form.smart, shadow_mode:e.target.checked},
-                  charger:{...form.charger,driver:e.target.checked ? "ha_entity" : form.charger.driver}})} />
+                onChange={e => {
+                  patch("smart", { shadow_mode: e.target.checked });
+                  if (e.target.checked) patch("charger", { driver: "ha_entity" });
+                }} />
               {fi ? "Varjotila · Seuraa Home Assistantin latausantureita lähettämättä ohjauskomentoja. Poistaminen palauttaa ohjauksen."
                   : "Shadow mode · Observe Home Assistant charger sensors without sending commands. Unchecking enables live control."}
             </label>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.activeDriver}
-                </label>
+              <Field label={t.settings.charger.activeDriver}>
                 <select
                   disabled={form.smart.shadow_mode}
                   value={form.charger.driver}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      charger: { ...form.charger, driver: e.target.value as ChargerDriverType },
-                    })
-                  }
+                  onChange={(e) => patch("charger", { driver: e.target.value as ChargerDriverType })}
                   className={inputCls}
                 >
                   <option value="ocpp">{t.settings.charger.driverOcpp}</option>
                   <option value="ha_entity">{t.settings.charger.driverHa}</option>
                   <option value="mock">{t.settings.charger.driverMock}</option>
                 </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.minCurrent}
-                </label>
+              </Field>
+              <Field label={t.settings.charger.minCurrent}>
                 <NumberField
                   min={6}
                   max={16}
                   value={form.charger.min_current_a}
-                  onChange={(v) =>
-                    setForm({
-                      ...form,
-                      charger: { ...form.charger, min_current_a: v },
-                    })
-                  }
+                  onChange={(v) => patch("charger", { min_current_a: v })}
                   className={inputCls}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.maxCurrent}
-                </label>
+              </Field>
+              <Field label={t.settings.charger.maxCurrent}>
                 <NumberField
                   min={6}
                   max={32}
                   value={form.charger.max_current_a}
-                  onChange={(v) =>
-                    setForm({
-                      ...form,
-                      charger: { ...form.charger, max_current_a: v },
-                    })
-                  }
+                  onChange={(v) => patch("charger", { max_current_a: v })}
                   className={inputCls}
                 />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.defaultPhases}
-                </label>
+              </Field>
+              <Field label={t.settings.charger.defaultPhases}>
                 <select
                   value={form.charger.default_phases}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      charger: { ...form.charger, default_phases: Number(e.target.value) },
-                    })
-                  }
+                  onChange={(e) => patch("charger", { default_phases: Number(e.target.value) })}
                   className={inputCls}
                 >
                   <option value={3}>{t.settings.charger.phases3}</option>
                   <option value={1}>{t.settings.charger.phases1}</option>
                 </select>
-              </div>
+              </Field>
             </div>
           </section>
 
-          <section className="evcc-card rounded-2xl p-5">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h3 className="text-sm font-semibold">{t.settings.charger.ocppTitle}</h3>
-                <p className="text-xs text-slate-500">{t.settings.charger.ocppHelp}</p>
-              </div>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-medium ${
-                  diag?.connected
-                    ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300"
-                    : "evcc-inset text-slate-500"
-                }`}
-              >
-                {diag?.connected
-                  ? `${t.settings.charger.connectedPrefix}: ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
-                  : !diag?.listening ? (fi ? "Pois käytöstä" : "Disabled")
-                  : `${t.settings.charger.waitingPrefix} :${ocppPort} — ${t.settings.charger.waitingSuffix}`}
-              </span>
-            </div>
-
-            <div className="evcc-inset mb-4 rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
-              <span className="break-all">{ocppUrl}</span>
-            </div>
-            <div className="mb-4 flex flex-wrap items-end gap-4 text-xs">
-              <label className="min-w-44">
-                <span className="mb-1 block text-slate-500">{fi ? "Protokolla" : "Protocol"}</span>
-                <select className={inputCls} value={form.charger.ocpp_protocol}
-                  onChange={e => setForm({ ...form, charger: { ...form.charger,
-                    ocpp_protocol: e.target.value as AppSettings["charger"]["ocpp_protocol"] } })}>
-                  <option value="auto">{fi ? "Automaattinen" : "Automatic"}</option>
-                  <option value="ocpp1.6">OCPP 1.6J</option>
-                  <option value="ocpp2.0.1">OCPP 2.0.1</option>
-                  <option value="ocpp2.1">OCPP 2.1 ({fi ? "kokeellinen" : "experimental"})</option>
-                </select>
-              </label>
-              {form.charger.ocpp_protocol === "auto" && (
-                <label className="flex items-center gap-2 py-2">
-                  <input type="checkbox" checked={form.charger.ocpp_experimental_21}
-                    onChange={e => setForm({ ...form, charger: { ...form.charger, ocpp_experimental_21: e.target.checked } })} />
-                  {fi ? "Salli kokeellinen OCPP 2.1" : "Allow experimental OCPP 2.1"}
-                </label>
-              )}
-              <p className="py-2 text-slate-500">{fi ? "Käytössä" : "Enabled"} · {diag?.supported_protocols?.join(", ")}</p>
-            </div>
-
-            <div className="grid gap-4 sm:grid-cols-3">
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.chargePointId}
-                </label>
-                <input
-                  aria-label={t.settings.charger.chargePointId}
-                  value={form.charger.ocpp_charge_point_id}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      charger: { ...form.charger, ocpp_charge_point_id: e.target.value },
-                    })
-                  }
-                  className={inputCls}
-                />
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.pauseStrategy}
-                </label>
-                <select
-                  aria-label={t.settings.charger.pauseStrategy}
-                  value={form.charger.ocpp_pause_strategy}
-                  onChange={(e) =>
-                    setForm({
-                      ...form,
-                      charger: {
-                        ...form.charger,
-                        ocpp_pause_strategy: e.target.value as OcppPauseStrategy,
-                      },
-                    })
-                  }
-                  className={inputCls}
-                >
-                  <option value="zero_amp">{t.settings.charger.pauseZeroAmp}</option>
-                  <option value="remote_stop">{t.settings.charger.pauseRemoteStop}</option>
-                </select>
-              </div>
-              <div>
-                <label className="mb-1 block text-xs text-slate-500">
-                  {t.settings.charger.meterInterval}
-                </label>
-                <NumberField
-                  min={5}
-                  max={120}
-                  aria-label={t.settings.charger.meterInterval}
-                  value={form.charger.ocpp_meter_interval_s}
-                  onChange={(v) =>
-                    setForm({
-                      ...form,
-                      charger: { ...form.charger, ocpp_meter_interval_s: v },
-                    })
-                  }
-                  className={inputCls}
-                />
-              </div>
-            </div>
-
-            {diag?.connected && (
-              <>
-                <dl className="evcc-inset mt-5 grid grid-cols-2 gap-4 rounded-xl p-4 text-xs sm:grid-cols-3">
-                  {[
-                    [fi ? "Yhteys" : "Connection", diag.protocol_version],
-                    [fi ? "Sarjanumero" : "Serial number", diag.serial_number],
-                    [fi ? "Yhteyden kesto" : "Uptime", formatDuration(diag.uptime_s ?? 0)],
-                    [fi ? "Uudelleenyhteydet" : "Reconnects", diag.reconnect_count],
-                    [fi ? "Viimeisin syke" : "Last heartbeat", localTime(diag.last_heartbeat_at)],
-                    [fi ? "Viimeisin mittaus" : "Last meter reading", localTime(diag.last_meter_at)],
-                    [fi ? "Pyydetty virta" : "Requested current", amps(diag.requested_current_a)],
-                    [fi ? "Vahvistettu virta" : "Acknowledged current", amps(diag.acknowledged_current_a)],
-                    [fi ? "Mitattu virta" : "Measured current", amps(diag.measured_current_a)],
-                    [fi ? "Lataustapahtuma" : "Transaction", diag.transaction_id],
-                    [fi ? "Latausprofiili" : "Charging profile", diag.profile_status],
-                    [fi ? "Epäonnistuneet komennot" : "Command failures", diag.command_failures],
-                  ].map(([label, value]) => (
-                    <div key={label}>
-                      <dt className="text-slate-500">{label}</dt>
-                      <dd className="mt-1 break-all font-medium tabular-nums">{value ?? "—"}</dd>
-                    </div>
-                  ))}
-                </dl>
-                {(diag.meter_stale || diag.current_mismatch) && (
-                  <p role="alert" className="mt-3 text-sm text-amber-600">
-                    {diag.meter_stale ? (fi ? "Mittaus vanhentunut" : "Meter reading stale")
-                      : (fi ? "Virta ylittää rajan" : "Current exceeds limit")}
-                    {" · "}{fi ? "Taukoa pyydetty" : "Pause requested"}
-                  </p>
-                )}
-                {diag.last_command && (
-                  <p className="mt-3 break-words text-xs">
-                    {diag.last_command.action} · {diag.last_command.status} · {diag.last_command.latency_ms} ms
-                  </p>
-                )}
-                <div className="mt-3 flex flex-wrap gap-2 text-xs">
-                  {([
-                    ["profile", fi ? "Profiilit" : "Profiles"],
-                    ["start", fi ? "Käynnistys" : "Start"],
-                    ["stop", fi ? "Lopetus" : "Stop"],
-                    ["trigger_meter", fi ? "Mittauspyyntö" : "Meter request"],
-                    ["configure", fi ? "Määritys" : "Configuration"],
-                  ] as const).map(([key, label]) => (
-                    <span key={key} className="evcc-inset rounded-lg px-2 py-1">
-                      {label} · {caps?.[key] == null ? (fi ? "ei testattu" : "untested")
-                        : caps[key] ? (fi ? "tuettu" : "supported") : (fi ? "ei tuettu" : "unsupported")}
-                    </span>
-                  ))}
-                </div>
-              </>
-            )}
-            <div className="mt-4 flex flex-wrap items-center gap-2">
-              {[
-                { id: "ping", label: t.settings.charger.btnPing },
-                { id: "trigger_meter", label: t.settings.charger.btnTriggerMeter, disabled: caps?.trigger_meter === false },
-                { id: "test_6a", label: t.settings.charger.btnTest6a,
-                  disabled: caps?.profile === false || diag?.meter_stale || diag?.current_mismatch ||
-                    diag?.transaction_id == null || (diag.acknowledged_current_a ?? 0) < 6 ||
-                    (diag.requested_current_a ?? 0) < 6 || (snapshot?.target_current_a ?? 0) < 6 ||
-                    form.charger.min_current_a > 6 || (snapshot?.active_vehicle?.min_current_a ?? 0) > 6 || !diag?.vehicle_plugged },
-                { id: "test_pause", label: t.settings.charger.btnTestPause,
-                  disabled: caps?.profile === false && (!diag?.transaction_id || caps?.stop === false) },
-              ].map((btn) => (
-                <button key={btn.id} type="button" disabled={!canTest || btn.disabled}
-                  onClick={() => runOcppCmd(btn.id)}
-                  className="evcc-inset rounded-xl px-3 py-1.5 text-xs font-medium hover:border-emerald-500 disabled:cursor-not-allowed disabled:opacity-40">
-                  {btn.label}
-                </button>
-              ))}
-              <span role="status" className="text-xs text-sky-500">{ocppMsg}</span>
-            </div>
-            <p className="mt-2 text-xs text-slate-500">
-              {fi ? "6 A:n testi edellyttää, että ohjaus sallii vähintään 6 A. Testi on voimassa seuraavaan ohjauspäivitykseen asti."
-                : "The 6 A test requires a control limit of at least 6 A. Tests last until the next control update."}
-            </p>
-
-            {diag?.logs && diag.logs.length > 0 && (
-              <div className="evcc-inset mt-4 rounded-xl p-3">
-                <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-slate-500">
-                  <Terminal className="h-3.5 w-3.5" />
-                  {t.settings.charger.liveLog}
-                  <input type="search" className="ml-auto w-28 rounded-lg bg-transparent px-2 py-1 ring-1 ring-slate-500/30 sm:w-48"
-                    placeholder={fi ? "Suodata" : "Filter"} aria-label={fi ? "Suodata lokia" : "Filter logs"}
-                    value={ocppFilter} onChange={e => setOcppFilter(e.target.value)} />
-                </div>
-                <div className="max-h-40 space-y-1 overflow-y-auto font-mono text-caption">
-                  {diag.logs.filter(entry => Object.values(entry).join(" ").toLowerCase().includes(ocppFilter.toLowerCase())).map((entry, idx) => (
-                    <div key={idx} className="flex gap-2">
-                      <span className="text-slate-500">
-                        {new Date(entry.timestamp).toLocaleTimeString(locale)}
-                      </span>
-                      <span
-                        className={
-                          entry.direction === "in"
-                            ? "text-sky-500"
-                            : entry.direction === "out"
-                              ? "text-emerald-500"
-                              : "text-amber-500"
-                        }
-                      >
-                        [{entry.direction.toUpperCase()}]
-                      </span>
-                      <span className="font-semibold">{entry.action}</span>
-                      <span className="truncate text-slate-500">{entry.summary}</span>
-                    </div>
-                  ))}
-                </div>
-              </div>
-            )}
-          </section>
+          <OcppSettings
+            snapshot={snapshot}
+            charger={form.charger}
+            shadowMode={form.smart.shadow_mode}
+            onChange={(p) => patch("charger", p)}
+            timeZone={timeZone}
+          />
 
           {form.charger.driver === "ha_entity" && (
             <section className="evcc-card rounded-2xl p-5">
@@ -902,34 +568,34 @@ export function SettingsView({
                 <EntityPicker
                   label={t.settings.charger.haSwitch}
                   value={form.charger.ha_switch_entity}
-                  onChange={(v) => setForm({ ...form, charger: { ...form.charger, ha_switch_entity: v } })}
+                  onChange={(v) => patch("charger", { ha_switch_entity: v })}
                   entities={haEntities}
                   categories={["switch", "input_boolean"]}
                 />
                 <EntityPicker
                   label={t.settings.charger.haCurrent}
                   value={form.charger.ha_current_entity}
-                  onChange={(v) => setForm({ ...form, charger: { ...form.charger, ha_current_entity: v } })}
+                  onChange={(v) => patch("charger", { ha_current_entity: v })}
                   entities={haEntities}
                   categories={["number", "input_number"]}
                 />
                 <EntityPicker
                   label={t.settings.charger.haPower}
                   value={form.charger.ha_power_entity}
-                  onChange={(v) => setForm({ ...form, charger: { ...form.charger, ha_power_entity: v } })}
+                  onChange={(v) => patch("charger", { ha_power_entity: v })}
                   entities={haEntities}
                   categories={["power", "sensor"]}
                 />
                 <EntityPicker
                   label={fi ? "Laturin energiamittari (Wh tai kWh)" : "Charger energy meter (Wh or kWh)"}
                   value={form.charger.ha_energy_entity}
-                  onChange={v => setForm({...form, charger:{...form.charger,ha_energy_entity:v}})}
+                  onChange={(v) => patch("charger", { ha_energy_entity: v })}
                   entities={haEntities} categories={["sensor"]}
                 />
                 <EntityPicker
                   label={t.settings.charger.haStatus}
                   value={form.charger.ha_status_entity}
-                  onChange={(v) => setForm({ ...form, charger: { ...form.charger, ha_status_entity: v } })}
+                  onChange={(v) => patch("charger", { ha_status_entity: v })}
                   entities={haEntities}
                   categories={["sensor"]}
                 />
@@ -967,10 +633,7 @@ export function SettingsView({
               </div>
 
               <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div>
-                  <label className="mb-1 block text-xs text-slate-500">
-                    {fi ? "Auton nimi" : "Vehicle Name"}
-                  </label>
+                <Field label={fi ? "Auton nimi" : "Vehicle Name"}>
                   <input
                     value={veh.name}
                     onChange={(e) => {
@@ -980,11 +643,8 @@ export function SettingsView({
                     }}
                     className={inputCls}
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-500">
-                    {fi ? "Akun kapasiteetti (kWh)" : "Battery Capacity (kWh)"}
-                  </label>
+                </Field>
+                <Field label={fi ? "Akun kapasiteetti (kWh)" : "Battery Capacity (kWh)"}>
                   <NumberField
                     value={veh.capacity_kwh}
                     onChange={(v) => {
@@ -994,11 +654,8 @@ export function SettingsView({
                     }}
                     className={inputCls}
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-500">
-                    {fi ? "Vähimmäisvaraus (Min SoC %)" : "Emergency Min SoC (%)"}
-                  </label>
+                </Field>
+                <Field label={fi ? "Vähimmäisvaraus (Min SoC %)" : "Emergency Min SoC (%)"}>
                   <NumberField
                     min={0}
                     max={80}
@@ -1010,11 +667,8 @@ export function SettingsView({
                     }}
                     className={inputCls}
                   />
-                </div>
-                <div>
-                  <label className="mb-1 block text-xs text-slate-500">
-                    {fi ? "Oletuslatausraja (Limit SoC %)" : "Default Limit SoC (%)"}
-                  </label>
+                </Field>
+                <Field label={fi ? "Oletuslatausraja (Limit SoC %)" : "Default Limit SoC (%)"}>
                   <NumberField
                     min={20}
                     max={100}
@@ -1026,7 +680,7 @@ export function SettingsView({
                     }}
                     className={inputCls}
                   />
-                </div>
+                </Field>
               </div>
 
               <div className="grid gap-4 sm:grid-cols-3">
@@ -1084,264 +738,158 @@ export function SettingsView({
       {/* TAB: Site, Fuse, Solar Forecast Confidence & Theme */}
       {tab === "site" && (
         <section className="evcc-card grid gap-4 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {fi ? "Latauspisteen nimi" : "Loadpoint Name"}
-            </label>
+          <Field label={fi ? "Latauspisteen nimi" : "Loadpoint Name"}>
             <input
               value={form.site.loadpoint_name}
-              onChange={(e) =>
-                setForm({ ...form, site: { ...form.site, loadpoint_name: e.target.value } })
-              }
+              onChange={(e) => patch("site", { loadpoint_name: e.target.value })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.site.language}</label>
+          </Field>
+          <Field label={t.settings.site.language}>
             <select
               value={form.site.language ?? lang}
               onChange={(e) => {
                 const next = e.target.value as Lang;
                 setLang(next);
-                setForm({ ...form, site: { ...form.site, language: next } });
+                patch("site", { language: next });
               }}
               className={inputCls}
             >
               <option value="fi">Suomi (Finnish)</option>
               <option value="en">English</option>
             </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{fi ? "Teema" : "Theme"}</label>
+          </Field>
+          <Field label={fi ? "Teema" : "Theme"}>
             <select
               value={form.site.theme}
-              onChange={(e) =>
-                setForm({ ...form, site: { ...form.site, theme: e.target.value as ThemeMode } })
-              }
+              onChange={(e) => patch("site", { theme: e.target.value as ThemeMode })}
               className={inputCls}
             >
               <option value="system">{fi ? "Järjestelmä" : "System"}</option>
               <option value="dark">{fi ? "Tumma" : "Dark"}</option>
               <option value="light">{fi ? "Vaalea" : "Light"}</option>
             </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.site.mainFuse}</label>
+          </Field>
+          <Field label={t.settings.site.mainFuse}>
             <NumberField
               value={form.site.main_fuse_a}
-              onChange={(v) =>
-                setForm({ ...form, site: { ...form.site, main_fuse_a: v } })
-              }
+              onChange={(v) => patch("site", { main_fuse_a: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.site.safetyMargin}
-            </label>
+          </Field>
+          <Field label={t.settings.site.safetyMargin}>
             <NumberField
               step="0.01"
               value={form.site.fuse_safety_margin}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  site: { ...form.site, fuse_safety_margin: v },
-                })
-              }
+              onChange={(v) => patch("site", { fuse_safety_margin: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.site.failsafeCurrent}
-            </label>
+          </Field>
+          <Field label={t.settings.site.failsafeCurrent}>
             <NumberField
               value={form.site.failsafe_current_a}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  site: { ...form.site, failsafe_current_a: v },
-                })
-              }
+              onChange={(v) => patch("site", { failsafe_current_a: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.site.enableDelay}</label>
+          </Field>
+          <Field label={t.settings.site.enableDelay}>
             <NumberField
               value={form.control.enable_delay_s}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  control: { ...form.control, enable_delay_s: v },
-                })
-              }
+              onChange={(v) => patch("control", { enable_delay_s: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.site.disableDelay}</label>
+          </Field>
+          <Field label={t.settings.site.disableDelay}>
             <NumberField
               value={form.control.disable_delay_s}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  control: { ...form.control, disable_delay_s: v },
-                })
-              }
+              onChange={(v) => patch("control", { disable_delay_s: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.site.fuseRecovery}</label>
+          </Field>
+          <Field label={t.settings.site.fuseRecovery}>
             <NumberField
               value={form.control.fuse_recovery_delay_s}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  control: { ...form.control, fuse_recovery_delay_s: v },
-                })
-              }
+              onChange={(v) => patch("control", { fuse_recovery_delay_s: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.site.solarConfidence}
-            </label>
+          </Field>
+          <Field label={t.settings.site.solarConfidence}>
             <NumberField
               step="0.05"
               min={0.1}
               max={1.0}
               value={form.smart.solar_forecast_confidence}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  smart: { ...form.smart, solar_forecast_confidence: v },
-                })
-              }
+              onChange={(v) => patch("smart", { solar_forecast_confidence: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.site.expectedBaseload}
-            </label>
+          </Field>
+          <Field label={t.settings.site.expectedBaseload}>
             <NumberField
               step="50"
               min={0}
               value={form.smart.expected_house_baseload_w}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  smart: { ...form.smart, expected_house_baseload_w: v },
-                })
-              }
+              onChange={(v) => patch("smart", { expected_house_baseload_w: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.site.timezone}</label>
+          </Field>
+          <Field label={t.settings.site.timezone}>
             <input
               value={form.site.timezone}
-              onChange={(e) => setForm({ ...form, site: { ...form.site, timezone: e.target.value } })}
+              onChange={(e) => patch("site", { timezone: e.target.value })}
               className={inputCls}
             />
-          </div>
+          </Field>
         </section>
       )}
 
       {/* TAB: Tariff & Feed-in */}
       {tab === "tariff" && (
         <section className="evcc-card grid gap-4 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.tariff.dayTransfer}</label>
+          <Field label={t.settings.tariff.dayTransfer}>
             <NumberField
               step="0.01"
               value={form.tariff.grid_transfer_day_c}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, grid_transfer_day_c: v },
-                })
-              }
+              onChange={(v) => patch("tariff", { grid_transfer_day_c: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.tariff.nightTransfer}
-            </label>
+          </Field>
+          <Field label={t.settings.tariff.nightTransfer}>
             <NumberField
               step="0.01"
               value={form.tariff.grid_transfer_night_c}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, grid_transfer_night_c: v },
-                })
-              }
+              onChange={(v) => patch("tariff", { grid_transfer_night_c: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.tariff.electricityTax}
-            </label>
+          </Field>
+          <Field label={t.settings.tariff.electricityTax}>
             <NumberField
               step="0.01"
               value={form.tariff.electricity_tax_c}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, electricity_tax_c: v },
-                })
-              }
+              onChange={(v) => patch("tariff", { electricity_tax_c: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {t.settings.tariff.supplierMargin}
-            </label>
+          </Field>
+          <Field label={t.settings.tariff.supplierMargin}>
             <NumberField
               step="0.01"
               value={form.tariff.supplier_margin_c}
-              onChange={(v) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, supplier_margin_c: v },
-                })
-              }
+              onChange={(v) => patch("tariff", { supplier_margin_c: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">{t.settings.tariff.vat}</label>
+          </Field>
+          <Field label={t.settings.tariff.vat}>
             <NumberField
               step="0.1"
               value={form.tariff.vat_percent}
-              onChange={(v) =>
-                setForm({ ...form, tariff: { ...form.tariff, vat_percent: v } })
-              }
+              onChange={(v) => patch("tariff", { vat_percent: v })}
               className={inputCls}
             />
-          </div>
-          <div>
-            <label htmlFor="ha-price-unit" className="mb-1 block text-xs text-slate-500">
-              {t.settings.tariff.priceUnit}
-            </label>
+          </Field>
+          <Field label={t.settings.tariff.priceUnit}>
             <select
-              id="ha-price-unit"
               value={form.tariff.ha_price_unit}
               onChange={(e) =>
-                setForm({
-                  ...form,
-                  tariff: {
-                    ...form.tariff,
-                    ha_price_unit: e.target.value as AppSettings["tariff"]["ha_price_unit"],
-                  },
-                })
+                patch("tariff", { ha_price_unit: e.target.value as AppSettings["tariff"]["ha_price_unit"] })
               }
               className={inputCls}
             >
@@ -1354,35 +902,28 @@ export function SettingsView({
               <option value="eur_mwh">EUR/MWh</option>
               <option value="c_kwh">c/kWh</option>
             </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {fi ? "Myyntisähkön hinnoittelu" : "Feed-in Tariff Mode"}
-            </label>
+          </Field>
+          <Field label={fi ? "Myyntisähkön hinnoittelu" : "Feed-in Tariff Mode"}>
             <select
               value={form.tariff.feedin_mode}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, feedin_mode: e.target.value as "fixed" | "spot" },
-                })
-              }
+              onChange={(e) => patch("tariff", { feedin_mode: e.target.value as "fixed" | "spot" })}
               className={inputCls}
             >
               <option value="spot">{fi ? "Pörssihinta − välityspalkkio" : "Spot minus fee"}</option>
               <option value="fixed">{fi ? "Kiinteä hinta" : "Fixed rate"}</option>
             </select>
-          </div>
-          <div>
-            <label className="mb-1 block text-xs text-slate-500">
-              {form.tariff.feedin_mode === "spot"
+          </Field>
+          <Field
+            label={
+              form.tariff.feedin_mode === "spot"
                 ? fi
                   ? "Myynnin välityspalkkio (snt/kWh)"
                   : "Export Fee Deduction (c/kWh)"
                 : fi
                   ? "Kiinteä myyntihinta (snt/kWh)"
-                  : "Fixed Feed-in Price (c/kWh)"}
-            </label>
+                  : "Fixed Feed-in Price (c/kWh)"
+            }
+          >
             <NumberField
               step="0.05"
               value={
@@ -1391,27 +932,19 @@ export function SettingsView({
                   : form.tariff.feedin_fixed_c
               }
               onChange={(v) =>
-                setForm({
-                  ...form,
-                  tariff:
-                    form.tariff.feedin_mode === "spot"
-                      ? { ...form.tariff, feedin_deduction_c: v }
-                      : { ...form.tariff, feedin_fixed_c: v },
-                })
+                patch(
+                  "tariff",
+                  form.tariff.feedin_mode === "spot" ? { feedin_deduction_c: v } : { feedin_fixed_c: v },
+                )
               }
               className={inputCls}
             />
-          </div>
+          </Field>
           <label className="flex items-center gap-2 self-end pb-2 text-xs">
             <input
               type="checkbox"
               checked={form.tariff.ha_price_includes_vat}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, ha_price_includes_vat: e.target.checked },
-                })
-              }
+              onChange={(e) => patch("tariff", { ha_price_includes_vat: e.target.checked })}
               className="h-4 w-4 accent-emerald-500"
             />
             {t.settings.tariff.includesVat}
@@ -1420,12 +953,7 @@ export function SettingsView({
             <input
               type="checkbox"
               checked={form.tariff.smart_feedin_negative_price}
-              onChange={(e) =>
-                setForm({
-                  ...form,
-                  tariff: { ...form.tariff, smart_feedin_negative_price: e.target.checked },
-                })
-              }
+              onChange={(e) => patch("tariff", { smart_feedin_negative_price: e.target.checked })}
               className="h-4 w-4 accent-emerald-500"
             />
             {fi ? "Lataa autoon jos myyntihinta < 0 snt" : "Absorb solar into EV when export price < 0"}
@@ -1441,7 +969,7 @@ export function SettingsView({
               <input
                 type="checkbox"
                 checked={form.mqtt.enabled}
-                onChange={(e) => setForm({ ...form, mqtt: { ...form.mqtt, enabled: e.target.checked } })}
+                onChange={(e) => patch("mqtt", { enabled: e.target.checked })}
                 className="h-4 w-4 accent-emerald-500"
               />
               {t.settings.mqtt.enable}
@@ -1457,109 +985,42 @@ export function SettingsView({
             </span>
           </div>
           <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <label className="mb-1 block text-xs text-slate-500">{t.settings.mqtt.host}</label>
+            <Field label={t.settings.mqtt.host}>
               <input
                 value={form.mqtt.host}
-                onChange={(e) => setForm({ ...form, mqtt: { ...form.mqtt, host: e.target.value } })}
+                onChange={(e) => patch("mqtt", { host: e.target.value })}
                 className={inputCls}
               />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-500">{t.settings.mqtt.port}</label>
+            </Field>
+            <Field label={t.settings.mqtt.port}>
               <NumberField
                 value={form.mqtt.port}
-                onChange={(v) =>
-                  setForm({ ...form, mqtt: { ...form.mqtt, port: v } })
-                }
+                onChange={(v) => patch("mqtt", { port: v })}
                 className={inputCls}
               />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-500">{t.settings.mqtt.username}</label>
+            </Field>
+            <Field label={t.settings.mqtt.username}>
               <input
                 value={form.mqtt.username}
-                onChange={(e) =>
-                  setForm({ ...form, mqtt: { ...form.mqtt, username: e.target.value } })
-                }
+                onChange={(e) => patch("mqtt", { username: e.target.value })}
                 className={inputCls}
               />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-slate-500">{t.settings.mqtt.password}</label>
+            </Field>
+            <Field label={t.settings.mqtt.password}>
               <input
                 type="password"
                 value={form.mqtt.password}
                 autoComplete="new-password"
-                onChange={(e) =>
-                  setForm({ ...form, mqtt: { ...form.mqtt, password: e.target.value } })
-                }
+                onChange={(e) => patch("mqtt", { password: e.target.value })}
                 className={inputCls}
               />
-            </div>
+            </Field>
           </div>
         </section>
       )}
 
       {/* TAB: In-App Live Logs Viewer */}
-      {tab === "logs" && (
-        <section className="evcc-card space-y-3 rounded-2xl p-5">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <div className="flex flex-wrap gap-1.5">
-              {(["all", "control", "ocpp", "ha", "mqtt"] as const).map((cat) => (
-                <button
-                  key={cat}
-                  type="button"
-                  onClick={() => setLogCategory(cat)}
-                  className={`rounded-lg px-2.5 py-1 text-xs font-semibold uppercase ${
-                    logCategory === cat
-                      ? "bg-emerald-500 text-slate-950"
-                      : "evcc-inset text-slate-500"
-                  }`}
-                >
-                  {cat}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
-              onClick={() => loadLogs(logCategory)}
-              className="evcc-inset inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs"
-            >
-              <RefreshCw className="h-3.5 w-3.5" />
-              {fi ? "Päivitä" : "Refresh"}
-            </button>
-          </div>
-
-          <div className="evcc-inset max-h-96 space-y-1 overflow-y-auto rounded-xl p-3 font-mono text-caption">
-            {logs.length === 0 ? (
-              <div className="py-8 text-center text-slate-500">
-                {fi ? "Ei lokimerkintöjä" : "No log entries yet"}
-              </div>
-            ) : (
-              logs.map((entry, idx) => (
-                <div key={idx} className="flex gap-2">
-                  <span className="shrink-0 text-slate-500">
-                    {new Date(entry.timestamp).toLocaleTimeString(locale)}
-                  </span>
-                  <span
-                    className={`shrink-0 font-semibold ${
-                      entry.level === "ERROR"
-                        ? "text-rose-500"
-                        : entry.level === "WARNING"
-                          ? "text-amber-500"
-                          : "text-emerald-500"
-                    }`}
-                  >
-                    [{entry.category.toUpperCase()}]
-                  </span>
-                  <span className="break-all">{entry.message}</span>
-                </div>
-              ))
-            )}
-          </div>
-        </section>
-      )}
+      {tab === "logs" && <LogsTab timeZone={timeZone} />}
     </div>
   );
 }

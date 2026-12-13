@@ -22,10 +22,30 @@ export function formatPower(watts: number): string {
   return `${Math.round(watts)} W`;
 }
 
+/** Wall-clock time in the site timezone, not the browser's. Defaults to HH:MM. */
+export function formatTime(
+  date: string | number | Date,
+  locale: string,
+  timeZone: string | undefined,
+  options: Intl.DateTimeFormatOptions = { hour: "2-digit", minute: "2-digit" },
+): string {
+  const d = new Date(date);
+  try {
+    return d.toLocaleString(locale, { ...options, timeZone });
+  } catch {
+    return d.toLocaleString(locale, options); // unknown IANA name: fall back to the browser timezone
+  }
+}
+
 /**
  * Render structured backend `reason_code` + `reason_params` in 100% native Finnish or English.
  */
-export function formatStatusReason(snapshot: LiveSnapshot, lang: Lang, locale: string): string {
+export function formatStatusReason(
+  snapshot: LiveSnapshot,
+  lang: Lang,
+  locale: string,
+  timeZone: string | undefined,
+): string {
   const code = snapshot.reason_code;
   const p = snapshot.reason_params || {};
   const cd = snapshot.countdown_s > 0 ? formatCountdown(snapshot.countdown_s) : "";
@@ -87,12 +107,7 @@ export function formatStatusReason(snapshot: LiveSnapshot, lang: Lang, locale: s
       case "vehicle_full":
         return "Auto täynnä tai pysäytti latauksen";
       case "standby_smart_plan": {
-        const nextStr = p.next_start
-          ? new Date(String(p.next_start)).toLocaleTimeString(locale, {
-              hour: "2-digit",
-              minute: "2-digit",
-            })
-          : "";
+        const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
         return `Odotetaan aurinkoa tai suunniteltua jaksoa klo ${nextStr}`;
       }
       case "standby_smart_price":
@@ -152,12 +167,7 @@ export function formatStatusReason(snapshot: LiveSnapshot, lang: Lang, locale: s
     case "vehicle_full":
       return "Vehicle full or paused by car";
     case "standby_smart_plan": {
-      const nextStr = p.next_start
-        ? new Date(String(p.next_start)).toLocaleTimeString(locale, {
-            hour: "2-digit",
-            minute: "2-digit",
-          })
-        : "";
+      const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
       return `Waiting for solar or planned slot at ${nextStr}`;
     }
     case "standby_smart_price":

@@ -13,7 +13,7 @@ import {
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
-import { formatDuration, formatPower, formatStatusReason } from "../i18n/formatReason";
+import { formatDuration, formatPower, formatStatusReason, formatTime } from "../i18n/formatReason";
 import { VehicleSocBar } from "./VehicleSocBar";
 import type { AppSettings, ChargeMode, LiveSnapshot } from "../types/api";
 
@@ -84,7 +84,8 @@ export function LoadpointCard({
     }
   };
 
-  const statusText = formatStatusReason(snapshot, lang, locale);
+  const timeZone = settings?.site.timezone;
+  const statusText = formatStatusReason(snapshot, lang, locale, timeZone);
   const isCharging = snapshot.control_state === "charging";
   const isFault =
     snapshot.control_state === "fuse_paused" || snapshot.control_state === "fault";
@@ -92,10 +93,7 @@ export function LoadpointCard({
   const activePlan = snapshot.plan;
   const planChipText =
     activePlan && activePlan.departure_at
-      ? `${new Date(activePlan.departure_at).toLocaleTimeString(locale, {
-          hour: "2-digit",
-          minute: "2-digit",
-        })} · ${
+      ? `${formatTime(activePlan.departure_at, locale, timeZone)} · ${
           activePlan.target_type === "soc"
             ? `${Math.round(activePlan.target_value)}%`
             : `${activePlan.target_value} kWh`

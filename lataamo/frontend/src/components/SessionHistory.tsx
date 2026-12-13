@@ -1,10 +1,17 @@
 import { useCallback, useEffect, useState } from "react";
 import { Coins, Download, Edit3, Leaf, RefreshCw, Zap } from "lucide-react";
 import { api } from "../api/client";
+import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { ChargeMode, SessionsResponse, VehicleProfile } from "../types/api";
 
-export function SessionHistory({ vehicles = [] }: { vehicles?: VehicleProfile[] }) {
+export function SessionHistory({
+  vehicles = [],
+  timeZone,
+}: {
+  vehicles?: VehicleProfile[];
+  timeZone?: string;
+}) {
   const { t, lang, locale } = useI18n();
   const fi = lang === "fi";
   const [period, setPeriod] = useState<"30d" | "365d" | "all">("30d");
@@ -253,7 +260,7 @@ export function SessionHistory({ vehicles = [] }: { vehicles?: VehicleProfile[] 
                 {data.sessions.map((s) => (
                   <tr key={s.id} className="hover:bg-slate-50 dark:hover:bg-slate-800/30">
                     <td className="py-3 pr-3 font-mono">
-                      {new Date(s.started_at).toLocaleString(locale, {
+                      {formatTime(s.started_at, locale, timeZone, {
                         month: "short",
                         day: "numeric",
                         hour: "2-digit",

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api, type ReplayRun } from "../api/client";
+import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot, PricesResponse } from "../types/api";
 
@@ -15,12 +16,7 @@ export function Outlook({ prices, snapshot }: { prices: PricesResponse; snapshot
   if (!slots.length) return null;
   const time = (stamp?: string | null) =>
     stamp
-      ? new Date(stamp).toLocaleString(locale, {
-          timeZone: prices.timezone,
-          weekday: "short",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
+      ? formatTime(stamp, locale, prices.timezone, { weekday: "short", hour: "2-digit", minute: "2-digit" })
       : "—";
   const n = slots.length;
   const i = Math.min(index, n - 1);
@@ -237,7 +233,7 @@ export function Outlook({ prices, snapshot }: { prices: PricesResponse; snapshot
           {runs.map((run) => (
             <div key={run.start} className="mb-3">
               <strong>
-                {new Date(run.start).toLocaleDateString(locale)} · {time(run.start)} →{" "}
+                {formatTime(run.start, locale, prices.timezone, { year: "numeric", month: "numeric", day: "numeric" })} · {time(run.start)} →{" "}
                 {time(run.departure)} {run.shadow && (fi ? "· Varjotila" : "· Shadow")}
               </strong>
               <table className="mt-1 w-full text-left tabular-nums">

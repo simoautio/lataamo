@@ -32,7 +32,7 @@ export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
           </select>
         </Field>
         <Field {...(spot ? t.fields.feedinDeduction : t.fields.feedinFixed)}>
-          <NumberField step="0.05" min={spot ? undefined : -50} max={spot ? undefined : 100}
+          <NumberField step="0.05" min={spot ? 0 : -50} max={spot ? 20 : 100}
             value={spot ? tf.feedin_deduction_c : tf.feedin_fixed_c} className={inputCls}
             onChange={(v) => patch("tariff", spot ? { feedin_deduction_c: v } : { feedin_fixed_c: v })} />
         </Field>

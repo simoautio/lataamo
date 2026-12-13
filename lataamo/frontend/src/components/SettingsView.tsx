@@ -24,6 +24,7 @@ import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
 import { FuseSection } from "./settings/FuseSection";
+import { PriceSection } from "./settings/PriceSection";
 import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
@@ -33,7 +34,7 @@ import type {
   ThemeMode,
 } from "../types/api";
 
-type Tab = "ha" | "charger" | "fuse" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
+type Tab = "ha" | "charger" | "fuse" | "price" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
 
 export function SettingsView({
   snapshot,
@@ -148,6 +149,7 @@ export function SettingsView({
     { id: "ha", label: t.settings.tabs.ha, icon: <Home className="h-3.5 w-3.5" /> },
     { id: "charger", label: t.settings.tabs.charger, icon: <Cpu className="h-3.5 w-3.5" /> },
     { id: "fuse", label: t.settings.tabs.fuse, icon: <Shield className="h-3.5 w-3.5" /> },
+    { id: "price", label: t.settings.tabs.price, icon: <Zap className="h-3.5 w-3.5" /> },
     { id: "vehicles", label: fi ? "Autot" : "Vehicles", icon: <Car className="h-3.5 w-3.5" /> },
     { id: "site", label: t.settings.tabs.site, icon: <Shield className="h-3.5 w-3.5" /> },
     { id: "tariff", label: t.settings.tabs.tariff, icon: <Zap className="h-3.5 w-3.5" /> },
@@ -155,10 +157,6 @@ export function SettingsView({
     { id: "logs", label: fi ? "Lokit" : "Logs", icon: <FileText className="h-3.5 w-3.5" /> },
   ];
 
-  // undefined = price entity not in the loaded HA list; "" = entity has no unit.
-  const detectedPriceUnit = haEntities.find(
-    (e) => e.entity_id === form.home_assistant.price_entity,
-  )?.unit;
 
   return (
     <div className="space-y-5">
@@ -288,22 +286,6 @@ export function SettingsView({
                 placeholder="sensor.inverter_active_power"
               />
               <EntityPicker
-                label={t.settings.ha.spotPrice}
-                value={form.home_assistant.price_entity}
-                onChange={(v) => patch("home_assistant", { price_entity: v })}
-                entities={haEntities}
-                categories={["price", "sensor"]}
-                placeholder="sensor.nordpool_kwh_fi_eur_3_10_0255"
-              />
-              <EntityPicker
-                label={fi ? "CO₂-intensiteetti (valinnainen)" : "CO₂ Intensity Entity (optional)"}
-                value={form.home_assistant.co2_entity}
-                onChange={(v) => patch("home_assistant", { co2_entity: v })}
-                entities={haEntities}
-                categories={["co2", "sensor"]}
-                placeholder="sensor.electricity_maps_co2_intensity"
-              />
-              <EntityPicker
                 label={t.settings.ha.solarForecastToday}
                 value={form.home_assistant.solar_forecast_entity}
                 onChange={(v) => patch("home_assistant", { solar_forecast_entity: v })}
@@ -407,6 +389,7 @@ export function SettingsView({
       )}
 
       {tab === "fuse" && <FuseSection form={form} patch={patch} entities={haEntities} />}
+      {tab === "price" && <PriceSection form={form} patch={patch} entities={haEntities} />}
 
       {/* TAB: Vehicles Manager */}
       {tab === "vehicles" && (
@@ -616,64 +599,6 @@ export function SettingsView({
       {/* TAB: Tariff & Feed-in */}
       {tab === "tariff" && (
         <section className="evcc-card grid gap-4 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-3">
-          <Field label={t.settings.tariff.dayTransfer}>
-            <NumberField
-              step="0.01"
-              value={form.tariff.grid_transfer_day_c}
-              onChange={(v) => patch("tariff", { grid_transfer_day_c: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.tariff.nightTransfer}>
-            <NumberField
-              step="0.01"
-              value={form.tariff.grid_transfer_night_c}
-              onChange={(v) => patch("tariff", { grid_transfer_night_c: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.tariff.electricityTax}>
-            <NumberField
-              step="0.01"
-              value={form.tariff.electricity_tax_c}
-              onChange={(v) => patch("tariff", { electricity_tax_c: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.tariff.supplierMargin}>
-            <NumberField
-              step="0.01"
-              value={form.tariff.supplier_margin_c}
-              onChange={(v) => patch("tariff", { supplier_margin_c: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.tariff.vat}>
-            <NumberField
-              step="0.1"
-              value={form.tariff.vat_percent}
-              onChange={(v) => patch("tariff", { vat_percent: v })}
-              className={inputCls}
-            />
-          </Field>
-          <Field label={t.settings.tariff.priceUnit}>
-            <select
-              value={form.tariff.ha_price_unit}
-              onChange={(e) =>
-                patch("tariff", { ha_price_unit: e.target.value as AppSettings["tariff"]["ha_price_unit"] })
-              }
-              className={inputCls}
-            >
-              <option value="auto">
-                {t.settings.tariff.priceUnitAuto}
-                {detectedPriceUnit !== undefined &&
-                  ` (${t.settings.tariff.priceUnitDetected}: ${detectedPriceUnit || t.settings.tariff.priceUnitNone})`}
-              </option>
-              <option value="eur_kwh">EUR/kWh</option>
-              <option value="eur_mwh">EUR/MWh</option>
-              <option value="c_kwh">c/kWh</option>
-            </select>
-          </Field>
           <Field label={fi ? "Myyntisähkön hinnoittelu" : "Feed-in Tariff Mode"}>
             <select
               value={form.tariff.feedin_mode}
@@ -711,15 +636,6 @@ export function SettingsView({
               className={inputCls}
             />
           </Field>
-          <label className="flex items-center gap-2 self-end pb-2 text-xs">
-            <input
-              type="checkbox"
-              checked={form.tariff.ha_price_includes_vat}
-              onChange={(e) => patch("tariff", { ha_price_includes_vat: e.target.checked })}
-              className="h-4 w-4 accent-emerald-500"
-            />
-            {t.settings.tariff.includesVat}
-          </label>
           <label className="flex items-center gap-2 self-end pb-2 text-xs">
             <input
               type="checkbox"

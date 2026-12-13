@@ -8,6 +8,10 @@ from app.main import create_app
 
 def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
     monkeypatch.setattr(runtime_config, "password", "test")
+    # A stand-in for the built frontend, so the test doesn't depend on `npm run build`.
+    (tmp_path / "static").mkdir()
+    (tmp_path / "static" / "index.html").write_text("<title>Lataamo</title>")
+    monkeypatch.setattr(runtime_config, "static_dir", tmp_path / "static")
     app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
     with TestClient(app) as client:
         assert client.get("/api/settings").status_code == 401
@@ -48,7 +52,7 @@ def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
         assert "stats" in sessions
         assert len(sessions["sessions"]) >= 1
 
-        # Built React frontend & Home Assistant iframe header served cleanly
+        # Frontend index & Home Assistant iframe header served cleanly
         index_resp = client.get("/")
         assert index_resp.status_code == 200
         assert "Lataamo" in index_resp.text

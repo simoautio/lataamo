@@ -6,23 +6,21 @@ import {
   Cpu,
   FileText,
   Home,
-  Plus,
   Radio,
   Save,
   Shield,
   Sparkles,
-  Trash2,
   XCircle,
   Zap,
 } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { NumberField } from "./NumberField";
-import { EntityPicker } from "./EntityPicker";
 import { Field, inputCls } from "./settings/Field";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
+import { VehicleSection } from "./settings/VehicleSection";
 import { FuseSection } from "./settings/FuseSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
@@ -51,7 +49,7 @@ export function SettingsView({
   const fi = lang === "fi";
   const [tab, setTab] = useState<Tab>("ha");
   const {
-    form, loadError, patch, setVehicles, save, saving, error,
+    form, loadError, patch, patchVehicle, setVehicles, save, saving, error,
     entities: haEntities, reloadEntities: loadHaEntities, applySuggestions, hints,
   } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
@@ -123,27 +121,6 @@ export function SettingsView({
     } finally {
       setDetecting(false);
     }
-  };
-
-  const addVehicle = () => {
-    const id = `ev-${Date.now()}`;
-    setVehicles([
-      ...form.vehicles,
-      {
-          id,
-        name: fi ? "Uusi sähköauto" : "New EV",
-        icon: "car",
-        capacity_kwh: 64,
-        soc_entity: "",
-        range_entity: "",
-        odometer_entity: "",
-        min_soc_pct: 0,
-        limit_soc_pct: 80,
-        default_mode: null,
-        min_current_a: null,
-        max_current_a: null,
-    },
-    ]);
   };
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -325,131 +302,8 @@ export function SettingsView({
         </div>
       )}
 
-      {/* TAB: Vehicles Manager */}
       {tab === "vehicles" && (
-        <div className="space-y-4">
-          {form.vehicles.map((veh, idx) => (
-            <section key={veh.id} className="evcc-card space-y-4 rounded-2xl p-5">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2 font-semibold">
-                  <Car className="h-4 w-4 text-emerald-500" />
-                  <span>{veh.name}</span>
-                  <span className="font-mono text-caption text-slate-500">({veh.id})</span>
-                </div>
-                {form.vehicles.length > 1 && veh.id !== "guest" && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setVehicles(form.vehicles.filter((v) => v.id !== veh.id))
-                    }
-                    className="text-rose-500 hover:text-rose-400"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <Field label={fi ? "Auton nimi" : "Vehicle Name"}>
-                  <input
-                    value={veh.name}
-                    onChange={(e) => {
-                      const next = [...form.vehicles];
-                      next[idx] = { ...veh, name: e.target.value };
-                      setVehicles(next);
-                    }}
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label={fi ? "Akun kapasiteetti (kWh)" : "Battery Capacity (kWh)"}>
-                  <NumberField
-                    value={veh.capacity_kwh}
-                    onChange={(v) => {
-                      const next = [...form.vehicles];
-                      next[idx] = { ...veh, capacity_kwh: v };
-                      setVehicles(next);
-                    }}
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label={fi ? "Vähimmäisvaraus (Min SoC %)" : "Emergency Min SoC (%)"}>
-                  <NumberField
-                    min={0}
-                    max={80}
-                    value={veh.min_soc_pct}
-                    onChange={(v) => {
-                      const next = [...form.vehicles];
-                      next[idx] = { ...veh, min_soc_pct: v };
-                      setVehicles(next);
-                    }}
-                    className={inputCls}
-                  />
-                </Field>
-                <Field label={fi ? "Oletuslatausraja (Limit SoC %)" : "Default Limit SoC (%)"}>
-                  <NumberField
-                    min={20}
-                    max={100}
-                    value={veh.limit_soc_pct}
-                    onChange={(v) => {
-                      const next = [...form.vehicles];
-                      next[idx] = { ...veh, limit_soc_pct: v };
-                      setVehicles(next);
-                    }}
-                    className={inputCls}
-                  />
-                </Field>
-              </div>
-
-              <div className="grid gap-4 sm:grid-cols-3">
-                <EntityPicker
-                  label={fi ? "HA Varaustaso-sensori (SoC %)" : "HA Battery SoC Entity (%)"}
-                  value={veh.soc_entity}
-                  onChange={(v) => {
-                    const next = [...form.vehicles];
-                    next[idx] = { ...veh, soc_entity: v };
-                    setVehicles(next);
-                  }}
-                  entities={haEntities}
-                  categories={["battery_soc", "sensor"]}
-                  placeholder="sensor.ev_battery_level"
-                />
-                <EntityPicker
-                  label={fi ? "HA Toimintamatka-sensori (km)" : "HA Range Entity (km, optional)"}
-                  value={veh.range_entity}
-                  onChange={(v) => {
-                    const next = [...form.vehicles];
-                    next[idx] = { ...veh, range_entity: v };
-                    setVehicles(next);
-                  }}
-                  entities={haEntities}
-                  categories={["distance", "sensor"]}
-                  placeholder="sensor.ev_range"
-                />
-                <EntityPicker
-                  label={fi ? "HA Matkamittari (km)" : "HA Odometer Entity (km, optional)"}
-                  value={veh.odometer_entity}
-                  onChange={(v) => {
-                    const next = [...form.vehicles];
-                    next[idx] = { ...veh, odometer_entity: v };
-                    setVehicles(next);
-                  }}
-                  entities={haEntities}
-                  categories={["distance", "sensor"]}
-                  placeholder="sensor.ev_odometer"
-                />
-              </div>
-            </section>
-          ))}
-
-          <button
-            type="button"
-            onClick={addVehicle}
-            className="evcc-card inline-flex w-full items-center justify-center gap-2 rounded-2xl py-3 text-xs font-semibold hover:border-emerald-500"
-          >
-            <Plus className="h-4 w-4 text-emerald-500" />
-            {fi ? "Lisää sähköauto" : "Add Vehicle Profile"}
-          </button>
-        </div>
+        <VehicleSection vehicles={form.vehicles} patchVehicle={patchVehicle} setVehicles={setVehicles} entities={haEntities} />
       )}
 
       {/* TAB: Site, Fuse, Solar Forecast Confidence & Theme */}

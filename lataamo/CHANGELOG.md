@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0
+- New installs open a setup wizard on first start. Existing installs don't see it. Settings → General has "Run setup again".
+- Settings is regrouped by purpose (Charger, Fuse protection, Electricity price, Solar & battery, Vehicles, Connections, General, Logs), with help text under each field.
+- New in the UI: night tariff hours, battery power invert, charging efficiency, per-vehicle defaults, OCPP ID tag, MQTT topics.
+- The OCPP URL shows Home Assistant's LAN address.
+
 ## 0.4.8
 - The OCPP server accepts chargers only from the local network by default. Connections from public IPv4 or IPv6 addresses are rejected and logged. The new `ocpp_allow_public` option allows them, but only with WSS, because plain WS has no password.
 - Times are shown in the site timezone instead of the browser's.

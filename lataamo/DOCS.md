@@ -5,7 +5,8 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
 ## Installation & First Startup
 
 1. Start the **Lataamo EV Charger** add-on and enable **Show in sidebar** for one-click Home Assistant Ingress access.
-2. When running inside Home Assistant OS / Supervised:
+2. On a new install, Lataamo opens a setup wizard that walks through charger, fuse protection, electricity price, solar & battery and vehicles. Each step can be skipped, and the wizard resumes after a reload. Existing installs don't see it. To run it again, open **Settings → General → Run setup again**.
+3. When running inside Home Assistant OS / Supervised:
    - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no Long-Lived Access Token needed!
    - **MQTT Broker (Mosquitto)** is auto-discovered automatically if you have the Mosquitto add-on installed, publishing all Lataamo controls & sensors via Home Assistant MQTT Auto-Discovery.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
@@ -62,15 +63,13 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 
 ## Configuring Sensors
 
-1. Open **Lataamo** from the Home Assistant sidebar → **Settings → Home Assistant**.
-2. Enter your entity IDs:
-   - **Grid Power** (import positive, export negative — or check *Invert Grid Power sign*)
-   - **Phase L1 / L2 / L3 Currents** (optional, strongly recommended for `3x25A` per-phase fuse protection)
-   - **Solar PV Production**
-   - **Spot Price Entity** (Nord Pool `raw_today`/`raw_tomorrow` or ENTSO-E `prices_today`/`prices_tomorrow`, 15-min or hourly)
-   - **Solar Forecast Today / Tomorrow** (optional — Solcast `detailedForecast`, Forecast.Solar `wh_period`/`watts`, or Open-Meteo; used to estimate surplus and forgone export earnings in the Departure Planner)
-   - **Vehicle SoC %** (optional)
-3. Click **Test Connection & Validate Entities** to verify live readings, then click **Save Settings**.
+1. Open **Lataamo** from the Home Assistant sidebar → **Settings**, or use the setup wizard.
+2. Enter your entity IDs on the matching tabs:
+   - **Fuse protection**: **Grid Power** (import positive, export negative — or check *Invert Grid Power sign*) and/or **Phase L1 / L2 / L3 Currents**. The house meter (a grid power sensor or all three phase currents) is required for charging with a real charger.
+   - **Solar & battery**: **Solar PV Production**, battery sensors, and **Solar Forecast Today / Tomorrow** (optional — Solcast `detailedForecast`, Forecast.Solar `wh_period`/`watts`, or Open-Meteo; used to estimate surplus and forgone export earnings in the Departure Planner)
+   - **Electricity price**: **Spot Price Entity** (Nord Pool `raw_today`/`raw_tomorrow` or ENTSO-E `prices_today`/`prices_tomorrow`, 15-min or hourly)
+   - **Vehicles**: vehicle SoC % (optional)
+3. Each picker shows the live value of the entity. Click **Save Settings**.
 
 ## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
 

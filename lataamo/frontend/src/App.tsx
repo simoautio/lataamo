@@ -27,7 +27,21 @@ function applyTheme(mode: ThemeMode) {
 
 export default function App() {
   const { lang, setLang, t } = useI18n();
-  const { snapshot, setSnapshot, wsConnected, error } = useLiveStatus();
+  const { snapshot, setSnapshot, wsConnected, error, ageMs } = useLiveStatus();
+  const [toast, setToast] = useState<string | null>(null);
+
+  // Dashboard actions don't catch their own failures; surface them here instead of failing silently.
+  useEffect(() => {
+    const onReject = (e: PromiseRejectionEvent) =>
+      setToast(e.reason instanceof Error ? e.reason.message : String(e.reason));
+    window.addEventListener("unhandledrejection", onReject);
+    return () => window.removeEventListener("unhandledrejection", onReject);
+  }, []);
+  useEffect(() => {
+    if (!toast) return;
+    const timer = window.setTimeout(() => setToast(null), 8000);
+    return () => window.clearTimeout(timer);
+  }, [toast]);
   const [page, setPage] = useState<Page>("dashboard");
   const [modal, setModal] = useState<ActiveModal>(null);
   const [prices, setPrices] = useState<PricesResponse | null>(null);
@@ -72,6 +86,9 @@ export default function App() {
     }, 60_000);
     return () => window.clearInterval(timer);
   }, [refreshAuxiliary]);
+
+  const staleAfterMs = Math.max(30, 3 * (settings?.control.tick_interval_s ?? 5)) * 1000;
+  const stale = snapshot !== null && ageMs > staleAfterMs;
 
   const switchLang = (next: Lang) => {
     setLang(next);
@@ -206,8 +223,14 @@ export default function App() {
           </div>
         )}
 
+        {stale && (
+          <div role="status" className="mb-4 rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm text-amber-700 dark:text-amber-300">
+            {t.app.staleData}
+          </div>
+        )}
+
         {page === "dashboard" && snapshot && (
-          <div className="space-y-5">
+          <div className={`space-y-5 transition-opacity ${stale ? "opacity-50" : ""}`}>
             {snapshot.shadow_mode && <div role="status" className="evcc-card rounded-xl border border-amber-400 px-4 py-3 text-sm">
               {lang==="fi" ? "Varjotila · Lataamo ei ohjaa laitteita" : "Shadow mode · All control decisions are simulated"}
             </div>}
@@ -251,6 +274,18 @@ export default function App() {
           />
         )}
       </main>
+
+      {toast && (
+        <div
+          role="alert"
+          className="fixed inset-x-3 bottom-4 z-50 mx-auto max-w-md rounded-xl border border-rose-500/50 bg-[var(--evcc-surface)] px-4 py-3 text-sm text-rose-600 shadow-lg dark:text-rose-300"
+        >
+          <button type="button" onClick={() => setToast(null)} aria-label="Close" className="float-right ml-3 opacity-70">
+            ×
+          </button>
+          {t.app.actionFailed}: {toast}
+        </div>
+      )}
 
       {/* Interactive evcc Modals */}
       {modal === "plan" && settings && (

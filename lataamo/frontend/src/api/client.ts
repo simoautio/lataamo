@@ -29,7 +29,16 @@ async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
   });
   if (!res.ok) {
     const text = await res.text();
-    throw new Error(`API ${res.status}: ${text}`);
+    let message = text || `HTTP ${res.status}`;
+    try {
+      const { detail } = JSON.parse(text);
+      if (typeof detail === "string") message = detail;
+      else if (Array.isArray(detail))
+        message = detail.map((d) => `${(d.loc ?? []).slice(-1)[0] ?? ""}: ${d.msg}`).join("; ");
+    } catch {
+      // not JSON: keep the raw text
+    }
+    throw new Error(message);
   }
   return res.json() as Promise<T>;
 }

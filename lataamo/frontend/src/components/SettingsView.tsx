@@ -20,6 +20,7 @@ import {
 import { api } from "../api/client";
 import { formatDuration } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
+import { NumberField } from "./NumberField";
 import { EntityPicker } from "./EntityPicker";
 import type { Lang } from "../i18n/translations";
 import type {
@@ -48,6 +49,8 @@ export function SettingsView({
   const [form, setForm] = useState<AppSettings | null>(null);
   const [saving, setSaving] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [validation, setValidation] = useState<HaValidationResult | null>(null);
   const [validating, setValidating] = useState(false);
   const [haEntities, setHaEntities] = useState<HaEntityItem[]>([]);
@@ -69,12 +72,15 @@ export function SettingsView({
   }, []);
 
   useEffect(() => {
-    api.getSettings().then((s) => {
-      setForm(s);
-      if (s.home_assistant.enabled && s.home_assistant.url) {
-        loadHaEntities(s.home_assistant.url, s.home_assistant.token);
-      }
-    });
+    api
+      .getSettings()
+      .then((s) => {
+        setForm(s);
+        if (s.home_assistant.enabled && s.home_assistant.url) {
+          loadHaEntities(s.home_assistant.url, s.home_assistant.token);
+        }
+      })
+      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
   }, [loadHaEntities]);
 
   const loadLogs = useCallback(async (cat: string) => {
@@ -93,7 +99,11 @@ export function SettingsView({
   }, [tab, logCategory, loadLogs]);
 
   if (!form) {
-    return <div className="py-12 text-center text-sm text-slate-400">{t.settings.loading}</div>;
+    return (
+      <div role={loadError ? "alert" : undefined} className={`py-12 text-center text-sm ${loadError ? "text-rose-500" : "text-slate-400"}`}>
+        {loadError ? `${t.app.backendError}: ${loadError}` : t.settings.loading}
+      </div>
+    );
   }
 
   const save = async () => {
@@ -104,8 +114,10 @@ export function SettingsView({
       setForm(updated);
       onSettingsSaved(updated);
       setSavedMsg(t.settings.savedMsg);
+      setSaveFailed(false);
     } catch (err) {
-      setSavedMsg(err instanceof Error ? err.message : t.settings.saveFailed);
+      setSavedMsg(`${t.settings.saveFailed}: ${err instanceof Error ? err.message : String(err)}`);
+      setSaveFailed(true);
     } finally {
       setSaving(false);
     }
@@ -281,7 +293,14 @@ export function SettingsView({
       </div>
 
       {savedMsg && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-2.5 text-xs text-emerald-600 dark:text-emerald-300">
+        <div
+          role={saveFailed ? "alert" : "status"}
+          className={`rounded-xl border px-4 py-2.5 text-xs ${
+            saveFailed
+              ? "border-rose-500/40 bg-rose-500/10 text-rose-600 dark:text-rose-300"
+              : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
+          }`}
+        >
           {savedMsg}
         </div>
       )}
@@ -552,13 +571,12 @@ export function SettingsView({
                   <label className="mb-1 block text-xs text-slate-500">
                     {fi ? "Kapasiteetti (kWh)" : "Capacity (kWh)"}
                   </label>
-                  <input
-                    type="number"
+                  <NumberField
                     value={form.battery.capacity_kwh}
-                    onChange={(e) =>
+                    onChange={(v) =>
                       setForm({
                         ...form,
-                        battery: { ...form.battery, capacity_kwh: Number(e.target.value) },
+                        battery: { ...form.battery, capacity_kwh: v },
                       })
                     }
                     className={inputCls}
@@ -607,15 +625,14 @@ export function SettingsView({
                 <label className="mb-1 block text-xs text-slate-500">
                   {t.settings.charger.minCurrent}
                 </label>
-                <input
-                  type="number"
+                <NumberField
                   min={6}
                   max={16}
                   value={form.charger.min_current_a}
-                  onChange={(e) =>
+                  onChange={(v) =>
                     setForm({
                       ...form,
-                      charger: { ...form.charger, min_current_a: Number(e.target.value) },
+                      charger: { ...form.charger, min_current_a: v },
                     })
                   }
                   className={inputCls}
@@ -625,15 +642,14 @@ export function SettingsView({
                 <label className="mb-1 block text-xs text-slate-500">
                   {t.settings.charger.maxCurrent}
                 </label>
-                <input
-                  type="number"
+                <NumberField
                   min={6}
                   max={32}
                   value={form.charger.max_current_a}
-                  onChange={(e) =>
+                  onChange={(v) =>
                     setForm({
                       ...form,
-                      charger: { ...form.charger, max_current_a: Number(e.target.value) },
+                      charger: { ...form.charger, max_current_a: v },
                     })
                   }
                   className={inputCls}
@@ -748,16 +764,15 @@ export function SettingsView({
                 <label className="mb-1 block text-xs text-slate-500">
                   {t.settings.charger.meterInterval}
                 </label>
-                <input
-                  type="number"
+                <NumberField
                   min={5}
                   max={120}
                   aria-label={t.settings.charger.meterInterval}
                   value={form.charger.ocpp_meter_interval_s}
-                  onChange={(e) =>
+                  onChange={(v) =>
                     setForm({
                       ...form,
-                      charger: { ...form.charger, ocpp_meter_interval_s: Number(e.target.value) },
+                      charger: { ...form.charger, ocpp_meter_interval_s: v },
                     })
                   }
                   className={inputCls}
@@ -966,12 +981,11 @@ export function SettingsView({
                   <label className="mb-1 block text-xs text-slate-500">
                     {fi ? "Akun kapasiteetti (kWh)" : "Battery Capacity (kWh)"}
                   </label>
-                  <input
-                    type="number"
+                  <NumberField
                     value={veh.capacity_kwh}
-                    onChange={(e) => {
+                    onChange={(v) => {
                       const next = [...form.vehicles];
-                      next[idx] = { ...veh, capacity_kwh: Number(e.target.value) };
+                      next[idx] = { ...veh, capacity_kwh: v };
                       setForm({ ...form, vehicles: next });
                     }}
                     className={inputCls}
@@ -981,14 +995,13 @@ export function SettingsView({
                   <label className="mb-1 block text-xs text-slate-500">
                     {fi ? "Vähimmäisvaraus (Min SoC %)" : "Emergency Min SoC (%)"}
                   </label>
-                  <input
-                    type="number"
+                  <NumberField
                     min={0}
                     max={80}
                     value={veh.min_soc_pct}
-                    onChange={(e) => {
+                    onChange={(v) => {
                       const next = [...form.vehicles];
-                      next[idx] = { ...veh, min_soc_pct: Number(e.target.value) };
+                      next[idx] = { ...veh, min_soc_pct: v };
                       setForm({ ...form, vehicles: next });
                     }}
                     className={inputCls}
@@ -998,14 +1011,13 @@ export function SettingsView({
                   <label className="mb-1 block text-xs text-slate-500">
                     {fi ? "Oletuslatausraja (Limit SoC %)" : "Default Limit SoC (%)"}
                   </label>
-                  <input
-                    type="number"
+                  <NumberField
                     min={20}
                     max={100}
                     value={veh.limit_soc_pct}
-                    onChange={(e) => {
+                    onChange={(v) => {
                       const next = [...form.vehicles];
-                      next[idx] = { ...veh, limit_soc_pct: Number(e.target.value) };
+                      next[idx] = { ...veh, limit_soc_pct: v };
                       setForm({ ...form, vehicles: next });
                     }}
                     className={inputCls}
@@ -1111,11 +1123,10 @@ export function SettingsView({
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-500">{t.settings.site.mainFuse}</label>
-            <input
-              type="number"
+            <NumberField
               value={form.site.main_fuse_a}
-              onChange={(e) =>
-                setForm({ ...form, site: { ...form.site, main_fuse_a: Number(e.target.value) } })
+              onChange={(v) =>
+                setForm({ ...form, site: { ...form.site, main_fuse_a: v } })
               }
               className={inputCls}
             />
@@ -1124,14 +1135,13 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.site.safetyMargin}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="0.01"
               value={form.site.fuse_safety_margin}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  site: { ...form.site, fuse_safety_margin: Number(e.target.value) },
+                  site: { ...form.site, fuse_safety_margin: v },
                 })
               }
               className={inputCls}
@@ -1141,13 +1151,12 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.site.failsafeCurrent}
             </label>
-            <input
-              type="number"
+            <NumberField
               value={form.site.failsafe_current_a}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  site: { ...form.site, failsafe_current_a: Number(e.target.value) },
+                  site: { ...form.site, failsafe_current_a: v },
                 })
               }
               className={inputCls}
@@ -1155,13 +1164,12 @@ export function SettingsView({
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-500">{t.settings.site.enableDelay}</label>
-            <input
-              type="number"
+            <NumberField
               value={form.control.enable_delay_s}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  control: { ...form.control, enable_delay_s: Number(e.target.value) },
+                  control: { ...form.control, enable_delay_s: v },
                 })
               }
               className={inputCls}
@@ -1169,13 +1177,12 @@ export function SettingsView({
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-500">{t.settings.site.disableDelay}</label>
-            <input
-              type="number"
+            <NumberField
               value={form.control.disable_delay_s}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  control: { ...form.control, disable_delay_s: Number(e.target.value) },
+                  control: { ...form.control, disable_delay_s: v },
                 })
               }
               className={inputCls}
@@ -1183,13 +1190,12 @@ export function SettingsView({
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-500">{t.settings.site.fuseRecovery}</label>
-            <input
-              type="number"
+            <NumberField
               value={form.control.fuse_recovery_delay_s}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  control: { ...form.control, fuse_recovery_delay_s: Number(e.target.value) },
+                  control: { ...form.control, fuse_recovery_delay_s: v },
                 })
               }
               className={inputCls}
@@ -1199,16 +1205,15 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.site.solarConfidence}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="0.05"
               min={0.1}
               max={1.0}
               value={form.smart.solar_forecast_confidence}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  smart: { ...form.smart, solar_forecast_confidence: Number(e.target.value) },
+                  smart: { ...form.smart, solar_forecast_confidence: v },
                 })
               }
               className={inputCls}
@@ -1218,15 +1223,14 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.site.expectedBaseload}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="50"
               min={0}
               value={form.smart.expected_house_baseload_w}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  smart: { ...form.smart, expected_house_baseload_w: Number(e.target.value) },
+                  smart: { ...form.smart, expected_house_baseload_w: v },
                 })
               }
               className={inputCls}
@@ -1248,14 +1252,13 @@ export function SettingsView({
         <section className="evcc-card grid gap-4 rounded-2xl p-5 sm:grid-cols-2 lg:grid-cols-3">
           <div>
             <label className="mb-1 block text-xs text-slate-500">{t.settings.tariff.dayTransfer}</label>
-            <input
-              type="number"
+            <NumberField
               step="0.01"
               value={form.tariff.grid_transfer_day_c}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  tariff: { ...form.tariff, grid_transfer_day_c: Number(e.target.value) },
+                  tariff: { ...form.tariff, grid_transfer_day_c: v },
                 })
               }
               className={inputCls}
@@ -1265,14 +1268,13 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.tariff.nightTransfer}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="0.01"
               value={form.tariff.grid_transfer_night_c}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  tariff: { ...form.tariff, grid_transfer_night_c: Number(e.target.value) },
+                  tariff: { ...form.tariff, grid_transfer_night_c: v },
                 })
               }
               className={inputCls}
@@ -1282,14 +1284,13 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.tariff.electricityTax}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="0.01"
               value={form.tariff.electricity_tax_c}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  tariff: { ...form.tariff, electricity_tax_c: Number(e.target.value) },
+                  tariff: { ...form.tariff, electricity_tax_c: v },
                 })
               }
               className={inputCls}
@@ -1299,14 +1300,13 @@ export function SettingsView({
             <label className="mb-1 block text-xs text-slate-500">
               {t.settings.tariff.supplierMargin}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="0.01"
               value={form.tariff.supplier_margin_c}
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
-                  tariff: { ...form.tariff, supplier_margin_c: Number(e.target.value) },
+                  tariff: { ...form.tariff, supplier_margin_c: v },
                 })
               }
               className={inputCls}
@@ -1314,12 +1314,11 @@ export function SettingsView({
           </div>
           <div>
             <label className="mb-1 block text-xs text-slate-500">{t.settings.tariff.vat}</label>
-            <input
-              type="number"
+            <NumberField
               step="0.1"
               value={form.tariff.vat_percent}
-              onChange={(e) =>
-                setForm({ ...form, tariff: { ...form.tariff, vat_percent: Number(e.target.value) } })
+              onChange={(v) =>
+                setForm({ ...form, tariff: { ...form.tariff, vat_percent: v } })
               }
               className={inputCls}
             />
@@ -1352,21 +1351,20 @@ export function SettingsView({
                   ? "Kiinteä myyntihinta (snt/kWh)"
                   : "Fixed Feed-in Price (c/kWh)"}
             </label>
-            <input
-              type="number"
+            <NumberField
               step="0.05"
               value={
                 form.tariff.feedin_mode === "spot"
                   ? form.tariff.feedin_deduction_c
                   : form.tariff.feedin_fixed_c
               }
-              onChange={(e) =>
+              onChange={(v) =>
                 setForm({
                   ...form,
                   tariff:
                     form.tariff.feedin_mode === "spot"
-                      ? { ...form.tariff, feedin_deduction_c: Number(e.target.value) }
-                      : { ...form.tariff, feedin_fixed_c: Number(e.target.value) },
+                      ? { ...form.tariff, feedin_deduction_c: v }
+                      : { ...form.tariff, feedin_fixed_c: v },
                 })
               }
               className={inputCls}
@@ -1437,11 +1435,10 @@ export function SettingsView({
             </div>
             <div>
               <label className="mb-1 block text-xs text-slate-500">{t.settings.mqtt.port}</label>
-              <input
-                type="number"
+              <NumberField
                 value={form.mqtt.port}
-                onChange={(e) =>
-                  setForm({ ...form, mqtt: { ...form.mqtt, port: Number(e.target.value) } })
+                onChange={(v) =>
+                  setForm({ ...form, mqtt: { ...form.mqtt, port: v } })
                 }
                 className={inputCls}
               />

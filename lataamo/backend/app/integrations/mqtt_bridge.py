@@ -30,7 +30,7 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
         "name": "Lataamo Smart EV Charger",
         "manufacturer": "Lataamo",
         "model": "Smart EV Controller (OCPP)",
-        "sw_version": "0.4.3",
+        "sw_version": "0.4.4",
     }
 
     def common(obj_id: str, name: str) -> dict[str, Any]:

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.4
+- The dashboard dims and shows a notice when the controller has not sent an update for a while, instead of showing old values as live. Reconnects back off up to 30 seconds, and a silent connection (for example after a phone sleeps) is reopened.
+- Failed dashboard actions show an error message instead of failing silently. Settings shows load and save errors in red with a readable reason.
+- The max current and minimum SoC sliders save once on release instead of on every step.
+- Number fields in Settings accept a decimal comma, and clearing a field no longer saves 0.
+
 ## 0.4.3
 - Upgrading no longer fails to start when a stored setting breaks a newer validation rule. The invalid setting is reset to its default and logged.
 - Spot prices in €/MWh are converted correctly. Without a unit, the unit is now judged from the whole price series, so very cheap c/kWh hours are no longer multiplied by 100.

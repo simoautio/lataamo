@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState, type ChangeEvent } from "react";
 import {
   Battery,
   CalendarClock,
@@ -39,6 +39,12 @@ export function LoadpointCard({
 
   const vehicles = settings?.vehicles ?? [];
   const activeVehicle = snapshot.active_vehicle;
+  const maxCurrent = useDraft(settings?.charger.max_current_a ?? 16, async (v) =>
+    onUpdated(await api.updateVehicleLimits({ max_current_a: v }))
+  );
+  const minSoc = useDraft(activeVehicle?.min_soc_pct ?? 0, async (v) =>
+    onUpdated(await api.updateVehicleLimits({ min_soc_pct: v }))
+  );
   const isMock = snapshot.charger.protocol_version === "mock";
   const batEnabled = Boolean(settings?.battery.enabled);
   const batBoost = Boolean(settings?.battery.boost_active);
@@ -303,7 +309,7 @@ export function LoadpointCard({
                 <span className="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>{fi ? "Maksimivirta" : "Max Current"}</span>
                   <strong className="text-slate-900 dark:text-slate-100">
-                    {settings.charger.max_current_a} A
+                    {maxCurrent.value} A
                   </strong>
                 </span>
                 <input
@@ -311,10 +317,7 @@ export function LoadpointCard({
                   min={6}
                   max={32}
                   step={1}
-                  value={settings.charger.max_current_a}
-                  onChange={async (e) => {
-                    onUpdated(await api.updateVehicleLimits({ max_current_a: Number(e.target.value) }));
-                  }}
+                  {...maxCurrent}
                   className="accent-emerald-500"
                 />
               </label>
@@ -323,7 +326,7 @@ export function LoadpointCard({
                 <span className="flex justify-between text-slate-500 dark:text-slate-400">
                   <span>{fi ? "Vähimmäisvaraus (Min SoC)" : "Emergency Min SoC"}</span>
                   <strong className="text-slate-900 dark:text-slate-100">
-                    {activeVehicle?.min_soc_pct ?? 0}%
+                    {minSoc.value}%
                   </strong>
                 </span>
                 <input
@@ -331,10 +334,7 @@ export function LoadpointCard({
                   min={0}
                   max={60}
                   step={5}
-                  value={activeVehicle?.min_soc_pct ?? 0}
-                  onChange={async (e) => {
-                    onUpdated(await api.updateVehicleLimits({ min_soc_pct: Number(e.target.value) }));
-                  }}
+                  {...minSoc}
                   className="accent-rose-500"
                 />
               </label>
@@ -416,4 +416,25 @@ export function LoadpointCard({
       </button>
     </section>
   );
+}
+
+/** Slider state that saves once on release instead of on every step. */
+function useDraft(saved: number, save: (value: number) => Promise<unknown>) {
+  const [draft, setDraft] = useState<number | null>(null);
+  useEffect(() => setDraft(null), [saved]);
+  const commit = () => {
+    if (draft === null) return;
+    if (draft === saved) return setDraft(null);
+    save(draft).catch((err) => {
+      setDraft(null);
+      throw err; // surfaces in the app-level error toast
+    });
+  };
+  return {
+    value: draft ?? saved,
+    onChange: (e: ChangeEvent<HTMLInputElement>) => setDraft(Number(e.target.value)),
+    onPointerUp: commit,
+    onKeyUp: commit,
+    onBlur: commit,
+  };
 }

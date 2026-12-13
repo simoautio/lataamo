@@ -13,6 +13,8 @@ export const translations = {
       wsReconnectingTitle: "Reconnecting...",
       backendError: "Backend connection issue",
       connecting: "Connecting to Lataamo controller...",
+      staleData: "No live update from the controller. Values shown may be out of date.",
+      actionFailed: "Action failed",
     },
     energy: {
       title: "Live Energy Flow",
@@ -246,6 +248,8 @@ export const translations = {
       wsReconnectingTitle: "Yhdistetään uudelleen...",
       backendError: "Yhteysvirhe taustapalveluun",
       connecting: "Yhdistetään Lataamo-ohjaimeen...",
+      staleData: "Ohjaimelta ei tule päivityksiä. Näytetyt arvot voivat olla vanhentuneita.",
+      actionFailed: "Toiminto epäonnistui",
     },
     energy: {
       title: "Reaaliaikainen energiavirta",

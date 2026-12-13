@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import {
   Battery,
   Car,
@@ -20,20 +20,19 @@ import { useI18n } from "../i18n/I18nContext";
 import { NumberField } from "./NumberField";
 import { EntityPicker } from "./EntityPicker";
 import { Field, inputCls } from "./settings/Field";
+import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { OcppSettings } from "./settings/OcppSettings";
 import type { Lang } from "../i18n/translations";
 import type {
   AppSettings,
   ChargerDriverType,
-  HaEntityItem,
   HaValidationResult,
   LiveSnapshot,
   ThemeMode,
 } from "../types/api";
 
 type Tab = "ha" | "charger" | "vehicles" | "site" | "tariff" | "mqtt" | "logs";
-type Section = Exclude<keyof AppSettings, "vehicles">;
 
 export function SettingsView({
   snapshot,
@@ -48,40 +47,15 @@ export function SettingsView({
   const { t, lang, setLang } = useI18n();
   const fi = lang === "fi";
   const [tab, setTab] = useState<Tab>("ha");
-  const [form, setForm] = useState<AppSettings | null>(null);
-  const [saving, setSaving] = useState(false);
+  const {
+    form, loadError, patch, setVehicles, save, saving, error,
+    entities: haEntities, reloadEntities: loadHaEntities, applySuggestions,
+  } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const [loadError, setLoadError] = useState<string | null>(null);
   const [validation, setValidation] = useState<HaValidationResult | null>(null);
   const [validating, setValidating] = useState(false);
-  const [haEntities, setHaEntities] = useState<HaEntityItem[]>([]);
   const [detecting, setDetecting] = useState(false);
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
-
-  const patch = <K extends Section>(section: K, partial: Partial<AppSettings[K]>) =>
-    setForm((f) => f && { ...f, [section]: { ...f[section], ...partial } });
-
-  const loadHaEntities = useCallback(async (url?: string, token?: string) => {
-    try {
-      const res = await api.listHaEntities(url, token);
-      setHaEntities(res.entities || []);
-    } catch {
-      setHaEntities([]);
-    }
-  }, []);
-
-  useEffect(() => {
-    api
-      .getSettings()
-      .then((s) => {
-        setForm(s);
-        if (s.home_assistant.enabled && s.home_assistant.url) {
-          loadHaEntities(s.home_assistant.url, s.home_assistant.token);
-        }
-      })
-      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
-  }, [loadHaEntities]);
 
   if (!form) {
     return (
@@ -91,22 +65,16 @@ export function SettingsView({
     );
   }
 
-  const save = async () => {
-    setSaving(true);
+  const doSave = async () => {
     setSavedMsg(null);
-    try {
-      const updated = await api.saveSettings(form);
-      setForm(updated);
+    const updated = await save();
+    if (updated) {
       onSettingsSaved(updated);
       setSavedMsg(t.settings.savedMsg);
-      setSaveFailed(false);
-    } catch (err) {
-      setSavedMsg(`${t.settings.saveFailed}: ${err instanceof Error ? err.message : String(err)}`);
-      setSaveFailed(true);
-    } finally {
-      setSaving(false);
     }
   };
+  const saveFailed = !!error;
+  const statusMsg = error ? `${t.settings.saveFailed}: ${error}` : savedMsg;
 
   const validateHa = async () => {
     setValidating(true);
@@ -139,43 +107,15 @@ export function SettingsView({
       await loadHaEntities(form.home_assistant.url, form.home_assistant.token);
       const res = await api.autodetectHaEntities(form.home_assistant.url, form.home_assistant.token);
       const s = res.suggestions || {};
-      const count = Object.keys(s).length;
-      if (count === 0) {
-        setDetectMsg(
-          fi
-            ? "Ei löydetty uusia sensoreita — tarkista HA-yhteys tai valitse listasta."
-            : "No sensors auto-detected — check HA connection or pick from the dropdown."
-        );
-        return;
-      }
-      setForm({
-        ...form,
-        home_assistant: {
-          ...form.home_assistant,
-          price_entity: s.price_entity || form.home_assistant.price_entity,
-          solar_forecast_entity: s.solar_forecast_entity || form.home_assistant.solar_forecast_entity,
-          solar_forecast_tomorrow_entity:
-            s.solar_forecast_tomorrow_entity || form.home_assistant.solar_forecast_tomorrow_entity,
-          grid_power_entity: s.grid_power_entity || form.home_assistant.grid_power_entity,
-          phase_l1_current_entity:
-            s.phase_l1_current_entity || form.home_assistant.phase_l1_current_entity,
-          phase_l2_current_entity:
-            s.phase_l2_current_entity || form.home_assistant.phase_l2_current_entity,
-          phase_l3_current_entity:
-            s.phase_l3_current_entity || form.home_assistant.phase_l3_current_entity,
-          solar_power_entity: s.solar_power_entity || form.home_assistant.solar_power_entity,
-          co2_entity: s.co2_entity || form.home_assistant.co2_entity,
-        },
-        battery: {
-          ...form.battery,
-          soc_entity: s.battery_soc_entity || form.battery.soc_entity,
-          power_entity: s.battery_power_entity || form.battery.power_entity,
-        },
-      });
+      const count = applySuggestions(s);
       setDetectMsg(
-        fi
-          ? `Löydettiin ${count} sensoria automaattisesti! Tarkista ja tallenna asetukset.`
-          : `Auto-detected ${count} Home Assistant sensors! Review and click Save.`
+        count === 0
+          ? fi
+            ? "Ei löydetty uusia sensoreita — tarkista HA-yhteys tai valitse listasta."
+            : "No new sensors auto-detected — check HA connection or pick from the dropdown."
+          : fi
+            ? `Löydettiin ${count} sensoria automaattisesti! Tarkista ja tallenna asetukset.`
+            : `Auto-detected ${count} Home Assistant sensors! Review and click Save.`
       );
     } finally {
       setDetecting(false);
@@ -184,26 +124,23 @@ export function SettingsView({
 
   const addVehicle = () => {
     const id = `ev-${Date.now()}`;
-    setForm({
-      ...form,
-      vehicles: [
-        ...form.vehicles,
-        {
+    setVehicles([
+      ...form.vehicles,
+      {
           id,
-          name: fi ? "Uusi sähköauto" : "New EV",
-          icon: "car",
-          capacity_kwh: 64,
-          soc_entity: "",
-          range_entity: "",
-          odometer_entity: "",
-          min_soc_pct: 0,
-          limit_soc_pct: 80,
-          default_mode: null,
-          min_current_a: null,
-          max_current_a: null,
-        },
-      ],
-    });
+        name: fi ? "Uusi sähköauto" : "New EV",
+        icon: "car",
+        capacity_kwh: 64,
+        soc_entity: "",
+        range_entity: "",
+        odometer_entity: "",
+        min_soc_pct: 0,
+        limit_soc_pct: 80,
+        default_mode: null,
+        min_current_a: null,
+        max_current_a: null,
+    },
+    ]);
   };
 
   const tabs: { id: Tab; label: string; icon: React.ReactNode }[] = [
@@ -246,7 +183,7 @@ export function SettingsView({
         <button
           type="button"
           disabled={saving}
-          onClick={save}
+          onClick={doSave}
           className="flex items-center gap-2 rounded-full bg-sky-700 px-4 py-2.5 text-xs font-semibold text-white hover:bg-sky-800 disabled:opacity-50"
         >
           <Save className="h-4 w-4" />
@@ -254,7 +191,7 @@ export function SettingsView({
         </button>
       </div>
 
-      {savedMsg && (
+      {statusMsg && (
         <div
           role={saveFailed ? "alert" : "status"}
           className={`rounded-xl border px-4 py-2.5 text-xs ${
@@ -263,7 +200,7 @@ export function SettingsView({
               : "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300"
           }`}
         >
-          {savedMsg}
+          {statusMsg}
         </div>
       )}
 
@@ -620,10 +557,7 @@ export function SettingsView({
                   <button
                     type="button"
                     onClick={() =>
-                      setForm({
-                        ...form,
-                        vehicles: form.vehicles.filter((v) => v.id !== veh.id),
-                      })
+                      setVehicles(form.vehicles.filter((v) => v.id !== veh.id))
                     }
                     className="text-rose-500 hover:text-rose-400"
                   >
@@ -639,7 +573,7 @@ export function SettingsView({
                     onChange={(e) => {
                       const next = [...form.vehicles];
                       next[idx] = { ...veh, name: e.target.value };
-                      setForm({ ...form, vehicles: next });
+                      setVehicles(next);
                     }}
                     className={inputCls}
                   />
@@ -650,7 +584,7 @@ export function SettingsView({
                     onChange={(v) => {
                       const next = [...form.vehicles];
                       next[idx] = { ...veh, capacity_kwh: v };
-                      setForm({ ...form, vehicles: next });
+                      setVehicles(next);
                     }}
                     className={inputCls}
                   />
@@ -663,7 +597,7 @@ export function SettingsView({
                     onChange={(v) => {
                       const next = [...form.vehicles];
                       next[idx] = { ...veh, min_soc_pct: v };
-                      setForm({ ...form, vehicles: next });
+                      setVehicles(next);
                     }}
                     className={inputCls}
                   />
@@ -676,7 +610,7 @@ export function SettingsView({
                     onChange={(v) => {
                       const next = [...form.vehicles];
                       next[idx] = { ...veh, limit_soc_pct: v };
-                      setForm({ ...form, vehicles: next });
+                      setVehicles(next);
                     }}
                     className={inputCls}
                   />
@@ -690,7 +624,7 @@ export function SettingsView({
                   onChange={(v) => {
                     const next = [...form.vehicles];
                     next[idx] = { ...veh, soc_entity: v };
-                    setForm({ ...form, vehicles: next });
+                    setVehicles(next);
                   }}
                   entities={haEntities}
                   categories={["battery_soc", "sensor"]}
@@ -702,7 +636,7 @@ export function SettingsView({
                   onChange={(v) => {
                     const next = [...form.vehicles];
                     next[idx] = { ...veh, range_entity: v };
-                    setForm({ ...form, vehicles: next });
+                    setVehicles(next);
                   }}
                   entities={haEntities}
                   categories={["distance", "sensor"]}
@@ -714,7 +648,7 @@ export function SettingsView({
                   onChange={(v) => {
                     const next = [...form.vehicles];
                     next[idx] = { ...veh, odometer_entity: v };
-                    setForm({ ...form, vehicles: next });
+                    setVehicles(next);
                   }}
                   entities={haEntities}
                   categories={["distance", "sensor"]}

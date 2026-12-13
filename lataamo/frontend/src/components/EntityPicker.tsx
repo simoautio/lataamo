@@ -1,5 +1,7 @@
-import { useMemo, useState } from "react";
+import { useId, useMemo, useState } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
+import { useI18n } from "../i18n/I18nContext";
+import { RequiredMark } from "./settings/Field";
 import type { HaEntityItem } from "../types/api";
 
 export function EntityPicker({
@@ -9,6 +11,8 @@ export function EntityPicker({
   entities,
   categories,
   placeholder,
+  help,
+  required,
 }: {
   label: string;
   value: string;
@@ -16,9 +20,15 @@ export function EntityPicker({
   entities: HaEntityItem[];
   categories?: string[];
   placeholder?: string;
+  help?: string;
+  required?: boolean;
 }) {
+  const { t } = useI18n();
+  const id = useId();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+
+  const match = value ? entities.find((e) => e.entity_id === value) : undefined;
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -37,9 +47,13 @@ export function EntityPicker({
 
   return (
     <div className="relative">
-      <label className="mb-1 block text-xs text-slate-500 dark:text-slate-400">{label}</label>
+      <label htmlFor={id} className="mb-1 block text-xs text-slate-500 dark:text-slate-400">
+        {label}
+        {required && <RequiredMark />}
+      </label>
       <div className="relative flex items-center">
         <input
+          id={id}
           value={value}
           onChange={(e) => {
             onChange(e.target.value);
@@ -73,6 +87,17 @@ export function EntityPicker({
         </div>
       </div>
 
+      {match ? (
+        <p className="mt-1 text-caption text-emerald-600 dark:text-emerald-400">
+          {t.settings.liveValue}: {match.state} {match.unit}
+        </p>
+      ) : value && entities.length > 0 ? (
+        <p className="mt-1 text-caption text-amber-600 dark:text-amber-400">
+          {t.settings.entityNotFound}
+        </p>
+      ) : null}
+      {help && <p className="mt-1 text-caption text-slate-500">{help}</p>}
+
       {open && entities.length > 0 && (
         <div className="evcc-card absolute right-0 left-0 z-30 mt-1 max-h-60 overflow-y-auto rounded-xl p-1.5 shadow-xl">
           <div className="evcc-inset mb-1.5 flex items-center gap-1.5 rounded-lg px-2 py-1">
@@ -81,12 +106,12 @@ export function EntityPicker({
               autoFocus
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Filter HA entities..."
+              placeholder={t.settings.entityFilter}
               className="w-full bg-transparent text-xs focus:outline-none"
             />
           </div>
           {filtered.length === 0 ? (
-            <div className="px-2 py-3 text-center text-xs text-slate-500">No matching entities</div>
+            <div className="px-2 py-3 text-center text-xs text-slate-500">{t.settings.entityNoMatch}</div>
           ) : (
             filtered.map((item) => (
               <button

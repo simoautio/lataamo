@@ -1,0 +1,114 @@
+import { useCallback, useEffect, useState } from "react";
+import { api } from "../../api/client";
+import type { AppSettings, HaEntityItem, SetupHints, VehicleProfile } from "../../types/api";
+
+export type Section = Exclude<keyof AppSettings, "vehicles">;
+export type Patch = <K extends Section>(section: K, partial: Partial<AppSettings[K]>) => void;
+export type SectionProps = {
+  form: AppSettings;
+  patch: Patch;
+  entities: HaEntityItem[];
+  wizard?: boolean;
+};
+
+/** Autodetect suggestion key -> form field. */
+export const SUGGESTION_FIELDS: Record<string, [Section, string]> = {
+  price_entity: ["home_assistant", "price_entity"],
+  solar_forecast_entity: ["home_assistant", "solar_forecast_entity"],
+  solar_forecast_tomorrow_entity: ["home_assistant", "solar_forecast_tomorrow_entity"],
+  grid_power_entity: ["home_assistant", "grid_power_entity"],
+  phase_l1_current_entity: ["home_assistant", "phase_l1_current_entity"],
+  phase_l2_current_entity: ["home_assistant", "phase_l2_current_entity"],
+  phase_l3_current_entity: ["home_assistant", "phase_l3_current_entity"],
+  solar_power_entity: ["home_assistant", "solar_power_entity"],
+  co2_entity: ["home_assistant", "co2_entity"],
+  battery_soc_entity: ["battery", "soc_entity"],
+  battery_power_entity: ["battery", "power_entity"],
+};
+
+const NO_HINTS: SetupHints = { time_zone: null, lan_host: null };
+
+/** Settings form state shared by the Settings page and the setup wizard. */
+export function useSettingsForm() {
+  const [form, setForm] = useState<AppSettings | null>(null);
+  const [saved, setSaved] = useState<AppSettings | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [entities, setEntities] = useState<HaEntityItem[]>([]);
+  const [hints, setHints] = useState<SetupHints>(NO_HINTS);
+
+  const reloadEntities = useCallback(async (url?: string, token?: string) => {
+    try {
+      const res = await api.listHaEntities(url, token);
+      setEntities(res.entities || []);
+    } catch {
+      setEntities([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    api
+      .getSettings()
+      .then((s) => {
+        setForm(s);
+        setSaved(s);
+        if (s.home_assistant.enabled && s.home_assistant.url) {
+          void reloadEntities(s.home_assistant.url, s.home_assistant.token);
+        }
+      })
+      .catch((err) => setLoadError(err instanceof Error ? err.message : String(err)));
+    api.getHints().then(setHints).catch(() => {});
+  }, [reloadEntities]);
+
+  const patch: Patch = (section, partial) =>
+    setForm((f) => f && { ...f, [section]: { ...f[section], ...partial } });
+
+  const patchVehicle = (id: string, partial: Partial<VehicleProfile>) =>
+    setForm(
+      (f) => f && { ...f, vehicles: f.vehicles.map((v) => (v.id === id ? { ...v, ...partial } : v)) },
+    );
+
+  const setVehicles = (vehicles: VehicleProfile[]) => setForm((f) => f && { ...f, vehicles });
+
+  const save = async (next: AppSettings | null = form): Promise<AppSettings | null> => {
+    if (!next) return null;
+    setSaving(true);
+    setError(null);
+    try {
+      const updated = await api.saveSettings(next);
+      setSaved(updated);
+      // Keep edits made while the request was in flight.
+      setForm((f) => (f === next ? updated : f));
+      return updated;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+      return null;
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  /** Fill only empty fields; returns how many were filled. */
+  const applySuggestions = (s: Record<string, string>, keys?: string[]): number => {
+    if (!form) return 0;
+    let filled = 0;
+    const next: AppSettings = { ...form };
+    for (const key of keys ?? Object.keys(s)) {
+      const target = SUGGESTION_FIELDS[key];
+      if (!target || !s[key]) continue;
+      const [section, field] = target;
+      const current = next[section] as unknown as Record<string, unknown>;
+      if (current[field]) continue;
+      (next as unknown as Record<string, unknown>)[section] = { ...current, [field]: s[key] };
+      filled++;
+    }
+    if (filled) setForm(next);
+    return filled;
+  };
+
+  return {
+    form, saved, loadError, patch, patchVehicle, setVehicles, save, saving, error,
+    entities, reloadEntities, applySuggestions, hints,
+  };
+}

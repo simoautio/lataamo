@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.6
+- Smart mode with a departure plan now also charges from unexpected solar surplus between planned slots. The same start and stop delays as PV mode (60 s and 180 s by default) prevent a passing cloud from switching the charger on and off.
+
 ## 0.4.5
 - The add-on image installs the dependency versions the tests were run with, so a new upstream release can't break an install.
 - `/api/health` reports an error when the control loop stops updating, and the Supervisor watchdog restarts the add-on in that case.

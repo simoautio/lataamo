@@ -292,17 +292,26 @@ class ControlStateMachine:
             }
             immediate_reason = f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {fuse_limit_a}A"
         elif mode == ChargeMode.SMART and plan and (plan.departure_at or plan.is_current_slot_planned):
-            if not plan.is_current_slot_planned:
-                if fuse_limit_a < min_a and plan.target_kwh_remaining > 0:
-                    self.reset_timers()
-                    return make_decision(
-                        ControlState.FUSE_PAUSED,
-                        0,
-                        "Insufficient fuse headroom",
-                        "fuse_paused",
-                        {"headroom_a": fuse_limit_a, "min_a": min_a},
-                        urgent=True,
-                    )
+            # Unforecast solar between planned slots is free: let the PV logic below use it.
+            # Its enable/disable delays keep a passing cloud from toggling the charger.
+            solar_run = math.floor(pv_surplus_a) >= min_a or (
+                prev_state
+                in (ControlState.CHARGING, ControlState.DISABLE_PENDING, ControlState.VEHICLE_FULL)
+                and self._last_charge_source == "pv"
+            )
+            if plan.is_current_slot_planned or solar_run:
+                pass
+            elif fuse_limit_a < min_a and plan.target_kwh_remaining > 0:
+                self.reset_timers()
+                return make_decision(
+                    ControlState.FUSE_PAUSED,
+                    0,
+                    "Insufficient fuse headroom",
+                    "fuse_paused",
+                    {"headroom_a": fuse_limit_a, "min_a": min_a},
+                    urgent=True,
+                )
+            else:
                 self.reset_timers()
                 if plan.next_planned_start:
                     return make_decision(
@@ -323,14 +332,15 @@ class ControlStateMachine:
                 return make_decision(
                     ControlState.CONNECTED_STANDBY, 0, "Plan target reached", "plan_complete"
                 )
-            immediate_wanted = True
-            immediate_target_a = min(
-                fuse_limit_a, plan.amps_by_slot.get(floor_to_slot(now), fuse_limit_a)
-            )
-            immediate_source = "pv" if pv_surplus_a >= immediate_target_a else "price"
-            immediate_params = {"amps": immediate_target_a}
-            immediate_code = "charging_plan_slot"
-            immediate_reason = f"Departure plan at {immediate_target_a}A"
+            if plan.is_current_slot_planned:
+                immediate_wanted = True
+                immediate_target_a = min(
+                    fuse_limit_a, plan.amps_by_slot.get(floor_to_slot(now), fuse_limit_a)
+                )
+                immediate_source = "pv" if pv_surplus_a >= immediate_target_a else "price"
+                immediate_params = {"amps": immediate_target_a}
+                immediate_code = "charging_plan_slot"
+                immediate_reason = f"Departure plan at {immediate_target_a}A"
         # 6b. Home Battery Boost override
         elif (
             settings.battery.enabled

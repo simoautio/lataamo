@@ -269,3 +269,35 @@ def test_single_phase_ev_on_unknown_phase_checks_every_phase() -> None:
     # Not drawing yet: every phase counts until the EV's phase is known.
     house = SiteTelemetry(timestamp=now, grid_power_w=6900.0, grid_phase_currents_a=(5.0, 20.0, 5.0))
     assert sm.compute_fuse_limit_a(settings, house, _charger(phases=1, phase_currents=(0.0, 0.0, 0.0))) == 4
+
+
+def test_smart_plan_uses_unplanned_solar_with_hysteresis() -> None:
+    clock = ManualClock(datetime(2026, 6, 15, 10, 0, tzinfo=UTC))
+    sm = ControlStateMachine()
+    settings = _base_settings(ChargeMode.SMART)
+    plan = ChargePlan(
+        generated_at=clock.now(),
+        departure_at=clock.now() + timedelta(hours=20),
+        is_current_slot_planned=False,
+        next_planned_start=clock.now() + timedelta(hours=14),
+        target_kwh_remaining=10.0,
+    )
+    sunny = SiteTelemetry(timestamp=clock.now(), grid_power_w=-5000.0, solar_power_w=6000.0)
+    cloudy = SiteTelemetry(timestamp=clock.now(), grid_power_w=500.0, solar_power_w=300.0)
+
+    # No surplus: wait for the planned slot as before.
+    assert sm.evaluate(clock.now(), settings, cloudy, _charger(), plan=plan).reason_code == "standby_smart_plan"
+    # Surplus must last enable_delay_s before charging starts.
+    assert sm.evaluate(clock.now(), settings, sunny, _charger(), plan=plan).state == ControlState.ENABLE_PENDING
+    clock.advance(61)
+    d = sm.evaluate(clock.now(), settings, sunny, _charger(), plan=plan)
+    assert d.state == ControlState.CHARGING and d.charge_source == "pv"
+    # A passing cloud holds the minimum current instead of stopping at once.
+    ev = _charger(status=ChargerHardwareStatus.CHARGING, power_w=7 * 230 * 3, offered_a=7)
+    cloudy = SiteTelemetry(timestamp=clock.now(), grid_power_w=4000.0, solar_power_w=1000.0)  # EV mostly from grid
+    clock.advance(5)
+    d = sm.evaluate(clock.now(), settings, cloudy, ev, plan=plan)
+    assert d.state == ControlState.DISABLE_PENDING and d.target_current_a == 6
+    clock.advance(181)
+    d = sm.evaluate(clock.now(), settings, cloudy, ev, plan=plan)
+    assert d.state == ControlState.CONNECTED_STANDBY and d.target_current_a == 0

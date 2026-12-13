@@ -34,12 +34,12 @@ Open **http://localhost:7070** and sign in as `lataamo` with that password. The 
 See the [upgrade and shadow-mode guide](lataamo/DOCS.md) before connecting a live charger. The add-on uses Ingress exclusively. Standalone API and WebSocket clients must send HTTP Basic credentials.
 
 ## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
-1. Open Lataamo → **Settings → Charger & OCPP**, select **Built-in OCPP**, and save.
+1. Open Lataamo → **Settings → Charger**, select **Built-in OCPP**, and save.
 2. In the **Wallbox App** (`Settings → OCPP`):
    - Enable OCPP.
    - **URL**: `ws://<host-ip>:8887` (or `ws://<host-ip>:8887/wallbox-pulsar`)
    - **Charge Point Identity**: `wallbox-pulsar`
-3. Reboot the Wallbox. It will appear as **Connected** in Lataamo's Settings → Charger & OCPP panel, with live OCPP message logs and quick `Test 6A` / `Test 0A Pause` buttons.
+3. Reboot the Wallbox. It will appear as **Connected** in Lataamo's Settings → Charger tab, with live OCPP message logs and quick `Test 6A` / `Test 0A Pause` buttons.
 
 ## Local Development
 ### Backend

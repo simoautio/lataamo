@@ -34,3 +34,52 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit -p .
       - run: npm run build
+
+  integration:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        include:
+          - python: "3.13"
+            core: homeassistant==2026.1.0
+          - python: "3.14"
+            core: homeassistant
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check release versions and package tracked integration files
+        run: |
+          version=$(python tests/release_version.py)
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then test "$GITHUB_REF_NAME" = "v$version"; fi
+          git archive --format=zip -o integration.zip HEAD custom_components/lataamo
+          unzip -q integration.zip -d "$RUNNER_TEMP/package"
+          echo "HA_COMPONENTS=$RUNNER_TEMP/package/custom_components" >> "$GITHUB_ENV"
+      - name: Install isolated backend and Home Assistant Core
+        run: |
+          python -m venv lataamo/backend/.venv
+          lataamo/backend/.venv/bin/pip install -c lataamo/backend/constraints.txt ./lataamo/backend
+          pip install "${{ matrix.core }}"
+      - run: python tests/ha_smoke.py --addon
+      - run: python tests/ha_smoke.py
+
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [backend, frontend, integration]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish the app and integration together
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=$(python3 tests/release_version.py)
+          test "$GITHUB_REF_NAME" = "v$version"
+          archive="lataamo-integration-v$version.zip"
+          git archive --format=zip -o "$archive" HEAD custom_components/lataamo
+          awk -v heading="## $version" '/^## / { if (found) exit; found = ($0 == heading); next } found' lataamo/CHANGELOG.md > notes.md
+          test -s notes.md
+          gh release create "$GITHUB_REF_NAME" "$archive" --verify-tag --title "Lataamo $GITHUB_REF_NAME" --notes-file notes.md

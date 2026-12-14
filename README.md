@@ -2,6 +2,8 @@
 
 Self-hosted, local-first smart EV charging controller inspired by **evcc**, for one home charger and **Home Assistant**, including **Wallbox Pulsar Plus**.
 
+[![Open Lataamo in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration)
+
 ## Install Directly in Home Assistant (Add-on / App)
 
 1. In Home Assistant, go to **Settings → Add-ons (or Apps) → Add-on Store → ⋮ (top right) → Repositories**.
@@ -24,9 +26,9 @@ When running as a Home Assistant Add-on:
 
 ## Native Home Assistant integration
 
-Use the app and integration from the same revision. The integration requires Home Assistant Core 2026.1 or later. The older v0.6.1 app lacks the native API.
+Install the controller app separately. The integration needs Home Assistant Core 2026.1 or later and Lataamo 0.7.0 or later. Choose the same release for both.
 
-1. Install the integration separately. In HACS, add this repository as a custom **Integration** repository and download Lataamo. For manual installation, copy the [lataamo folder](custom_components/lataamo) to `/config/custom_components/lataamo` so that `manifest.json` is directly inside it.
+1. [Open Lataamo in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration) or [open in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=simoautio&repository=lataamo&category=integration) and install **Lataamo**. If the link doesn't open, use **Marketplace → Add from link** or **HACS → ⋮ → Custom repositories**. Enter `https://github.com/simoautio/lataamo` and choose **Integration**.
 2. Restart Home Assistant Core with the updated Lataamo app running.
 3. Open **Settings → Devices & services** and confirm the discovered **Lataamo** device. If it is missing, restart the app and check its log for discovery errors.
 
@@ -35,6 +37,12 @@ Supervisor supplies a dedicated credential over the internal app network. Leave 
 The device has 20 sensors and 14 controls. Home Assistant reads one snapshot every five seconds and refreshes after commands. Controls change the live controller, including charging mode, vehicle, current limits, departure plan and battery boost.
 
 **Migrating from MQTT** — Existing MQTT settings stay in place. Both integrations can expose the same values with different entity IDs. Update dashboards and automations before switching off MQTT. To stop automatic reconnection, disable **Auto-discover MQTT broker** in the app options, then disable MQTT under **Lataamo → Settings → Connections**. This leaves other MQTT devices alone.
+
+### Keeping the app and integration in sync
+
+The integration ships from `custom_components/lataamo` in this repository. Install updates for both the app and the integration. To install manually, extract the integration ZIP from [Releases](https://github.com/simoautio/lataamo/releases) into the Home Assistant configuration directory.
+
+For development, run `python3 tests/release_version.py --set X.Y.Z` with the next version and update the changelog. Every push and pull request tests the packaged integration against the backend. Extend the command cases in `tests/ha_smoke.py` when adding controls. Push a matching `vX.Y.Z` tag on the tested commit to publish the shared GitHub release after CI passes.
 
 ## Standalone Docker Compose
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.1
+- Install the integration from [Marketplace or HACS](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration) and update it from the same GitHub releases as the app.
+- Added a local integration icon and automated release checks for version alignment, entity registration and control commands in both setup modes.
+
 ## 0.7.0
 - The new [Home Assistant integration](https://github.com/simoautio/lataamo#native-home-assistant-integration) exposes one device with 20 sensors and 14 controls over the local API. Install it separately through HACS or manually, restart Home Assistant Core and confirm the discovered app. Standalone controllers support manual setup.
 - MQTT discovery is optional and defaults to off for new installations. Existing MQTT settings are preserved. If you switch integrations, update automations and dashboards before disabling MQTT to avoid losing references.

@@ -1,6 +1,7 @@
 """Run with Home Assistant Core installed and the backend development venv ready."""
 
 import asyncio
+import json
 import os
 import sys
 import tempfile
@@ -57,7 +58,14 @@ async def exercise(hass, url, token):
         entity_registry.async_get(hass), entry.entry_id
     )
     ids = {e.unique_id.removeprefix(entry.unique_id + "_"): e.entity_id for e in entries}
-    assert len(ids) == len(entry.runtime_data.data["entities"]) == 34, ids
+    data = entry.runtime_data.data
+    assert ids.keys() == data["entities"].keys() <= data["state"].keys(), ids
+    assert data["version"] == json.loads(
+        (Path(hass.config.config_dir) / "custom_components/lataamo/manifest.json").read_text()
+    )["version"]
+    for key, entity_id in ids.items():
+        assert entity_id.split(".")[0] == data["entities"][key]["platform"], key
+        assert hass.states.get(entity_id) is not None, key
     assert (
         len(
             device_registry.async_entries_for_config_entry(
@@ -67,7 +75,7 @@ async def exercise(hass, url, token):
         == 1
     )
     assert hass.states.get(ids["ev_power_w"]).attributes["unit_of_measurement"] == "W"
-    for key, value in {
+    controls = {
         "mode": "off",
         "active_vehicle": "guest",
         "phases": "1",
@@ -82,7 +90,12 @@ async def exercise(hass, url, token):
         "battery_boost": True,
         "price_threshold_enabled": True,
         "planner_enabled": True,
-    }.items():
+    }
+    assert controls.keys() == {
+        key for key, info in data["entities"].items()
+        if info["platform"] not in ("sensor", "binary_sensor")
+    }
+    for key, value in controls.items():
         domain = ids[key].split(".")[0]
         service, attrs = {
             "select": ("select_option", {"option": value}),
@@ -99,14 +112,14 @@ async def exercise(hass, url, token):
         )
     assert await hass.config_entries.async_unload(entry.entry_id)
     print(
-        "Home Assistant loaded 34 entities on one device, exercised all 14 controls and unloaded."
+        f"Home Assistant loaded {len(ids)} entities, exercised {len(controls)} controls and unloaded."
     )
 
 
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)
-        (path / "custom_components").symlink_to(ROOT / "custom_components")
+        (path / "custom_components").symlink_to(Path(os.getenv("HA_COMPONENTS", ROOT / "custom_components")).resolve())
         backend = ROOT / "lataamo/backend"
         addon = "--addon" in sys.argv
         options = path / "options.json"

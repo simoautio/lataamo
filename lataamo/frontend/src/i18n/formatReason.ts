@@ -50,6 +50,7 @@ export function formatStatusReason(
   const p = snapshot.reason_params || {};
   const cd = snapshot.countdown_s > 0 ? formatCountdown(snapshot.countdown_s) : "";
 
+  if (code === "unknown_vehicle") return lang === "fi" ? "Valitse auto tai käynnistä lataus käsin tälle kytkentäkerralle." : snapshot.reason;
   if (code === "command_failed") return lang === "fi" ? "Laturi ei vahvistanut komentoa" : snapshot.reason;
   if (code === "battery_lock_failed") return lang === "fi" ? "Akun purun estoa ei vahvistettu" : snapshot.reason;
   if (code === "plan_complete") return lang === "fi" ? "Tavoite saavutettu" : snapshot.reason;

@@ -6,7 +6,7 @@ import logging
 import math
 import re
 from collections.abc import Awaitable, Callable
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
@@ -291,13 +291,37 @@ class HomeAssistantClient:
             ch.ha_energy_entity,
         ]
         for v in settings.vehicles:
-            candidates.extend([v.soc_entity, v.target_soc_entity, v.range_entity, v.odometer_entity])
+            candidates.extend([v.cable_entity, v.soc_entity, v.target_soc_entity, v.range_entity, v.odometer_entity])
         return {e.strip() for e in candidates if e and e.strip()}
 
     def get_entity_state(self, entity_id: str) -> dict[str, Any] | None:
         if not entity_id:
             return None
         return self._states.get(entity_id.strip())
+
+    def connected_vehicle_id(self, since: datetime, now: datetime) -> str | None:
+        """Accept only a single car-side cable transition near this plug-in."""
+        settings = self._get_settings()
+        if not settings.home_assistant.enabled or not self.connected:
+            return None
+        match = None
+        for vehicle in settings.vehicles:
+            if vehicle.id == "guest" or not vehicle.cable_entity:
+                continue
+            if (vehicle.cable_entity == settings.charger.ha_status_entity
+                    or vehicle.cable_entity.startswith("binary_sensor.lataamo_vehicle_connected")):
+                return None
+            state = self.get_entity_state(vehicle.cable_entity) or {}
+            value = str(state.get("state", "")).lower().replace("_", "").replace(" ", "")
+            if value in ("off", "disconnected", "unplugged", "notconnected"):
+                continue
+            if match or value not in ("on", "connected", "plugged", "pluggedin"):
+                return None
+            changed = parse_iso(state.get("last_changed"), ZoneInfo(settings.site.timezone))
+            if not changed or not since <= changed <= now + timedelta(seconds=5):
+                return None
+            match = vehicle.id
+        return match
 
     async def fetch_entity_rest(self, url: str, token: str, entity_id: str) -> dict[str, Any] | None:
         endpoint = f"{url.rstrip('/')}/api/states/{entity_id.strip()}"
@@ -328,7 +352,7 @@ class HomeAssistantClient:
         for st in raw_states:
             eid = str(st.get("entity_id") or "")
             domain = eid.split(".")[0] if "." in eid else ""
-            if domain not in ("sensor", "number", "input_number", "select", "input_select", "switch", "input_boolean"):
+            if domain not in ("sensor", "binary_sensor", "number", "input_number", "select", "input_select", "switch", "input_boolean"):
                 continue
             attrs = st.get("attributes") or {}
             items.append(

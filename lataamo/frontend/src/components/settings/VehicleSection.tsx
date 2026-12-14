@@ -17,6 +17,7 @@ export function newVehicle(name: string): VehicleProfile {
     icon: "car",
     capacity_kwh: 64,
     soc_entity: "",
+    cable_entity: "",
     target_soc_entity: "",
     range_entity: "",
     odometer_entity: "",
@@ -94,6 +95,8 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
             onChange={(n) => onChange({ limit_soc_pct: n })} className={inputCls} />
         </Field>
       </div>
+      <EntityPicker {...t.fields.vehicleCable} value={v.cable_entity} onChange={(e) => onChange({ cable_entity: e })}
+        entities={entities} categories={["binary_sensor", "status"]} placeholder="binary_sensor.car_cable_connected" />
       <div className="grid gap-4 sm:grid-cols-2">
         <EntityPicker {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
           entities={batteryEntities} categories={["battery_soc", "vehicle_soc_helper"]} placeholder="sensor.ev_battery_level" />
@@ -156,7 +159,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }
         <h3 className="text-sm font-semibold">{t.settings.sections.vehicles.title}</h3>
         <p className="mt-0.5 text-xs text-slate-500">{t.settings.sections.vehicles.purpose}</p>
       </div>
-      {vehicles.map((v) => (
+      {vehicles.filter((v) => v.id !== "guest").map((v) => (
         <section key={v.id} className="evcc-card space-y-4 rounded-2xl p-5">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold">
@@ -164,7 +167,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }
               <span>{v.name}</span>
               <span className="font-mono text-caption text-slate-500">({v.id})</span>
             </div>
-            {vehicles.length > 1 && v.id !== "guest" && (
+            {vehicles.length > 1 && (
               <button type="button" aria-label={t.settings.deleteVehicle} className="text-rose-500 hover:text-rose-400"
                 onClick={() => setVehicles(vehicles.filter((x) => x.id !== v.id))}>
                 <Trash2 className="h-4 w-4" />

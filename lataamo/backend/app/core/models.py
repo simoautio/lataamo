@@ -73,6 +73,7 @@ class VehicleProfile(BaseModel):
     icon: str = "car"  # car | suv | van | bike
     capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
     soc_entity: str = ""
+    cable_entity: str = ""
     target_soc_entity: str = ""
     range_entity: str = ""
     odometer_entity: str = ""
@@ -281,7 +282,7 @@ def default_vehicles() -> list[VehicleProfile]:
         ),
         VehicleProfile(
             id="guest",
-            name="Guest Vehicle",
+            name="Unknown vehicle",
             icon="car",
             capacity_kwh=60.0,
             min_soc_pct=0,
@@ -305,6 +306,8 @@ class AppSettings(BaseModel):
         for v in self.vehicles:
             if v.id == self.smart.active_vehicle_id:
                 return v
+        if self.smart.active_vehicle_id == "guest":
+            return VehicleProfile(id="guest", name="Unknown vehicle", limit_soc_pct=100)
         if self.vehicles:
             return self.vehicles[0]
         return VehicleProfile(

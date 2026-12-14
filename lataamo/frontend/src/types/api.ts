@@ -23,6 +23,7 @@ export interface VehicleProfile {
   icon: string;
   capacity_kwh: number;
   soc_entity: string;
+  cable_entity: string;
   target_soc_entity: string;
   range_entity: string;
   odometer_entity: string;

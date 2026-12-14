@@ -201,11 +201,18 @@ class ControlStateMachine:
             )
 
         # 2. Vehicle not plugged in
-        if not charger.vehicle_plugged or charger.status == ChargerHardwareStatus.AVAILABLE:
+        if not charger.status_known or not charger.vehicle_plugged or charger.status == ChargerHardwareStatus.AVAILABLE:
             self.reset_timers()
             return make_decision(ControlState.IDLE, 0, "No vehicle connected", "unplugged")
 
         # 3. Mode = OFF always pauses immediately
+        if vehicle.id == "guest" and mode != ChargeMode.NOW:
+            self.reset_timers()
+            return make_decision(
+                ControlState.CONNECTED_STANDBY, 0,
+                "Select a vehicle or choose Charge now for this connection.",
+                "unknown_vehicle", urgent=True,
+            )
         if mode == ChargeMode.OFF:
             self.reset_timers()
             return make_decision(ControlState.CONNECTED_STANDBY, 0, "Mode is Off", "mode_off")

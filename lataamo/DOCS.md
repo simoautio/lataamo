@@ -12,6 +12,14 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
    - MQTT is optional. Existing configurations continue to work. Enabling both integrations can create duplicate entities.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
 
+## Recognizing a connected car
+
+Under **Settings → Vehicles**, set **Car’s cable sensor** for each saved car. Use the car’s own Home Assistant cable sensor. A charger-wide status, Lataamo’s vehicle-connected output or a car’s battery percentage cannot identify which car is plugged in.
+
+For real chargers, Lataamo looks for one sensor changing to on, connected or plugged in within two minutes of plug-in. Other configured car sensors must report disconnected. A missing, conflicting or delayed reading leaves the car unidentified. The previous vehicle selection does not authorize the next plug-in. A car plugged in elsewhere can also report connected, so use only sensors you trust. This feature does not authenticate vehicles.
+
+Select a saved car to use its rules or choose **Charge now** for manual charging until you stop or disconnect. A restart or lost charger connection can require confirmation again. Cloud reports such as CUPRA’s 15-minute updates may arrive too late. For automatic operation, use a timely car-specific sensor. These controls apply to real chargers under Lataamo control. The simulator and read-only shadow mode retain their existing behavior.
+
 ## Vehicle battery level from Home Assistant
 
 1. Check that Home Assistant shows the car’s current traction battery level as a percentage. Lataamo reads this directly through the Home Assistant API. MQTT and the companion Lataamo integration are optional.

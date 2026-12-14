@@ -6,6 +6,8 @@ from .entity import LataamoEntity, setup
 class Select(LataamoEntity, SelectEntity):
     @property
     def options(self):
+        if self.key == "mode" and self.coordinator.data["state"]["active_vehicle"] == "guest":
+            return ["off", "now"]
         return self.description["options"]
 
     @property

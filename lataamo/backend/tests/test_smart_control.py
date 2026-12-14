@@ -393,3 +393,54 @@ async def test_vehicle_target_range_and_total_distance_are_read_only(controller)
     assert telemetry.vehicle_target_soc_pct is None
     assert telemetry.vehicle_range_km is None
     assert telemetry.vehicle_odometer_km is None
+
+
+async def test_car_cable_recognition_and_manual_approval_are_connection_scoped(controller):
+    from app.core.models import ChargeMode
+
+    c = controller
+    cfg = c.settings
+    cfg.smart.active_mode = ChargeMode.NOW
+    cfg.smart.planner_enabled = False
+    cfg.charger.driver = ChargerDriverType.HA_ENTITY
+    cfg.home_assistant.enabled = True
+    cfg.home_assistant.grid_power_entity = "sensor.grid"
+    cupra = cfg.vehicles[0]
+    cupra.cable_entity = "binary_sensor.cupra"
+    jeep = cupra.model_copy(update={"id": "jeep", "cable_entity": "binary_sensor.jeep"})
+    cfg.vehicles.append(jeep)
+    driver = c.ha_charger_driver = AsyncMock()
+    driver.name = "ha_entity"
+    driver.get_state.return_value = plugged()
+    driver.get_diagnostics = lambda: {}
+    driver.set_current_limit.return_value = True
+    ha = c.ha_client
+    ha._connected = True
+    ha._states["sensor.grid"] = {"state": "0", "last_updated": NOW.isoformat()}
+    ha._states[cupra.cable_entity] = {"state": "on", "last_changed": (NOW - timedelta(hours=1)).isoformat()}
+    ha._states[jeep.cable_entity] = {"state": "off"}
+    assert {cupra.cable_entity, jeep.cable_entity} <= ha._watched_entities(cfg)
+
+    snap = await c.run_once()
+    assert snap.reason_code == "unknown_vehicle" and snap.mode == ChargeMode.OFF
+    assert snap.target_current_a == 0 and snap.plan is None
+    ha._states[cupra.cable_entity]["state"] = "off"
+    ha._states[jeep.cable_entity] = {"state": "on", "last_changed": NOW.isoformat()}
+    snap = await c.run_once()
+    assert snap.active_vehicle.id == "jeep" and snap.target_current_a > 0
+    assert snap.active_session.vehicle_id == "jeep"
+
+    ha._states[cupra.cable_entity] = {"state": "on", "last_changed": NOW.isoformat()}
+    snap = await c.run_once()
+    assert snap.active_vehicle.id == "guest" and snap.target_current_a == 0
+    await c.set_mode(ChargeMode.NOW)
+    assert (await c.run_once()).target_current_a > 0
+    driver.get_state.return_value = ChargerState(connected=True, status=ChargerHardwareStatus.AVAILABLE)
+    c.clock.advance(1)
+    await c.run_once()
+    driver.get_state.return_value = plugged()
+    ha._states[jeep.cable_entity]["state"] = "off"
+    assert (await c.run_once()).target_current_a == 0
+    await c.set_active_vehicle(jeep.id)
+    snap = await c.run_once()
+    assert snap.active_vehicle.id == jeep.id and snap.target_current_a > 0

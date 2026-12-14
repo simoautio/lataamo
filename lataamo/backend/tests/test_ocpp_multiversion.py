@@ -543,13 +543,19 @@ async def test_24_hour_run_and_session_recovery(station, monkeypatch):
     repo = Repository(driver._db)
     settings.smart.active_mode = ChargeMode.NOW
     settings.home_assistant.enabled = True
+    settings.vehicles[0].cable_entity = "binary_sensor.ev_cable"
     await repo.save_settings(settings)
     now = datetime.now(UTC)
+    plugged_at = now
     clock = ManualClock(now)
 
     def create_controller():
         controller = ChargingController(repo, clock=clock, ocpp_driver=driver)
         controller.settings = settings
+        controller.ha_client._connected = True
+        controller.ha_client._states["binary_sensor.ev_cable"] = {
+            "state": "on", "last_changed": plugged_at.isoformat()
+        }
         controller.ha_client.start = lambda: None
         controller.ha_client.build_telemetry = lambda when, power: SiteTelemetry(
             timestamp=when, grid_power_w=power, ha_connected=True
@@ -590,6 +596,10 @@ async def test_24_hour_run_and_session_recovery(station, monkeypatch):
                 )
                 if index % 12 == 0:
                     snap = await controller.run_once()
+                    if half == 1 and index == 156:
+                        assert snap.reason_code == "unknown_vehicle" and snap.target_current_a == 0
+                        await controller.set_active_vehicle(settings.vehicles[0].id)
+                        snap = await controller.run_once()
                     assert snap.active_session.ocpp_transaction_id_text == "TX-a"
                     assert snap.active_session.ocpp_charge_point_id == STATION
                     assert not snap.charger.meter_stale and snap.target_current_a > 0

@@ -50,6 +50,7 @@ export function LoadpointCard({
 
   const vehicles = settings?.vehicles ?? [];
   const activeVehicle = snapshot.active_vehicle;
+  const manualOnly = activeVehicle?.id === "guest";
   const maxCurrent = useDraft(settings?.charger.max_current_a ?? 16, async (v) =>
     onUpdated(await api.updateVehicleLimits({ max_current_a: v }))
   );
@@ -72,7 +73,7 @@ export function LoadpointCard({
     { id: "pv", label: t.modes.pv, icon: Sun },
     { id: "min_pv", label: t.modes.min_pv, icon: CloudSun },
     { id: "smart", label: t.modes.smart, icon: Sparkles },
-    { id: "now", label: t.modes.now, icon: Zap },
+    { id: "now", label: manualOnly ? (fi ? "Lataa nyt" : "Charge now") : t.modes.now, icon: Zap },
   ];
 
   const handleMode = async (mode: ChargeMode) => {
@@ -218,7 +219,7 @@ export function LoadpointCard({
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.name}
+                      {v.id === "guest" ? (fi ? "Tuntematon auto" : "Unknown vehicle") : v.name}
                     </option>
                   ))}
                 </select>
@@ -268,15 +269,15 @@ export function LoadpointCard({
         </div>
 
         {/* 5-Mode Tactile Segmented Control */}
-        <div className="evcc-inset mt-6 grid grid-cols-5 gap-1 rounded-2xl p-1">
-          {modes.map((m) => {
+        <div className={`evcc-inset mt-6 grid gap-1 rounded-2xl p-1 ${manualOnly ? "grid-cols-2" : "grid-cols-5"}`}>
+          {modes.filter((m) => !manualOnly || m.id === "off" || m.id === "now").map((m) => {
             const Icon = m.icon;
             const active = snapshot.mode === m.id;
             return (
               <button
                 key={m.id}
                 type="button"
-                disabled={busy}
+                disabled={busy || (manualOnly && m.id === "now" && !snapshot.charger.vehicle_plugged)}
                 aria-pressed={active}
                 onClick={() => handleMode(m.id)}
                 className={`flex items-center justify-center gap-1.5 rounded-xl px-1.5 py-2.5 text-xs font-semibold transition sm:px-2 sm:text-sm ${

@@ -1,6 +1,8 @@
 # Changelog
 
-## 0.7.1
+## 0.8.0
+- **Charging behavior changes on upgrade.** Each new real plug-in starts paused unless one saved car is recognized. Configure each car’s own cable sensor in **Settings → Vehicles** for automatic charging. Without a match, select a saved vehicle or use **Charge now** for this connection only.
+- The unknown vehicle replaces the editable Guest profile. Home Assistant offers Off and Now for manual charging. A restart can require selecting the car again.
 - Install the integration from [Marketplace or HACS](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration) and update it from the same GitHub releases as the app.
 - Added a local integration icon and automated release checks for version alignment, entity registration and control commands in both setup modes.
 

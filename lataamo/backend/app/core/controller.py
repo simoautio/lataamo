@@ -92,6 +92,10 @@ class ChargingController:
         self._price_slots: list[PriceSlot] = []
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
+        self._plugged_driver: ChargerDriver | None = None
+        self._last_disconnect: datetime | None = None
+        self._recognition_start: datetime | None = None
+        self._manual_now = False
         self._savings_cache: dict[str, Any] = {}
         self._savings_cached_at: datetime | None = None
         self._last_meter_wh: float | None = None
@@ -348,16 +352,33 @@ class ChargingController:
         self.trigger_tick()
         return self.settings
 
+    @property
+    def _effective_mode(self) -> ChargeMode:
+        if self.settings.smart.active_vehicle_id == "guest":
+            return ChargeMode.NOW if self._manual_now else ChargeMode.OFF
+        return self.settings.smart.active_mode
+
     async def set_mode(self, mode: ChargeMode) -> AppSettings:
+        if self.settings.smart.active_vehicle_id == "guest":
+            if mode not in (ChargeMode.NOW, ChargeMode.OFF):
+                raise HTTPException(409, "Select a saved vehicle for automatic charging")
+            self._recognition_start = None
+            self._manual_now = mode == ChargeMode.NOW and self._plugged_driver is not None
+            self.trigger_tick()
+            return self.settings
         updated = self.settings.model_copy(deep=True)
         updated.smart.active_mode = mode
         return await self.update_settings(updated)
 
     async def set_active_vehicle(self, vehicle_id: str) -> AppSettings:
         updated = self.settings.model_copy(deep=True)
+        if not any(v.id == vehicle_id for v in updated.vehicles):
+            raise HTTPException(422, "Unknown vehicle ID")
+        self._recognition_start = None
+        self._manual_now = False
         updated.smart.active_vehicle_id = vehicle_id
         veh = updated.get_active_vehicle()
-        if veh.default_mode is not None:
+        if vehicle_id != "guest" and veh.default_mode is not None:
             updated.smart.active_mode = veh.default_mode
         if self._active_session is not None:
             await self.repo.update_session_metadata(
@@ -513,7 +534,7 @@ class ChargingController:
                 self._active_session = await self.repo.create_session(
                     started_at=now,
                     driver=self.active_driver.name,
-                    mode_at_start=self.settings.smart.active_mode.value,
+                    mode_at_start=self._effective_mode.value,
                     meter_start_wh=baseline,
                     start_soc_pct=telemetry.vehicle_soc_pct,
                     vehicle_id=vehicle.id,
@@ -523,6 +544,11 @@ class ChargingController:
                 self._last_meter_wh = baseline if charger.meter_available else None
                 self._last_flush_at = now
 
+            if self._active_session.vehicle_id == "guest" and vehicle.id != "guest":
+                self._active_session = await self.repo.update_session_metadata(
+                    self._active_session.id, vehicle_id=vehicle.id, vehicle_name=vehicle.name,
+                    odometer_km=telemetry.vehicle_odometer_km,
+                )
             tx = charger.transaction_id
             session = self._active_session
             if tx is not None and charger.protocol_version and (
@@ -648,7 +674,7 @@ class ChargingController:
             ),
             cost_delta=self._pending_cost,
             offered_current_a=charger.offered_current_a if charger else 0,
-            mode=self.settings.smart.active_mode.value,
+            mode=self._effective_mode.value,
             meter_wh=self._last_meter_wh or 0.0,
             baseline_immediate_cost=baseline,
             end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
@@ -755,6 +781,43 @@ class ChargingController:
             calibrated=True,
         )
 
+    def _identify_vehicle(self, driver: ChargerDriver, charger: ChargerState, now: datetime) -> None:
+        smart = self.settings.smart
+        plugged = charger.connected and charger.status_known and charger.vehicle_plugged
+        if not plugged or smart.shadow_mode:
+            if self._plugged_driver is not None:
+                self._last_disconnect = now
+            self._plugged_driver = None
+            self._recognition_start = None
+            self._manual_now = False
+            return
+        if self._plugged_driver is not driver:
+            self._plugged_driver = driver
+            self._manual_now = False
+            if driver is not self.mock_driver:
+                smart.active_vehicle_id = "guest"
+                self._recognition_start = now
+        if not any(v.id == smart.active_vehicle_id for v in self.settings.vehicles):
+            smart.active_vehicle_id = "guest"
+        if self._recognition_start is None:
+            return
+        window = timedelta(minutes=2)
+        since = self._recognition_start - window
+        if self._last_disconnect:
+            since = max(since, self._last_disconnect)
+        match = self.ha_client.connected_vehicle_id(since, now)
+        if match == smart.active_vehicle_id:
+            return
+        if smart.active_vehicle_id != "guest":
+            # Never transfer automatic approval between cars during one connection.
+            smart.active_vehicle_id = "guest"
+            self._recognition_start = None
+        elif match and now - self._recognition_start <= window:
+            smart.active_vehicle_id = match
+            vehicle = self.settings.get_active_vehicle()
+            if vehicle.default_mode is not None:
+                smart.active_mode = vehicle.default_mode
+
     async def run_once(self) -> LiveSnapshot:
         async with self._tick_lock:
             now = self.clock.now()
@@ -776,6 +839,9 @@ class ChargingController:
                 await self.repo.save_settings(self.settings)
             driver = self.active_driver
             charger = await driver.get_state()
+
+            self._identify_vehicle(driver, charger, now)
+            manual = smart.active_vehicle_id == "guest"
 
             if self.settings.home_assistant.enabled:
                 telemetry = self.ha_client.build_telemetry(now, charger.power_w)
@@ -825,7 +891,7 @@ class ChargingController:
             else:
                 self._underpowered_since = None
             plan: ChargePlan | None = None
-            if resolve_active_goal(now, self.settings) is not None:
+            if not manual and resolve_active_goal(now, self.settings) is not None:
                 plan = self._plan(now, self.settings, telemetry, charger, session_kwh)
                 previous = self._last_snapshot.plan if self._last_snapshot else None
                 if not previous or previous.departure_at != plan.departure_at:
@@ -835,9 +901,14 @@ class ChargingController:
                 elif previous.amps_by_slot != plan.amps_by_slot:
                     self._schedule_change = "capacity" if plan.deadline_warning else "energy"
 
+            control_settings = self.settings
+            if manual:
+                control_settings = self.settings.model_copy(update={
+                    "smart": smart.model_copy(update={"active_mode": self._effective_mode})
+                })
             decision = self.state_machine.evaluate(
                 now=now,
-                settings=self.settings,
+                settings=control_settings,
                 telemetry=telemetry,
                 charger=charger,
                 current_price=current_price,
@@ -968,7 +1039,7 @@ class ChargingController:
                 shadow_mode=shadow,
                 schedule_change=self._schedule_change if plan else "",
                 timestamp=now,
-                mode=self.settings.smart.active_mode,
+                mode=self._effective_mode,
                 control_state=decision.state,
                 target_current_a=decision.target_current_a,
                 fuse_limit_a=decision.fuse_limit_a,

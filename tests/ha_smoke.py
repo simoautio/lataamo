@@ -139,8 +139,12 @@ from app.config import runtime_config
 runtime_config.password = 'test'
 sock = socket.socket()
 sock.bind(('127.0.0.1', 0))
-print(sock.getsockname()[1], flush=True)
-uvicorn.Server(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_level='warning')).run(sockets=[sock])
+class TestServer(uvicorn.Server):
+    async def startup(self, sockets=None):
+        await super().startup(sockets)
+        print(sock.getsockname()[1], flush=True)
+
+TestServer(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_level='warning')).run(sockets=[sock])
 """,
             str(path / "test.db"),
             cwd=backend,
@@ -152,12 +156,12 @@ uvicorn.Server(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_le
             },
         )
         try:
-            port = int(await server.stdout.readline())
             token = (
                 (await asyncio.wait_for(server.stdout.readline(), 10)).decode().strip()
                 if addon
                 else None
             )
+            port = int(await asyncio.wait_for(server.stdout.readline(), 15))
             assert not addon or token
             hass = HomeAssistant(tmp)
             loader.async_setup(hass)

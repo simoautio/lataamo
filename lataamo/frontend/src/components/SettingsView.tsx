@@ -18,7 +18,7 @@ import { useI18n } from "../i18n/I18nContext";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
-import { VehicleSection } from "./settings/VehicleSection";
+import { VehicleSection, VehicleSensorList } from "./settings/VehicleSection";
 import { FuseSection } from "./settings/FuseSection";
 import { ConnectionsSection } from "./settings/ConnectionsSection";
 import { GeneralSection } from "./settings/GeneralSection";
@@ -55,6 +55,7 @@ export function SettingsView({
     saving,
     error,
     entities: haEntities,
+    loadingEntities,
     reloadEntities: loadHaEntities,
     applySuggestions,
     hints,
@@ -228,12 +229,16 @@ export function SettingsView({
       )}
 
       {tab === "vehicles" && (
-        <VehicleSection
-          vehicles={form.vehicles}
-          patchVehicle={patchVehicle}
-          setVehicles={setVehicles}
-          entities={haEntities}
-        />
+        <>
+          <VehicleSensorList count={haEntities.length} loading={loadingEntities}
+            refresh={() => loadHaEntities(form.home_assistant.url, form.home_assistant.token)} />
+          <VehicleSection
+            vehicles={form.vehicles}
+            patchVehicle={patchVehicle}
+            setVehicles={setVehicles}
+            entities={haEntities}
+          />
+        </>
       )}
 
       {tab === "connections" && (

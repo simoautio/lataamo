@@ -1,7 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { ChevronDown, Search, X } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
-import { RequiredMark } from "./settings/Field";
+import { inputCls, RequiredMark } from "./settings/Field";
 import type { HaEntityItem } from "../types/api";
 
 export function EntityPicker({
@@ -13,6 +13,7 @@ export function EntityPicker({
   placeholder,
   help,
   required,
+  dropdown,
 }: {
   label: string;
   value: string;
@@ -22,10 +23,12 @@ export function EntityPicker({
   placeholder?: string;
   help?: string;
   required?: boolean;
+  dropdown?: boolean;
 }) {
   const { t } = useI18n();
   const id = useId();
   const containerRef = useRef<HTMLDivElement>(null);
+  const [manual, setManual] = useState(false);
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [showAll, setShowAll] = useState(false);
@@ -77,47 +80,79 @@ export function EntityPicker({
   };
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="relative min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-[var(--evcc-muted)]">
         {label}
         {required && <RequiredMark />}
       </label>
-      <div className="relative flex items-center">
-        <input
+      {dropdown && !manual ? (
+        <select
           id={id}
+          className={inputCls}
           value={value}
           onChange={(e) => {
-            onChange(e.target.value);
-            setQuery(e.target.value);
-            if (entities.length > 0) setOpen(true);
+            if (e.target.value === ":manual") setManual(true);
+            else onChange(e.target.value);
           }}
-          onFocus={() => {
-            if (!open && entities.length > 0) openDropdown();
-          }}
-          placeholder={placeholder}
-          className="evcc-inset w-full rounded-xl py-2 pr-14 pl-3.5 text-sm transition hover:border-[var(--evcc-border-strong)] focus:border-emerald-500 focus:outline-none"
-        />
-        <div className="absolute right-2 flex items-center gap-1">
-          {value && (
-            <button
-              type="button"
-              onClick={() => onChange("")}
-              className="rounded-lg p-1 text-[var(--evcc-muted)] transition hover:text-rose-500"
-            >
-              <X className="h-3.5 w-3.5" />
-            </button>
+        >
+          <option value="">{value ? t.settings.clearSensor : t.settings.chooseSensor}</option>
+          {value && !matchingByCategory.some((e) => e.entity_id === value) && (
+            <option value={value}>{value}</option>
           )}
-          {entities.length > 0 && (
-            <button
-              type="button"
-              onClick={() => (open ? setOpen(false) : openDropdown())}
-              className="rounded-lg p-1 text-[var(--evcc-muted)] transition hover:text-emerald-500"
-            >
-              <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
-            </button>
-          )}
+          <option value=":manual">{t.settings.searchOrEnter}</option>
+          {matchingByCategory.map((e) => (
+            <option key={e.entity_id} value={e.entity_id}>
+              {e.friendly_name} · {e.state} {e.unit} · {e.entity_id}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className="relative flex items-center">
+          <input
+            id={id}
+            autoFocus={manual}
+            value={value}
+            onChange={(e) => {
+              onChange(e.target.value);
+              setQuery(e.target.value);
+              if (entities.length > 0) setOpen(true);
+            }}
+            onFocus={() => {
+              if (!open && entities.length > 0) openDropdown();
+            }}
+            placeholder={placeholder}
+            className="evcc-inset w-full rounded-xl py-2 pr-14 pl-3.5 text-sm transition hover:border-[var(--evcc-border-strong)] focus:border-emerald-500 focus:outline-none"
+          />
+          <div className="absolute right-2 flex items-center gap-1">
+            {value && (
+              <button
+                type="button"
+                onClick={() => onChange("")}
+                className="rounded-lg p-1 text-[var(--evcc-muted)] transition hover:text-rose-500"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {entities.length > 0 && (
+              <button
+                type="button"
+                onClick={() => (open ? setOpen(false) : openDropdown())}
+                className="rounded-lg p-1 text-[var(--evcc-muted)] transition hover:text-emerald-500"
+              >
+                <ChevronDown className={`h-4 w-4 transition-transform ${open ? "rotate-180" : ""}`} />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
+      )}
+      {manual && (
+        <button type="button" className="mt-1 text-xs underline" onClick={() => {
+          setOpen(false);
+          setManual(false);
+        }}>
+          {t.settings.backToList}
+        </button>
+      )}
 
       {match ? (
         <p className="mt-1 text-caption text-emerald-600 tabular-nums dark:text-emerald-400">
@@ -161,6 +196,7 @@ export function EntityPicker({
                     type="button"
                     onClick={() => {
                       onChange(item.entity_id);
+                      setManual(false);
                       setOpen(false);
                     }}
                     className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${

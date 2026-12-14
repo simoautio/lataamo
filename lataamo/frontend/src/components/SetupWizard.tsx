@@ -9,7 +9,7 @@ import { FuseSection, meterStatus, realCharger } from "./settings/FuseSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
-import { VehicleFields, newVehicle } from "./settings/VehicleSection";
+import { VehicleFields, VehicleSensorList, newVehicle } from "./settings/VehicleSection";
 import { SUGGESTION_FIELDS, useSettingsForm } from "./settings/useSettingsForm";
 
 export const STEPS = ["welcome", "charger", "fuse", "price", "solar", "vehicle", "done"] as const;
@@ -291,6 +291,8 @@ export function SetupWizard({ snapshot, onDone }: {
         )}
         {id === "vehicle" && (
           <>
+            <VehicleSensorList count={entities.length} loading={f.loadingEntities}
+              refresh={() => f.reloadEntities(form.home_assistant.url, form.home_assistant.token)} />
             {vehicle && (
               <VehicleFields
                 vehicle={vehicle}

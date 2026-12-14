@@ -42,6 +42,25 @@ function CurrentSelect({ value, from, to, onChange }: {
   );
 }
 
+export function VehicleSensorList({ count, loading, refresh }: {
+  count: number;
+  loading: boolean;
+  refresh: () => void;
+}) {
+  const { t } = useI18n();
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-xs">
+      <span role="status" className="text-[var(--evcc-muted)]">
+        {loading ? t.settings.loading : count ? `${count} ${t.settings.entitiesLoaded}` : t.settings.noSensors}
+      </span>
+      <button type="button" disabled={loading} onClick={refresh}
+        className="rounded-xl border border-[var(--evcc-border)] px-3 py-1.5 font-semibold disabled:opacity-50">
+        {t.settings.refreshSensors}
+      </button>
+    </div>
+  );
+}
+
 export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
   vehicle: VehicleProfile;
   onChange: (p: Partial<VehicleProfile>) => void;
@@ -95,16 +114,16 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
             onChange={(n) => onChange({ limit_soc_pct: n })} className={inputCls} />
         </Field>
       </div>
-      <EntityPicker {...t.fields.vehicleCable} value={v.cable_entity} onChange={(e) => onChange({ cable_entity: e })}
+      <EntityPicker dropdown {...t.fields.vehicleCable} value={v.cable_entity} onChange={(e) => onChange({ cable_entity: e })}
         entities={entities} categories={["binary_sensor", "status"]} placeholder="binary_sensor.car_cable_connected" />
       <div className="grid gap-4 sm:grid-cols-2">
-        <EntityPicker {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
+        <EntityPicker dropdown {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
           entities={batteryEntities} categories={["battery_soc", "vehicle_soc_helper"]} placeholder="sensor.ev_battery_level" />
-        <EntityPicker {...t.fields.vehicleTargetSoc} value={v.target_soc_entity} onChange={(e) => onChange({ target_soc_entity: e })}
+        <EntityPicker dropdown {...t.fields.vehicleTargetSoc} value={v.target_soc_entity} onChange={(e) => onChange({ target_soc_entity: e })}
           entities={targetEntities} categories={["vehicle_target_soc"]} placeholder="number.ev_charge_limit" />
-        <EntityPicker {...t.fields.vehicleRange} value={v.range_entity} onChange={(e) => onChange({ range_entity: e })}
+        <EntityPicker dropdown {...t.fields.vehicleRange} value={v.range_entity} onChange={(e) => onChange({ range_entity: e })}
           entities={entities} categories={["distance"]} placeholder="sensor.ev_range" />
-        <EntityPicker {...t.fields.vehicleOdometer} value={v.odometer_entity} onChange={(e) => onChange({ odometer_entity: e })}
+        <EntityPicker dropdown {...t.fields.vehicleOdometer} value={v.odometer_entity} onChange={(e) => onChange({ odometer_entity: e })}
           entities={entities} categories={["distance"]} placeholder="sensor.ev_odometer" />
       </div>
       <details className="text-xs text-[var(--evcc-muted)]">

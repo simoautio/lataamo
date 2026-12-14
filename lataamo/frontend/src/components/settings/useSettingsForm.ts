@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
 import type { AppSettings, HaEntityItem, SetupHints, VehicleProfile } from "../../types/api";
 
@@ -36,14 +36,20 @@ export function useSettingsForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [entities, setEntities] = useState<HaEntityItem[]>([]);
+  const [loadingEntities, setLoadingEntities] = useState(false);
+  const entityRequest = useRef(0);
   const [hints, setHints] = useState<SetupHints>(NO_HINTS);
 
   const reloadEntities = useCallback(async (url?: string, token?: string) => {
+    const request = ++entityRequest.current;
+    setLoadingEntities(true);
     try {
       const res = await api.listHaEntities(url, token);
-      setEntities(res.entities || []);
+      if (request === entityRequest.current) setEntities(res.entities || []);
     } catch {
-      setEntities([]);
+      if (request === entityRequest.current) setEntities([]);
+    } finally {
+      if (request === entityRequest.current) setLoadingEntities(false);
     }
   }, []);
 
@@ -118,6 +124,6 @@ export function useSettingsForm() {
 
   return {
     form, saved, dirty, reset, loadError, patch, patchVehicle, setVehicles, save, saving, error, clearError: () => setError(null),
-    entities, reloadEntities, applySuggestions, hints,
+    entities, loadingEntities, reloadEntities, applySuggestions, hints,
   };
 }

@@ -4,16 +4,18 @@ import asyncio
 import json
 import logging
 import math
+import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from typing import Any
 from urllib.parse import urlsplit
+from zoneinfo import ZoneInfo
 
 import httpx
 import websockets
 
 from app.core.models import AppSettings, PriceSlot, SiteTelemetry
-from app.integrations.price_parser import parse_ha_price_entity
+from app.integrations.price_parser import parse_ha_price_entity, parse_iso
 from app.integrations.solar_forecast_parser import parse_ha_solar_forecast_entity
 from app.integrations.supervisor import is_running_in_supervisor
 
@@ -31,6 +33,23 @@ def _parse_float(value: Any) -> float | None:
         return number if math.isfinite(number) else None
     except ValueError:
         return None
+
+
+def _percentage(state: dict[str, Any]) -> float | None:
+    unit = (state.get("attributes") or {}).get("unit_of_measurement")
+    if unit not in (None, "", "%"):
+        return None
+    value = _parse_float(str(state.get("state")).strip().removesuffix("%"))
+    return value if value is not None and 0 <= value <= 100 else None
+
+
+def _distance_km(state: dict[str, Any]) -> float | None:
+    value = _parse_float(state.get("state"))
+    unit = str((state.get("attributes") or {}).get("unit_of_measurement") or "km").strip().lower()
+    factor = {"km": 1, "mi": 1.609344, "m": 0.001}.get(unit)
+    if value is None or value < 0 or factor is None:
+        return None
+    return value * factor
 
 
 _NON_BATTERY_PCT_TOKENS = (
@@ -76,6 +95,12 @@ def _categorize_entity(st: dict[str, Any]) -> list[str]:
     unit = str(attrs.get("unit_of_measurement") or "").lower()
     cats: list[str] = [domain]
 
+    if domain in ("sensor", "number", "input_number", "select", "input_select") and (
+        unit == "%" or any(word in eid for word in ("target_soc", "charge_limit", "target_charge", "charging_limit", "soc_target", "target_battery"))
+    ):
+        cats.append("vehicle_target_soc")
+    if domain == "input_number" and unit == "%":
+        cats.append("vehicle_soc_helper")
     if domain != "sensor":
         return cats
 
@@ -87,7 +112,10 @@ def _categorize_entity(st: dict[str, Any]) -> list[str]:
         unit == "%" and dc == "" and not any(tok in eid for tok in _NON_BATTERY_PCT_TOKENS)
     ):
         cats.append("battery_soc")
-    if dc == "distance" or unit in ("km", "mi"):
+        name = f"{eid} {attrs.get('friendly_name', '')}".lower().replace("_", " ")
+        if re.search(r"\b(cupra|jeep|uconnect|vehicle|ev|phev|car|auto|hv)\b", name):
+            cats.append("vehicle_battery")
+    if dc == "distance" or unit in ("km", "mi", "m"):
         cats.append("distance")
     if dc == "energy" or unit in ("kwh", "wh", "mwh"):
         cats.append("energy")
@@ -263,7 +291,7 @@ class HomeAssistantClient:
             ch.ha_energy_entity,
         ]
         for v in settings.vehicles:
-            candidates.extend([v.soc_entity, v.range_entity, v.odometer_entity])
+            candidates.extend([v.soc_entity, v.target_soc_entity, v.range_entity, v.odometer_entity])
         return {e.strip() for e in candidates if e and e.strip()}
 
     def get_entity_state(self, entity_id: str) -> dict[str, Any] | None:
@@ -300,7 +328,7 @@ class HomeAssistantClient:
         for st in raw_states:
             eid = str(st.get("entity_id") or "")
             domain = eid.split(".")[0] if "." in eid else ""
-            if domain not in ("sensor", "number", "input_number", "switch", "input_boolean"):
+            if domain not in ("sensor", "number", "input_number", "select", "input_select", "switch", "input_boolean"):
                 continue
             attrs = st.get("attributes") or {}
             items.append(
@@ -404,9 +432,13 @@ class HomeAssistantClient:
             suggestions["solar_power_entity"] = solar
 
         # Home battery power & SoC
+        settings = self._get_settings()
+        vehicle_sensors = {v.soc_entity for v in settings.vehicles} | {settings.home_assistant.vehicle_soc_entity}
         bat_soc = find_best(
             lambda e: (
                 "battery_soc" in e["categories"]
+                and "vehicle_battery" not in e["categories"]
+                and e["entity_id"] not in vehicle_sensors
                 and any(
                     k in e["entity_id"]
                     for k in ("battery_soc", "battery_level", "battery_capacity", "ess_soc")
@@ -653,17 +685,11 @@ class HomeAssistantClient:
 
         # Vehicle telemetry (prefer active vehicle entity, fall back to legacy ha.vehicle_soc_entity)
         soc_eid = veh.soc_entity or (ha.vehicle_soc_entity if veh.id != "guest" else "")
-        soc_pct = _parse_float((self.get_entity_state(soc_eid) or {}).get("state")) if soc_eid else None
-        range_km = (
-            _parse_float((self.get_entity_state(veh.range_entity) or {}).get("state"))
-            if veh.range_entity
-            else None
-        )
-        odometer_km = (
-            _parse_float((self.get_entity_state(veh.odometer_entity) or {}).get("state"))
-            if veh.odometer_entity
-            else None
-        )
+        soc_state = self.get_entity_state(soc_eid) or {}
+        soc_pct = _percentage(soc_state)
+        target_soc = _percentage(self.get_entity_state(veh.target_soc_entity) or {})
+        range_km = _distance_km(self.get_entity_state(veh.range_entity) or {})
+        odometer_km = _distance_km(self.get_entity_state(veh.odometer_entity) or {})
         co2_g = (
             _parse_float((self.get_entity_state(ha.co2_entity) or {}).get("state"))
             if ha.co2_entity
@@ -714,6 +740,11 @@ class HomeAssistantClient:
             battery_soc_pct=battery_soc,
             grid_phase_currents_a=phase_currents,
             vehicle_soc_pct=soc_pct,
+            vehicle_soc_updated_at=(
+                parse_iso(soc_state.get("last_updated"), ZoneInfo(settings.site.timezone))
+                if soc_pct is not None else None
+            ),
+            vehicle_target_soc_pct=target_soc,
             vehicle_range_km=range_km,
             vehicle_odometer_km=odometer_km,
             co2_g_kwh=co2_g,

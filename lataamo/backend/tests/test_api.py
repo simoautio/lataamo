@@ -277,3 +277,44 @@ def test_settings_report_supervisor_management_without_exposing_credentials(tmp_
     assert settings.home_assistant.token == "secret"
     options.write_text('{"auto_configure_ha": false}')
     assert not public_settings(settings).ha_supervisor_managed
+
+
+def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
+    import httpx
+
+    options = tmp_path / "options.json"
+    options.write_text('{"auto_configure_ha":false}')
+    monkeypatch.setenv("LATAAMO_HA_OPTIONS_PATH", str(options))
+    monkeypatch.setenv("SUPERVISOR_TOKEN", "supervisor-only")
+    keys = []
+
+    async def announce(self, url, *, headers, json):
+        assert url == "http://supervisor/discovery"
+        assert headers == {"Authorization": "Bearer supervisor-only"}
+        assert json["service"] == "lataamo"
+        keys.append(json["config"]["token"])
+        return httpx.Response(200, request=httpx.Request("POST", url))
+
+    monkeypatch.setattr(httpx.AsyncClient, "post", announce)
+    for _ in range(2):
+        app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+        with TestClient(app) as client:
+            assert not app.state.controller.settings.mqtt.enabled
+            assert client.get("/api/home-assistant").status_code == 401
+            client.headers["Authorization"] = "Bearer supervisor-only"
+            assert client.get("/api/home-assistant").status_code == 401
+            client.headers["Authorization"] = f"Bearer {keys[-1]}"
+            result = client.get("/api/home-assistant")
+            assert result.status_code == 200
+            assert keys[-1] not in result.text
+            assert "supervisor-only" not in result.text
+            data = result.json()
+            assert len(data["entities"]) == 34
+            assert data["entities"].keys() <= data["state"].keys()
+            for path in ("settings", "logs", "status", "sessions"):
+                assert client.get(f"/api/{path}").status_code == 401
+            assert client.post("/api/simulator", json={}).status_code == 401
+            assert client.post("/api/mode", json={"mode": "off"}).status_code == 200
+            assert client.get("/api/home-assistant").json()["state"]["mode"] == "off"
+    assert len(keys) == 2 and keys[0] == keys[1]
+    assert (tmp_path / "integration.key").stat().st_mode & 0o077 == 0

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.7.0
+- The new [Home Assistant integration](https://github.com/simoautio/lataamo#native-home-assistant-integration) exposes one device with 20 sensors and 14 controls over the local API. Install it separately through HACS or manually, restart Home Assistant Core and confirm the discovered app. Standalone controllers support manual setup.
+- MQTT discovery is optional and defaults to off for new installations. Existing MQTT settings are preserved. If you switch integrations, update automations and dashboards before disabling MQTT to avoid losing references.
+- Choose Home Assistant entities for each vehicle’s battery percentage, remaining electric range, charge target and odometer in setup or Settings → Vehicles. The dashboard shows the latest readings and the battery sensor update time. The car’s reported target leaves Lataamo’s charging limit unchanged.
+- Added setup guidance for CUPRA and Jeep, distance conversion to kilometres and checks for invalid vehicle readings.
+
 ## 0.6.1
 - Setup and Settings now hide the Home Assistant URL and access token when Supervisor manages the connection, including during startup.
 - Lataamo confirms the automatic connection once it receives live data or loads entities. Standalone installations retain manual connection settings.

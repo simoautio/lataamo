@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import secrets
 from pathlib import Path
 from typing import Any
 
@@ -55,7 +56,7 @@ async def apply_supervisor_autoconfig(
 
     opts = options if options is not None else load_addon_options()
     auto_ha = bool(opts.get("auto_configure_ha", True))
-    auto_mqtt = bool(opts.get("auto_configure_mqtt", True))
+    auto_mqtt = bool(opts.get("auto_configure_mqtt", False))
 
     updated = settings.model_copy(deep=True)
     changed = False
@@ -107,3 +108,31 @@ async def apply_supervisor_autoconfig(
                 await client.aclose()
 
     return updated, changed
+
+
+async def register_integration(key_path: Path) -> str | None:
+    """Give Core its own persistent credential through Supervisor discovery."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return None
+    try:
+        if not key_path.exists():
+            with os.fdopen(os.open(key_path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600), "w") as file:
+                file.write(secrets.token_hex(32))
+        key = key_path.read_text().strip()
+        if len(key) != 64 or not key.isascii():
+            raise ValueError
+    except (OSError, ValueError):
+        logger.error("Cannot load Lataamo integration key")
+        return None
+    try:
+        async with httpx.AsyncClient(timeout=5) as client:
+            response = await client.post(
+                "http://supervisor/discovery",
+                headers={"Authorization": f"Bearer {token}"},
+                json={"service": "lataamo", "config": {"token": key}},
+            )
+            response.raise_for_status()
+    except httpx.HTTPError:
+        logger.warning("Cannot announce Lataamo to Supervisor. Restart the app to retry discovery.")
+    return key

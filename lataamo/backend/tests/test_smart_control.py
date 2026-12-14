@@ -128,6 +128,31 @@ async def test_expiry_and_meter(controller):
     assert not (await c.repo.load_settings()).smart.planner_enabled
 
 
+async def test_vehicle_soc_follows_active_home_assistant_sensor(controller):
+    cfg = controller.settings
+    cupra, guest = cfg.vehicles
+    cupra.soc_entity = "sensor.cupra_battery_level"
+    jeep = cupra.model_copy(update={"id": "jeep", "soc_entity": "sensor.jeep_battery_level"})
+    cfg.vehicles.append(jeep)
+    cfg.home_assistant.vehicle_soc_entity = cupra.soc_entity
+    client = controller.ha_client
+    client._states[cupra.soc_entity] = {"state": "0", "last_updated": NOW.isoformat()}
+    client._states[jeep.soc_entity] = {"state": "72.5", "attributes": {"unit_of_measurement": "%"}}
+    assert {cupra.soc_entity, jeep.soc_entity} <= client._watched_entities(cfg)
+    telemetry = client.build_telemetry(NOW, 0)
+    assert telemetry.vehicle_soc_pct == 0
+    assert telemetry.vehicle_soc_updated_at == NOW
+    cfg.smart.active_vehicle_id = jeep.id
+    assert client.build_telemetry(NOW, 0).vehicle_soc_pct == 72.5
+    for invalid in ("unavailable", "unknown", "-1", "101", "nan"):
+        client._states[jeep.soc_entity]["state"] = invalid
+        assert client.build_telemetry(NOW, 0).vehicle_soc_pct is None
+    client._states[jeep.soc_entity] = {"state": "12.5", "attributes": {"unit_of_measurement": "V"}}
+    assert client.build_telemetry(NOW, 0).vehicle_soc_pct is None
+    cfg.smart.active_vehicle_id = guest.id
+    assert client.build_telemetry(NOW, 0).vehicle_soc_pct is None
+
+
 async def test_removing_sensor_or_one_stale_phase_stops_control(controller):
     c = controller
     ha = c.settings.home_assistant
@@ -331,3 +356,40 @@ async def test_min_current_above_max_rejected(controller):
         await controller.update_vehicle_limits(max_current_a=8, min_current_a=10)
     assert exc.value.status_code == 422
     assert controller.settings.charger.max_current_a == 16
+
+
+async def test_vehicle_target_range_and_total_distance_are_read_only(controller):
+    cfg = controller.settings
+    car, guest = cfg.vehicles
+    car.target_soc_entity = "select.cupra_target_soc"
+    car.range_entity = "sensor.cupra_range"
+    car.odometer_entity = "sensor.cupra_odometer"
+    car.limit_soc_pct = 80
+    client = controller.ha_client
+    assert {car.target_soc_entity, car.range_entity, car.odometer_entity} <= client._watched_entities(cfg)
+    client._states.update({
+        car.target_soc_entity: {"state": "90 %"},
+        car.range_entity: {"state": "100", "attributes": {"unit_of_measurement": "mi"}},
+        car.odometer_entity: {"state": "42000.5", "attributes": {"unit_of_measurement": "km"}},
+    })
+    telemetry = client.build_telemetry(NOW, 0)
+    assert telemetry.vehicle_soc_pct is None
+    assert telemetry.vehicle_target_soc_pct == 90
+    assert car.limit_soc_pct == 80
+    assert telemetry.vehicle_range_km == pytest.approx(160.9344)
+    assert telemetry.vehicle_odometer_km == 42000.5
+    cfg.smart.active_vehicle_id = guest.id
+    guest.range_entity = "sensor.jeep_range"
+    client._states[guest.range_entity] = {"state": "45000", "attributes": {"unit_of_measurement": "m"}}
+    telemetry = client.build_telemetry(NOW, 0)
+    assert telemetry.vehicle_range_km == 45
+    assert telemetry.vehicle_target_soc_pct is None
+    assert telemetry.vehicle_odometer_km is None
+    cfg.smart.active_vehicle_id = car.id
+    client._states[car.target_soc_entity]["state"] = "101%"
+    client._states[car.range_entity]["state"] = "-1"
+    client._states[car.odometer_entity]["attributes"]["unit_of_measurement"] = "km/h"
+    telemetry = client.build_telemetry(NOW, 0)
+    assert telemetry.vehicle_target_soc_pct is None
+    assert telemetry.vehicle_range_km is None
+    assert telemetry.vehicle_odometer_km is None

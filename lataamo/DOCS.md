@@ -8,8 +8,17 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
 2. On a new install, Lataamo opens a setup wizard that walks through charger, fuse protection, electricity price, solar & battery and vehicles. Each step can be skipped, and the wizard resumes after a reload. Existing installs don't see it. To run it again, open **Settings → General → Run setup again**.
 3. When running inside Home Assistant OS / Supervised:
    - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no Long-Lived Access Token needed!
-   - **MQTT Broker (Mosquitto)** is auto-discovered automatically if you have the Mosquitto add-on installed, publishing all Lataamo controls & sensors via Home Assistant MQTT Auto-Discovery.
+   - Install the [native Lataamo integration](https://github.com/simoautio/lataamo#native-home-assistant-integration) separately, restart Home Assistant Core and confirm Lataamo under **Settings → Devices & services**. It works without MQTT.
+   - MQTT is optional. Existing configurations continue to work. Enabling both integrations can create duplicate entities.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
+
+## Vehicle battery level from Home Assistant
+
+1. Check that Home Assistant shows the car’s current traction battery level as a percentage. Lataamo reads this directly through the Home Assistant API. MQTT and the companion Lataamo integration are optional.
+2. In **Lataamo → Settings → Vehicles**, choose **Vehicle battery level from Home Assistant (%)** for each profile. Check the reading against the car, then save. You can also use a percentage helper populated by an automation. Optionally select the car’s charge target, remaining electric range and odometer. The car target is read-only and does not change Lataamo’s charge limit. Distances in miles or metres are converted to kilometres. A dash means a configured reading is unavailable.
+3. Select the matching vehicle on the dashboard. The displayed time is the last Home Assistant state update. The car may have measured the value earlier. When the sensor is unavailable, the dashboard shows charged energy and the session energy limit applies if configured.
+
+For CUPRA, the community [VW Group EU Data Act integration](https://github.com/mikrohard/hass-vw-eu-data-act) uses a continuous 15-minute data request from the [VW Group portal](https://eu-data-act.vwgroup-datahub.com/). For Jeep, check [Uconnect](https://github.com/hass-uconnect/hass-uconnect) for the model, region and app version. Cloud readings can lag behind charging. Set the desired charging limit in the vehicle as well when supported.
 
 ## Upgrading from 0.3 to 0.4
 
@@ -86,7 +95,7 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 |---|---|---|
 | `log_level` | `INFO` | Backend log verbosity (`DEBUG`, `INFO`, `WARNING`, `ERROR`) |
 | `auto_configure_ha` | `true` | Automatically connect to Home Assistant Core via Supervisor API |
-| `auto_configure_mqtt` | `true` | Automatically discover and connect to the HA Mosquitto broker service |
+| `auto_configure_mqtt` | `false` | Automatically discover and connect to the HA Mosquitto broker service |
 | `ocpp_cert` | Empty | PEM certificate chain path in the read-only `/ssl` mount |
 | `ocpp_key` | Empty | PEM private key path in `/ssl` |
 | `ocpp_password` | Empty | Dedicated password for authenticated WSS |

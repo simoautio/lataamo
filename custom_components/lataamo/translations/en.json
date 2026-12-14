@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "hassio_confirm": {
+        "title": "Connect to Lataamo",
+        "description": "Add the local Lataamo app as a device with charging controls and sensors. MQTT is optional. If MQTT discovery is already enabled, you may see duplicate entities."
+      },
+      "user": {
+        "title": "Connect to standalone Lataamo",
+        "description": "For the Home Assistant app, use the discovered Lataamo device instead. For standalone installations, enter the controller URL and Lataamo password.",
+        "data": {"url": "Controller URL", "password": "Lataamo password"}
+      }
+    },
+    "error": {
+      "invalid_auth": "Lataamo rejected the credentials.",
+      "invalid_url": "Enter a full HTTP or HTTPS URL.",
+      "cannot_connect": "Could not read the Lataamo API. Check the address and update the app."
+    },
+    "abort": {"already_configured": "This controller is already configured."}
+  }
+}

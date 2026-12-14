@@ -98,3 +98,27 @@ def test_price_solar_forecast_energy_distance_co2_and_status() -> None:
     assert "co2" in _categorize_entity(co2)
     assert "status" in _categorize_entity(charger_status)
     assert _categorize_entity(temp) == ["sensor"]
+
+
+async def test_car_batteries_are_not_suggested_as_home_storage(monkeypatch):
+    from app.core.models import AppSettings
+    from app.integrations.ha_client import HomeAssistantClient
+
+    settings = AppSettings()
+    settings.vehicles[0].soc_entity = "sensor.abc_battery_level"
+    client = HomeAssistantClient(lambda: settings)
+    items = []
+    for name in ("cupra", "jeep", "abc", "house"):
+        eid = f"sensor.{name}_battery_level"
+        cats = _categorize_entity({"entity_id": eid, "attributes": {"unit_of_measurement": "%"}})
+        assert ("vehicle_battery" in cats) == (name in ("cupra", "jeep"))
+        items.append({"entity_id": eid, "categories": cats, "friendly_name": name})
+
+    async def entities(**kwargs):
+        return items
+
+    monkeypatch.setattr(client, "list_all_entities", entities)
+    try:
+        assert (await client.autodetect_entities())["battery_soc_entity"] == "sensor.house_battery_level"
+    finally:
+        await client.stop()

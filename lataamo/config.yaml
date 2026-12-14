@@ -1,5 +1,5 @@
 name: "Lataamo EV Charger"
-version: "0.6.1"
+version: "0.7.0"
 slug: "lataamo"
 description: "Smart EV charger controller (evcc-inspired) with built-in OCPP 1.6J and 2.x server, dynamic spot pricing, solar surplus, and house fuse protection."
 url: "https://github.com/simoautio/lataamo"
@@ -15,6 +15,8 @@ watchdog: "http://[HOST]:[PORT:7070]/api/health"
 panel_icon: "mdi:ev-station"
 panel_title: "Lataamo"
 homeassistant_api: true
+discovery:
+  - lataamo
 services:
   - mqtt:want
 map:
@@ -26,7 +28,7 @@ ports_description:
 options:
   log_level: "INFO"
   auto_configure_ha: true
-  auto_configure_mqtt: true
+  auto_configure_mqtt: false
   ocpp_cert: ""
   ocpp_key: ""
   ocpp_password: ""

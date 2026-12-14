@@ -23,6 +23,7 @@ export interface VehicleProfile {
   icon: string;
   capacity_kwh: number;
   soc_entity: string;
+  target_soc_entity: string;
   range_entity: string;
   odometer_entity: string;
   min_soc_pct: number;
@@ -87,6 +88,8 @@ export interface SiteTelemetry {
   battery_soc_pct: number | null;
   grid_phase_currents_a: [number, number, number] | null;
   vehicle_soc_pct: number | null;
+  vehicle_soc_updated_at: string | null;
+  vehicle_target_soc_pct: number | null;
   vehicle_range_km: number | null;
   vehicle_odometer_km: number | null;
   co2_g_kwh: number | null;

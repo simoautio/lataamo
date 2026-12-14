@@ -1,0 +1,21 @@
+{
+  "config": {
+    "step": {
+      "hassio_confirm": {
+        "title": "Yhdistä Lataamoon",
+        "description": "Lisää paikallinen Lataamo-sovellus laitteeksi, jolla on latauksen ohjaimet ja anturit. MQTT on valinnainen. Jos MQTT-tunnistus on jo käytössä, kohteet voivat näkyä kahdesti."
+      },
+      "user": {
+        "title": "Yhdistä erilliseen Lataamoon",
+        "description": "Jos käytät Home Assistantin sovellusta, valitse automaattisesti löydetty Lataamo. Anna erillisasennuksen osoite ja Lataamon salasana.",
+        "data": {"url": "Ohjaimen osoite", "password": "Lataamon salasana"}
+      }
+    },
+    "error": {
+      "invalid_auth": "Lataamo hylkäsi tunnukset.",
+      "invalid_url": "Anna täydellinen HTTP- tai HTTPS-osoite.",
+      "cannot_connect": "Lataamon rajapintaan ei saatu yhteyttä. Tarkista osoite ja päivitä sovellus."
+    },
+    "abort": {"already_configured": "Tämä ohjain on jo määritetty."}
+  }
+}

@@ -19,6 +19,7 @@ from app.core.models import (
 )
 from app.core.planner import floor_to_slot
 from app.core.replay import replay
+from app.integrations.mqtt_bridge import build_discovery_payloads, build_state_payload
 
 router = APIRouter(prefix="/api", tags=["status"])
 
@@ -108,6 +109,20 @@ async def get_status(request: Request) -> LiveSnapshot:
     if controller.last_snapshot is None:
         return await controller.run_once()
     return controller.last_snapshot
+
+
+@router.get("/home-assistant")
+async def home_assistant(request: Request) -> dict:
+    """Share the same entity descriptions and values with both HA transports."""
+    snapshot = await get_status(request)
+    settings = request.app.state.controller.settings
+    fields = {"name", "icon", "device_class", "state_class", "unit_of_measurement",
+              "options", "min", "max", "step", "pattern"}
+    entities = {}
+    for topic, config in build_discovery_payloads(settings):
+        _, platform, _, key, _ = topic.rsplit("/", 4)
+        entities[key] = {"platform": platform, **{k: config[k] for k in fields if k in config}}
+    return {"version": request.app.version, "entities": entities, "state": build_state_payload(snapshot, settings)}
 
 
 @router.post("/mode", response_model=LiveSnapshot)

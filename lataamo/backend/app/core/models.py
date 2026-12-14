@@ -73,6 +73,7 @@ class VehicleProfile(BaseModel):
     icon: str = "car"  # car | suv | van | bike
     capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
     soc_entity: str = ""
+    target_soc_entity: str = ""
     range_entity: str = ""
     odometer_entity: str = ""
     min_soc_pct: int = Field(default=0, ge=0, le=80)
@@ -337,6 +338,8 @@ class SiteTelemetry(BaseModel):
     battery_soc_pct: float | None = None
     grid_phase_currents_a: tuple[float, float, float] | None = None
     vehicle_soc_pct: float | None = None
+    vehicle_soc_updated_at: datetime | None = None
+    vehicle_target_soc_pct: float | None = None
     vehicle_range_km: float | None = None
     vehicle_odometer_km: float | None = None
     co2_g_kwh: float | None = None

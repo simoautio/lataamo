@@ -20,7 +20,7 @@ from app.db.database import Database
 from app.db.repository import Repository
 from app.drivers.ha_charger import HAChargerDriver
 from app.integrations.mqtt_bridge import MqttBridge
-from app.integrations.supervisor import load_addon_options
+from app.integrations.supervisor import load_addon_options, register_integration
 
 
 def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> FastAPI:
@@ -34,7 +34,8 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
 
     @asynccontextmanager
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
-        db = Database(db_path if db_path is not None else runtime_config.db_path)
+        path = Path(db_path if db_path is not None else runtime_config.db_path)
+        db = Database(path)
         await db.init()
         repo = Repository(db)
 
@@ -70,6 +71,7 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
         app.state.controller = controller
         await controller.start()
         try:
+            app.state.integration_key = await register_integration(path.with_name("integration.key"))
             yield
         finally:
             await controller.stop()

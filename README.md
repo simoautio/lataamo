@@ -19,8 +19,22 @@ Self-hosted, local-first smart EV charging controller inspired by **evcc**, for 
 
 When running as a Home Assistant Add-on:
 - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no manual token required.
-- **Mosquitto MQTT** is auto-discovered via Home Assistant Supervisor (`mqtt:want`), publishing all Lataamo controls & sensors via **MQTT Auto-Discovery**.
+- The [native integration](#native-home-assistant-integration) exposes Lataamo as a device. MQTT discovery remains optional.
 - **OCPP server** on port `8887` negotiates 2.0.1 or 1.6J by default. OCPP 2.1 is experimental and opt-in. See [WSS setup and commissioning](lataamo/DOCS.md#ocpp-setup-and-commissioning).
+
+## Native Home Assistant integration
+
+Use the app and integration from the same revision. The integration requires Home Assistant Core 2026.1 or later. The older v0.6.1 app lacks the native API.
+
+1. Install the integration separately. In HACS, add this repository as a custom **Integration** repository and download Lataamo. For manual installation, copy the [lataamo folder](custom_components/lataamo) to `/config/custom_components/lataamo` so that `manifest.json` is directly inside it.
+2. Restart Home Assistant Core with the updated Lataamo app running.
+3. Open **Settings → Devices & services** and confirm the discovered **Lataamo** device. If it is missing, restart the app and check its log for discovery errors.
+
+Supervisor supplies a dedicated credential over the internal app network. Leave port 7070 unpublished. For standalone installations, choose **Add integration → Lataamo** and enter the controller URL and Lataamo password. Use HTTPS across untrusted networks.
+
+The device has 20 sensors and 14 controls. Home Assistant reads one snapshot every five seconds and refreshes after commands. Controls change the live controller, including charging mode, vehicle, current limits, departure plan and battery boost.
+
+**Migrating from MQTT** — Existing MQTT settings stay in place. Both integrations can expose the same values with different entity IDs. Update dashboards and automations before switching off MQTT. To stop automatic reconnection, disable **Auto-discover MQTT broker** in the app options, then disable MQTT under **Lataamo → Settings → Connections**. This leaves other MQTT devices alone.
 
 ## Standalone Docker Compose
 

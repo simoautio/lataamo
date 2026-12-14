@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Clock, Target } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
-import { formatDuration } from "../i18n/formatReason";
+import { formatDuration, formatTime } from "../i18n/formatReason";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 
 const SOC_PRESETS = [60, 80, 90, 100];
@@ -17,7 +17,7 @@ export function VehicleSocBar({
   settings: AppSettings | null;
   onUpdated: (s: LiveSnapshot) => void;
 }) {
-  const { lang } = useI18n();
+  const { lang, locale } = useI18n();
   const fi = lang === "fi";
   const vehicle = snapshot.active_vehicle;
   const soc = snapshot.telemetry.vehicle_soc_pct;
@@ -60,6 +60,24 @@ export function VehicleSocBar({
       ? Math.min(100, Math.round(snapshot.plan.target_value))
       : null;
 
+  const readings = [
+    { label: fi ? "Toimintamatka" : "Range", source: vehicle?.range_entity, value: rangeKm, unit: " km" },
+    { label: fi ? "Auton tavoite" : "Car target", source: vehicle?.target_soc_entity, value: snapshot.telemetry.vehicle_target_soc_pct, unit: "%" },
+    { label: fi ? "Matkamittari" : "Odometer", source: vehicle?.odometer_entity, value: snapshot.telemetry.vehicle_odometer_km, unit: " km" },
+  ].filter((item) => item.source || item.value != null);
+  const vehicleReadings = readings.length > 0 && (
+    <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
+      {readings.map(({ label, value, unit }) => (
+        <div key={label}>
+          <dt className="text-caption text-[var(--evcc-muted)]">{label}</dt>
+          <dd className="font-semibold">
+            {value == null ? "—" : Math.round(value).toLocaleString(locale) + unit}
+          </dd>
+        </div>
+      ))}
+    </dl>
+  );
+
   // Mode A: Vehicle has live SoC % (signature interactive battery bar)
   if (soc !== null) {
     const clampedSoc = Math.max(0, Math.min(100, soc));
@@ -75,9 +93,11 @@ export function VehicleSocBar({
               {Math.round(clampedSoc)}
               <span className="ml-0.5 text-xl font-semibold text-[var(--evcc-muted)]">%</span>
             </span>
-            {rangeKm !== null && (
-              <span className="text-sm font-medium text-[var(--evcc-muted)] tabular-nums">
-                {Math.round(rangeKm)} km
+            {snapshot.telemetry.vehicle_soc_updated_at && (
+              <span className="text-caption text-[var(--evcc-muted)]">
+                {fi ? "Home Assistant päivitetty" : "Home Assistant updated"}{" "}
+                {formatTime(snapshot.telemetry.vehicle_soc_updated_at, locale, settings?.site.timezone,
+                  { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
               </span>
             )}
             {snapshot.estimated_remaining_s && snapshot.estimated_remaining_s > 60 && (
@@ -96,13 +116,15 @@ export function VehicleSocBar({
             }`}
           >
             <Target className="h-3 w-3 text-emerald-500" />
-            <span>{fi ? "Latausraja" : "Limit"}</span>
+            <span>{fi ? "Lataamon raja" : "Lataamo limit"}</span>
             <strong className="font-semibold text-[var(--evcc-text)]">{draftLimitSoc}%</strong>
             {addKwh > 0.5 && (
               <span className="hidden opacity-75 sm:inline">(+{addKwh.toFixed(0)} kWh)</span>
             )}
           </div>
         </div>
+
+        {vehicleReadings}
 
         {/* Tactile SoC gauge with floating drag tooltip & draggable Limit SoC overlay */}
         <div className="relative pt-1">
@@ -253,6 +275,11 @@ export function VehicleSocBar({
 
   return (
     <div className="space-y-2.5">
+      {vehicle?.soc_entity && (
+        <p className="text-xs text-amber-600 dark:text-amber-400">
+          {fi ? "Auton varaustaso ei ole saatavilla Home Assistantista." : "Vehicle battery level unavailable from Home Assistant."}
+        </p>
+      )}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex items-baseline gap-2">
           <span className="text-3xl leading-none font-bold tracking-tight tabular-nums">
@@ -269,6 +296,8 @@ export function VehicleSocBar({
           </strong>
         </span>
       </div>
+
+      {vehicleReadings}
 
       <div className="relative h-9 w-full overflow-hidden rounded-2xl border border-[var(--evcc-border)] bg-slate-200/80 shadow-inner dark:bg-slate-900/90">
         <div

@@ -1,0 +1,166 @@
+"""Run with Home Assistant Core installed and the backend development venv ready."""
+
+import asyncio
+import os
+import sys
+import tempfile
+from pathlib import Path
+from unittest.mock import patch
+
+from homeassistant import bootstrap, config_entries, loader
+from homeassistant.components.network import async_get_adapters
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers import device_registry, entity_registry
+from homeassistant.helpers.service_info.hassio import HassioServiceInfo
+
+ROOT = Path(__file__).resolve().parents[1]
+
+
+async def check(hass, url, token):
+    if token:
+        from custom_components import lataamo
+
+        request = lataamo.request
+
+        async def route_to_loopback(hass, data, *args):
+            assert data["url"] == "http://local-lataamo:7070"
+            return await request(hass, {**data, "url": url}, *args)
+
+        with (
+            patch.object(lataamo, "request", route_to_loopback),
+            patch("custom_components.lataamo.config_flow.request", route_to_loopback),
+        ):
+            await exercise(hass, url, token)
+    else:
+        await exercise(hass, url, token)
+
+
+async def exercise(hass, url, token):
+    flow = hass.config_entries.flow
+    if token:
+        discovery = HassioServiceInfo(
+            config={"token": token}, name="Lataamo", slug="local_lataamo", uuid="abc"
+        )
+        result = await flow.async_init("lataamo", context={"source": "hassio"}, data=discovery)
+        assert result["step_id"] == "hassio_confirm", result
+        result = await flow.async_configure(result["flow_id"], {})
+    else:
+        result = await flow.async_init("lataamo", context={"source": "user"})
+        result = await flow.async_configure(result["flow_id"], {"url": url, "password": "bad"})
+        assert result["errors"] == {"base": "invalid_auth"}, result
+        result = await flow.async_configure(result["flow_id"], {"url": url, "password": "test"})
+    assert result["type"] == "create_entry", result
+    entry = result["result"]
+    await hass.async_block_till_done()
+    assert entry.state == config_entries.ConfigEntryState.LOADED, entry.state
+    entries = entity_registry.async_entries_for_config_entry(
+        entity_registry.async_get(hass), entry.entry_id
+    )
+    ids = {e.unique_id.removeprefix(entry.unique_id + "_"): e.entity_id for e in entries}
+    assert len(ids) == len(entry.runtime_data.data["entities"]) == 34, ids
+    assert (
+        len(
+            device_registry.async_entries_for_config_entry(
+                device_registry.async_get(hass), entry.entry_id
+            )
+        )
+        == 1
+    )
+    assert hass.states.get(ids["ev_power_w"]).attributes["unit_of_measurement"] == "W"
+    for key, value in {
+        "mode": "off",
+        "active_vehicle": "guest",
+        "phases": "1",
+        "min_current_a": 7,
+        "max_current_a": 13,
+        "limit_soc_pct": 85,
+        "min_soc_pct": 15,
+        "limit_energy_kwh": 40,
+        "price_threshold_c": 9.5,
+        "planner_target_value": 75,
+        "planner_departure_time": "08:45",
+        "battery_boost": True,
+        "price_threshold_enabled": True,
+        "planner_enabled": True,
+    }.items():
+        domain = ids[key].split(".")[0]
+        service, attrs = {
+            "select": ("select_option", {"option": value}),
+            "switch": ("turn_on", {}),
+            "text": ("set_value", {"value": value}),
+            "number": ("set_value", {"value": value}),
+        }[domain]
+        await hass.services.async_call(
+            domain, service, {"entity_id": ids[key], **attrs}, blocking=True
+        )
+        assert entry.runtime_data.data["state"][key] == value, (
+            key,
+            entry.runtime_data.data["state"][key],
+        )
+    assert await hass.config_entries.async_unload(entry.entry_id)
+    print(
+        "Home Assistant loaded 34 entities on one device, exercised all 14 controls and unloaded."
+    )
+
+
+async def main():
+    with tempfile.TemporaryDirectory() as tmp:
+        path = Path(tmp)
+        (path / "custom_components").symlink_to(ROOT / "custom_components")
+        backend = ROOT / "lataamo/backend"
+        addon = "--addon" in sys.argv
+        options = path / "options.json"
+        options.write_text('{"auto_configure_ha":false,"auto_configure_mqtt":false}')
+        server = await asyncio.create_subprocess_exec(
+            backend / ".venv/bin/python",
+            "-c",
+            """import httpx, os, socket, sys, uvicorn
+async def discovery(self, url, *, headers, json):
+    assert url == "http://supervisor/discovery"
+    print(json["config"]["token"], flush=True)
+    return httpx.Response(200, request=httpx.Request("POST", url))
+if os.getenv("SUPERVISOR_TOKEN"):
+    httpx.AsyncClient.post = discovery
+from app.main import create_app
+from app.config import runtime_config
+runtime_config.password = 'test'
+sock = socket.socket()
+sock.bind(('127.0.0.1', 0))
+print(sock.getsockname()[1], flush=True)
+uvicorn.Server(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_level='warning')).run(sockets=[sock])
+""",
+            str(path / "test.db"),
+            cwd=backend,
+            stdout=asyncio.subprocess.PIPE,
+            env={
+                **os.environ,
+                "SUPERVISOR_TOKEN": "fixture" if addon else "",
+                "LATAAMO_HA_OPTIONS_PATH": str(options),
+            },
+        )
+        try:
+            port = int(await server.stdout.readline())
+            token = (
+                (await asyncio.wait_for(server.stdout.readline(), 10)).decode().strip()
+                if addon
+                else None
+            )
+            assert not addon or token
+            hass = HomeAssistant(tmp)
+            loader.async_setup(hass)
+            hass.config.skip_pip = True
+            hass.config_entries = config_entries.ConfigEntries(hass, {})
+            await bootstrap.async_load_base_functionality(hass)
+            await async_get_adapters(hass)
+            await hass.async_start()
+            try:
+                await check(hass, f"http://127.0.0.1:{port}", token)
+            finally:
+                await hass.async_stop()
+        finally:
+            if server.returncode is None:
+                server.terminate()
+            await server.wait()
+
+
+asyncio.run(main())

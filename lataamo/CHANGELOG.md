@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+- Setup and Settings now hide the Home Assistant URL and access token when Supervisor manages the connection, including during startup.
+- Lataamo confirms the automatic connection once it receives live data or loads entities. Standalone installations retain manual connection settings.
+
 ## 0.6.0
 - **Departure Preconditioning:** Added optional preconditioning window (`0..60 min`) to one-time and repeating plans so cabin preheating runs off wall power before departure even after the SoC limit is reached.
 - **CO₂ Smart Charging Limit:** Smart Cost Limit now supports both Electricity Price (`c/kWh`) and Grid CO₂ Intensity (`g/kWh`) with live intensity feedback.

@@ -46,6 +46,8 @@ class Station2(Station):
             and (not row or stamp >= max(row.updated, row.meter_at or 0) - tolerance)
         ):
             self.last_status = max(self.last_status, stamp)
+            if connector_status not in ("Faulted", "Unavailable"):
+                self.station_fault = None
             if connector_status == "Available":
                 await self.end(Status.AVAILABLE, stamp)
             elif connector_status == "Occupied":

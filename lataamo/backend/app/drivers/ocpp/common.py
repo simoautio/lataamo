@@ -24,7 +24,7 @@ wire_logger.addHandler(logging.NullHandler())
 
 
 def now_iso():
-    return datetime.now(UTC).isoformat()
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 class OcppLogBuffer:
@@ -92,6 +92,7 @@ class Station:
         self.profile_variants_failed = False
         self.unlock_blocked = False
         self.trigger_status_supported: bool | None = None
+        self.trigger_status_timeouts = 0
         self.status_event = None
         self.status_poll_at = self.connected_at + 30
         self._last_meter_mono = 0.0
@@ -235,8 +236,11 @@ class Station:
                 status = (self.commands.last_result or {}).get("status")
                 if ok:
                     self.trigger_status_supported = True
+                    self.trigger_status_timeouts = 0
                 elif status in ("NotSupported", "NotImplemented"):
                     self.trigger_status_supported = False
+                elif status == "Timeout":
+                    self.trigger_status_timeouts += 1
                 return ok
 
             # After a reconnect the charger does not repeat its state on its own.
@@ -459,6 +463,7 @@ class Station:
         if (
             not s.status_known
             and self.trigger_status_supported is not False
+            and self.trigger_status_timeouts < 3
             and now >= self.status_poll_at
         ):
             self.status_poll_at = now + 30
@@ -469,8 +474,11 @@ class Station:
                     status = (self.commands.last_result or {}).get("status")
                     if ok:
                         self.trigger_status_supported = True
+                        self.trigger_status_timeouts = 0
                     elif status in ("NotSupported", "NotImplemented"):
                         self.trigger_status_supported = False
+                    elif status == "Timeout":
+                        self.trigger_status_timeouts += 1
                     return ok
 
                 await self.commands.submit("TriggerStatus", send_trigger)

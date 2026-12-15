@@ -27,7 +27,15 @@ class WallboxOcpp16Handler(Station, ChargePoint):
 
     @on("StatusNotification")
     async def status_notification(self, connector_id, status, **kwargs):
-        self.touch("StatusNotification", status)
+        error_code = kwargs.get("error_code") or "NoError"
+        summary = (
+            f"{status} (c{connector_id}, {error_code})"
+            if error_code != "NoError"
+            else status
+        )
+        self.touch("StatusNotification", summary)
+        if connector_id == 1:
+            self.status_event = dict(status=status, at=self.status_event["at"])
         stamp = self.bounded_stamp(kwargs.get("timestamp"))
         if connector_id in (0, 1):
             row = self.transactions.active
@@ -47,16 +55,21 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                 if fault != self.station_fault:
                     self.unlock_blocked = False
                 self.station_fault = fault
-            elif status == "Available":
-                await self.end(Status.AVAILABLE, stamp)
-            elif (
-                status == "Finishing"
-                and self.state.transaction_id is None
-                and monotonic() - self._remote_stopped_at < 60
-            ):
-                self.set_status(Status.SUSPENDED_EVSE)
             else:
-                self.set_status(Status(status))
+                # Wallbox and similar 1.6 chargers report boot Faulted on both c0 and c1,
+                # then signal recovery on c1 alone without a follow-up c0 Available.
+                if status not in ("Faulted", "Unavailable"):
+                    self.station_fault = None
+                if status == "Available":
+                    await self.end(Status.AVAILABLE, stamp)
+                elif (
+                    status == "Finishing"
+                    and self.state.transaction_id is None
+                    and monotonic() - self._remote_stopped_at < 60
+                ):
+                    self.set_status(Status.SUSPENDED_EVSE)
+                else:
+                    self.set_status(Status(status))
         return call_result.StatusNotification()
 
     @on("StartTransaction")

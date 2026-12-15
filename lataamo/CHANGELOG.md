@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.6
+- **Clear stale boot faults when connector 1 recovers.** The Wallbox Pulsar Plus reports `Faulted` on both connector 0 and connector 1 during boot self-test, then reports `Preparing` / `Available` on connector 1 alone without a follow-up connector 0 update. Previously, the leftover connector 0 fault kept Lataamo stuck in `Faulted` and blocked `RemoteStartTransaction` even after the charger was ready.
+- **Strict UTC `Z` timestamps & richer status logs.** OCPP `BootNotification` and `Heartbeat` replies now use `YYYY-MM-DDTHH:MM:SSZ` format, `StatusNotification` logs include the connector and error code when non-empty, and `TriggerMessage` stops retrying after 3 timeouts.
+
 ## 0.11.5
 - **Disabled WebSocket compression (`permessage-deflate`) and relaxed WebSocket ping timeouts on the OCPP server.** Embedded OCPP clients such as the Wallbox Pulsar Plus can silently drop compressed server frames or disconnect with code 1006 on empty pong payloads while still sending heartbeats.
 - **Stopped startup command storms.** `ChangeAvailability` is no longer sent before the charger has reported its status, `TriggerMessage` is skipped when status is already known or unsupported, and configuration stops on timeout instead of chaining fallback timeouts that starve `RemoteStartTransaction` and `SetChargingProfile`.

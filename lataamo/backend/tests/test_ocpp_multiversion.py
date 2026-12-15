@@ -801,6 +801,25 @@ async def test_station_fault_clears_on_connector_zero_available(station):
         assert state.status == ChargerHardwareStatus.PREPARING and state.vehicle_plugged
 
 
+async def test_station_boot_fault_clears_when_connector_one_recovers(station):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=0, status="Faulted", errorCode="OtherError"
+        )
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Faulted", errorCode="OtherError"
+        )
+        assert (await driver.get_state()).status == ChargerHardwareStatus.FAULTED
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        state = await driver.get_state()
+        assert state.status == ChargerHardwareStatus.PREPARING and state.vehicle_plugged
+        assert await driver.set_current_limit(10)
+        assert "RemoteStartTransaction" in cp.requests
+
+
 async def test_locked_charger_gets_remote_start_even_when_limit_is_rejected(station):
     driver, settings = station
     async with connect(driver, "ocpp1.6") as cp:

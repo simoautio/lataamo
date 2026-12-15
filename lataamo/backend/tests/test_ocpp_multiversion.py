@@ -228,7 +228,9 @@ async def test_transaction_lifecycle(station, version):
         )
         assert not (await driver.get_state()).vehicle_plugged
         diag = driver.get_diagnostics()
-        assert diag["command_failures"] == 0 and all(diag["capabilities"].values())
+        assert diag["command_failures"] == 0 and all(
+            v for k, v in diag["capabilities"].items() if k != "availability"
+        )
         assert "private-tag" not in str(diag)
 
 
@@ -801,3 +803,21 @@ async def test_remote_start_follows_limit_when_auto_start_is_off(station):
         )
         assert not await driver.set_current_limit(10)
         assert cp.requests.count("RemoteStartTransaction") == 0
+
+
+async def test_unavailable_charger_is_put_back_into_service(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError"
+        )
+        await driver.set_current_limit(10)
+        await driver.set_current_limit(10)
+        assert cp.requests.count("ChangeAvailability") == 1
+        settings.charger.ocpp_auto_start = False
+        cp.requests.clear()
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError"
+        )
+        await driver.set_current_limit(11)
+        assert "ChangeAvailability" not in cp.requests

@@ -22,13 +22,13 @@ class Commands:
         self.order = itertools.count()
         self.pending = {}
         self.capabilities = dict.fromkeys(
-            ("profile", "start", "stop", "trigger_meter", "configure")
+            ("profile", "start", "stop", "trigger_meter", "configure", "availability")
         )
         self.last_result = None
         self.failures = 0
         self.profile_status = None
         self.ack_at = 0.0
-        self.start_until = self.stop_until = 0.0
+        self.start_until = self.stop_until = self.unlock_until = 0.0
         self.closed = False
         self.generation = 0
         self.uncertain = False
@@ -195,6 +195,20 @@ class Commands:
             ):
                 return True
             auto_start = config.ocpp_auto_start
+            if (
+                target
+                and auto_start
+                and tx is None
+                and state.status == Status.UNAVAILABLE
+                and now >= self.unlock_until
+            ):
+                # "Unavailable" means the connector is set out of service. Bring it back
+                # into service so the charger can accept the start; if it refuses, it was
+                # locked at the charger itself (for example in its own app).
+                self.unlock_until = monotonic() + 60
+                await self.send("availability", h.availability_request(), valid)
+                if not valid():
+                    return False
             if start and auto_start and now >= self.start_until:
                 # An unlock must not depend on the current limit being accepted first: a
                 # charger that waits for authorization rejects the limit until it starts.

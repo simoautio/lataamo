@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.2
+- **A charger that reports Unavailable is put back into service.** When charging is wanted and the charger reports the connector as Unavailable, Lataamo now sends an availability command (Operative) before the start command and the current limit. Before, such a charger ignored every command and stayed locked. It follows the setting **Unlock the charger automatically**. If the charger answers Rejected, it is locked in the charger's own app or schedule and has to be unlocked there.
+
 ## 0.11.1
 - **The charger is unlocked automatically.** Lataamo now sends the start command as soon as charging is wanted and the cable is in, before it sets the current limit. Before, a charger that waits for authorization rejected the limit, the start command was never sent and the charger stayed locked. The setting **Unlock the charger automatically** is on by default (OCPP, Advanced) and works like the auto-start option in evcc.
 - While charging, the car card shows the charging power, the current price per kWh and the cost per hour.

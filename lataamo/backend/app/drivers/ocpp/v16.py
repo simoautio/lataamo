@@ -119,6 +119,9 @@ class WallboxOcpp16Handler(Station, ChargePoint):
             connector_id=1, id_tag=self.settings.charger.ocpp_id_tag
         )
 
+    def availability_request(self):
+        return call.ChangeAvailability(connector_id=1, type="Operative")
+
     def stop_request(self, tx):
         return call.RemoteStopTransaction(transaction_id=tx)
 

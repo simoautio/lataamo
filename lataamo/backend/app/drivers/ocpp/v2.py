@@ -135,6 +135,11 @@ class Station2(Station):
             id_token={"id_token": self.settings.charger.ocpp_id_tag, "type": "Local"},
         )
 
+    def availability_request(self):
+        return self._call.ChangeAvailability(
+            operational_status="Operative", evse={"id": 1}
+        )
+
     def stop_request(self, tx):
         return self._call.RequestStopTransaction(transaction_id=tx)
 

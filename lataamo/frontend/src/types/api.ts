@@ -131,6 +131,7 @@ export interface ChargePlan {
   target_kwh_total: number;
   target_kwh_remaining: number;
   expected_solar_kwh: number;
+  energy_by_slot: Record<string, number>;
   amps_by_slot: Record<string, number>;
   grid_kwh: number;
   latest_start: string | null;

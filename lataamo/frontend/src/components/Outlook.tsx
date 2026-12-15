@@ -264,7 +264,7 @@ export function Outlook({ prices, snapshot }: { prices: PricesResponse; snapshot
             <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/30 bg-rose-500/10 px-2.5 py-1 text-caption font-semibold text-rose-600 tabular-nums dark:text-rose-300">
               <CalendarClock className="h-3.5 w-3.5" />
               {time(plan.departure_at)} · {plan.target_value}
-              {plan.target_type === "soc" ? "%" : " kWh"}
+              {plan.target_type === "soc" ? "%" : plan.target_type === "hours" ? " h" : " kWh"}
             </span>
           </div>
         )}

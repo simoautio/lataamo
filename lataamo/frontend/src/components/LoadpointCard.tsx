@@ -23,6 +23,7 @@ import {
   formatStatusReason,
   formatTime,
 } from "../i18n/formatReason";
+import { ChargingTimeline } from "./ChargingTimeline";
 import { PlanCostSummary } from "./PlanCostSummary";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
@@ -140,11 +141,17 @@ export function LoadpointCard({
               ? `${activePlan.target_value} h`
               : `${activePlan.target_value} kWh`
         }${precondTag}${
-          activePlan.estimated_cost > 0 ? ` · ~€${activePlan.estimated_cost.toFixed(2)}` : ""
+          !snapshot.charger.vehicle_plugged && activePlan.estimated_cost > 0
+            ? ` · ~€${activePlan.estimated_cost.toFixed(2)}`
+            : ""
         }`
-      : fi
-        ? "Ei suunnitelmaa"
-        : "No plan";
+      : snapshot.charger.vehicle_plugged
+        ? fi
+          ? "Aseta latausajat ja katso hinta"
+          : "Set schedule and see cost"
+        : fi
+          ? "Ei suunnitelmaa"
+          : "No plan";
 
   const d30 = snapshot.savings_summary?.["30d"];
 
@@ -367,7 +374,15 @@ export function LoadpointCard({
           )}
         </div>
 
-        {activePlan && activePlan.departure_at && !activePlan.deadline_warning && (
+        {snapshot.charger.vehicle_plugged && activePlan && (
+          <ChargingTimeline
+            plan={activePlan}
+            timeZone={timeZone}
+            smart={snapshot.mode === "smart"}
+            shadow={snapshot.shadow_mode}
+          />
+        )}
+        {activePlan?.departure_at && (!activePlan.deadline_warning || snapshot.charger.vehicle_plugged) && (
           <div className="mt-3">
             <PlanCostSummary plan={activePlan} fi={fi} compact />
           </div>

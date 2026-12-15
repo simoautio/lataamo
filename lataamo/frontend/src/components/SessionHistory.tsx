@@ -3,6 +3,7 @@ import { Coins, Download, Edit3, Leaf, RefreshCw, Sparkles, Zap } from "lucide-r
 import { api } from "../api/client";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
+import { ReplayPanel } from "./ReplayPanel";
 import { SessionDetailModal } from "./modals/SessionDetailModal";
 import type { ChargeMode, SessionSummary, SessionsResponse, VehicleProfile } from "../types/api";
 
@@ -351,6 +352,8 @@ export function SessionHistory({
           </div>
         )}
       </section>
+
+      <ReplayPanel timeZone={timeZone} />
 
       {selectedSession && (
         <SessionDetailModal

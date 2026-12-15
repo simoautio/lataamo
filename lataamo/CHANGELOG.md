@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.11.0
+- **The dashboard now focuses on charging and the plan.** It shows the car, the charging plan with its estimated cost and charging windows, and the electricity price. The energy flow moved to its own window, opened with the lightning button in the top bar. The comparison of observed and replayed charging moved to the Sessions page.
+- **New price chart.** One bar per hour for the next 48 hours with the buy price, the planned charging hours in green, the current hour in blue and the departure time marked. Hours without a real price are hatched. A notice says how far the real prices reach, and warns when no prices arrive or all of them are identical, which points to a problem in the price source.
+- The solar, house load and charge level line charts are gone from the dashboard.
+
 ## 0.10.1
 - **Charging windows when you plug in.** When a car is plugged in, the dashboard shows a timeline of the scheduled charging windows and the energy planned for each, together with the estimated cost. Without a plan it prompts you to set the charging times and see the price.
 - Hours plans show `h` instead of `kWh` in the price outlook.

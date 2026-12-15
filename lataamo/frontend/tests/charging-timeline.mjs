@@ -23,21 +23,25 @@ try {
   const html = render();
   assert.equal(html.match(/<li /g).length, 2);
   assert.match(html, /Now – Tue,? 23:30.*2\.5 kWh.*Wed,? 00:00 – Wed,? 00:10.*1\.0 kWh/);
-  const { LoadpointCard } = await server.ssrLoadModule("/src/components/LoadpointCard.tsx");
-  const card = (plugged) => renderToStaticMarkup(createElement(LoadpointCard, {
-    settings: null,
+  const { PlanPanel } = await server.ssrLoadModule("/src/components/PlanPanel.tsx");
+  const panel = (plugged, withPlan = true) => renderToStaticMarkup(createElement(PlanPanel, {
+    timeZone: "Europe/Helsinki",
+    onOpenPlanModal: () => {},
     snapshot: {
-      mode: "smart", active_vehicle: { id: "guest" }, telemetry: { vehicle_soc_pct: null },
-      charger: { vehicle_plugged: plugged, status: "Connected", power_w: 0 },
-      plan: { ...plan, target_type: "hours", target_value: 1, grid_kwh: 3, expected_solar_kwh: 0.5 },
+      mode: "smart", schedule_change: "", shadow_mode: false,
+      charger: { vehicle_plugged: plugged },
+      plan: withPlan
+        ? { ...plan, target_type: "hours", target_value: 1, grid_kwh: 3, expected_solar_kwh: 0.5 }
+        : null,
     },
   }));
-  const guest = card(true);
+  const guest = panel(true);
   assert.match(guest, /Charging schedule/);
-  assert.match(guest, /1 h/);
   assert.equal(guest.match(/€0\.42/g).length, 1);
   assert.match(guest, /Some prices are estimates/);
-  assert.doesNotMatch(card(false), /Charging schedule/);
+  assert.doesNotMatch(panel(false), /Charging schedule/);
+  assert.match(panel(false), /€0\.42/);
+  assert.match(panel(true, false), /No plan/);
   assert.doesNotMatch(html, /Preview only/);
   assert.match(render({}, false), /Preview only/);
   assert.match(render({ energy_by_slot: {} }), /Target reached/);

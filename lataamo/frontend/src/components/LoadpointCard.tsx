@@ -23,8 +23,6 @@ import {
   formatStatusReason,
   formatTime,
 } from "../i18n/formatReason";
-import { ChargingTimeline } from "./ChargingTimeline";
-import { PlanCostSummary } from "./PlanCostSummary";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
 import type { AppSettings, ChargeMode, LiveSnapshot } from "../types/api";
@@ -373,20 +371,6 @@ export function LoadpointCard({
             </button>
           )}
         </div>
-
-        {snapshot.charger.vehicle_plugged && activePlan && (
-          <ChargingTimeline
-            plan={activePlan}
-            timeZone={timeZone}
-            smart={snapshot.mode === "smart"}
-            shadow={snapshot.shadow_mode}
-          />
-        )}
-        {activePlan?.departure_at && (!activePlan.deadline_warning || snapshot.charger.vehicle_plugged) && (
-          <div className="mt-3">
-            <PlanCostSummary plan={activePlan} fi={fi} compact />
-          </div>
-        )}
 
         {/* Quick Drawer: Phases + Max/Min Current + Min SoC + Energy Limit + Simulator */}
         {showQuickDrawer && settings && (

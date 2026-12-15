@@ -9,13 +9,14 @@ import {
   Settings,
   Sun,
   TrendingUp,
+  Zap,
   WifiOff,
   X,
 } from "lucide-react";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
-import { Outlook } from "./components/Outlook";
-import { Energyflow } from "./components/Energyflow";
+import { PlanPanel } from "./components/PlanPanel";
+import { PriceBars } from "./components/PriceBars";
 import { LoadpointCard } from "./components/LoadpointCard";
 import { SessionHistory } from "./components/SessionHistory";
 import { SetupWizard } from "./components/SetupWizard";
@@ -23,6 +24,7 @@ import { SettingsView } from "./components/SettingsView";
 import { BatteryModal } from "./components/modals/BatteryModal";
 import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
 import { GuestPlanModal } from "./components/modals/GuestPlanModal";
+import { EnergyModal } from "./components/modals/EnergyModal";
 import { EventsModal } from "./components/modals/EventsModal";
 import { ForecastModal } from "./components/modals/ForecastModal";
 import { SavingsModal } from "./components/modals/SavingsModal";
@@ -31,7 +33,7 @@ import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
 type Page = "dashboard" | "sessions" | "settings";
-type ActiveModal = "plan" | "forecast" | "savings" | "battery" | "events" | null;
+type ActiveModal = "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
 
 function applyTheme(mode: ThemeMode) {
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
@@ -241,6 +243,18 @@ export default function App() {
               </button>
             )}
 
+            {/* Energy flow quick button */}
+            {snapshot && (
+              <button
+                type="button"
+                onClick={() => setModal("energy")}
+                title={lang === "fi" ? "Energiavirta" : "Energy flow"}
+                className="evcc-inset rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
+              >
+                <Zap className="size-4" />
+              </button>
+            )}
+
             {/* Forecast quick button */}
             {snapshot && (
               <button
@@ -320,13 +334,6 @@ export default function App() {
                 </span>
               </div>
             )}
-            <Energyflow
-              snapshot={snapshot}
-              settings={settings}
-              prices={prices}
-              onOpenForecast={() => setModal("forecast")}
-              onOpenBattery={() => setModal("battery")}
-            />
             <LoadpointCard
               snapshot={snapshot}
               settings={settings}
@@ -337,7 +344,14 @@ export default function App() {
               onOpenPlanModal={() => setModal("plan")}
               onOpenSavingsModal={() => setModal("savings")}
             />
-            {prices && <Outlook prices={prices} snapshot={snapshot} />}
+            <PlanPanel
+              snapshot={snapshot}
+              timeZone={settings?.site.timezone}
+              onOpenPlanModal={() => setModal("plan")}
+            />
+            {prices && prices.slots.length > 0 && (
+              <PriceBars prices={prices} plan={snapshot.plan} />
+            )}
           </div>
         )}
 
@@ -410,6 +424,16 @@ export default function App() {
             setSnapshot(next);
             refreshAuxiliary();
           }}
+        />
+      )}
+      {modal === "energy" && snapshot && (
+        <EnergyModal
+          snapshot={snapshot}
+          settings={settings}
+          prices={prices}
+          onOpenForecast={() => setModal("forecast")}
+          onOpenBattery={() => setModal("battery")}
+          onClose={() => setModal(null)}
         />
       )}
       {modal === "forecast" && snapshot && (

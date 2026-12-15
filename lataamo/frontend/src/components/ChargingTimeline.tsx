@@ -30,7 +30,7 @@ export function ChargingTimeline({ plan, timeZone, smart, shadow }: {
   }
 
   return (
-    <section className="evcc-inset mt-4 space-y-3 rounded-xl p-3.5 text-xs tabular-nums">
+    <section className="evcc-inset space-y-3 rounded-xl p-3.5 text-xs tabular-nums">
       <h3 className="text-sm font-semibold">{fi ? "Latausajat" : "Charging schedule"}</h3>
       {(shadow || !smart) && (
         <p className="text-sky-700 dark:text-sky-300">

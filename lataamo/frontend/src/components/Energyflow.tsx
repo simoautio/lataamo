@@ -58,7 +58,7 @@ export function Energyflow({
   const fi = lang === "fi";
 
   return (
-    <section className="evcc-card overflow-hidden rounded-2xl transition">
+    <div className="overflow-hidden rounded-2xl border border-[var(--evcc-border)]">
       {/* Clickable Energyflow header + twin stacked proportion bars */}
       <div
         role="button"
@@ -364,6 +364,6 @@ export function Energyflow({
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }

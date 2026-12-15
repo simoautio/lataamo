@@ -573,6 +573,8 @@ class HomeAssistantClient:
         await self._maybe_emit_prices(settings)
 
     async def _maybe_emit_prices(self, settings: AppSettings) -> None:
+        if settings.tariff.price_source != "home_assistant":
+            return
         price_eid = settings.home_assistant.price_entity.strip()
         if not price_eid or self._on_prices_updated is None:
             return
@@ -582,6 +584,13 @@ class HomeAssistantClient:
         slots = parse_ha_price_entity(st, settings.tariff, settings.site.timezone)
         if slots:
             await self._on_prices_updated(slots)
+        else:
+            keys = sorted((st.get("attributes") or {}).keys())[:15]
+            logger.warning(
+                "Price entity %s yielded no forecast slots (attributes: %s)",
+                price_eid,
+                ", ".join(keys) or "none",
+            )
 
     async def _run_loop(self) -> None:
         backoff = 2.0
@@ -633,7 +642,7 @@ class HomeAssistantClient:
                         if eid == cur_settings.home_assistant.grid_power_entity:
                             if self._on_urgent_update is not None:
                                 await self._on_urgent_update()
-                        elif eid == cur_settings.home_assistant.price_entity:
+                        elif eid == cur_settings.home_assistant.price_entity.strip():
                             await self._maybe_emit_prices(cur_settings)
             except TimeoutError:
                 try:

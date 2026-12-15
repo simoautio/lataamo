@@ -27,10 +27,26 @@ try {
   }));
 
   const real = render(slots((h) => 10 + (h % 24), { planned: [3, 4] }));
-  assert.equal(real.match(/<button/g).length, 48);
+  assert.equal(real.match(/data-bar="true"/g).length, 48);
   assert.equal(real.match(/absolute inset-x-0 rounded-sm bg-emerald-500/g).length, 2);
   assert.doesNotMatch(real, /role="status"/);
   assert.match(real, /Cheapest/);
+
+  // 15-minute price variation automatically renders 96 quarter-hour bars (24 h).
+  const q15Slots = Array.from({ length: 192 }, (_, k) => ({
+    slot_start: new Date(start + k * 900_000).toISOString(),
+    slot_end: new Date(start + (k + 1) * 900_000).toISOString(),
+    spot_price_c_kwh: 5 + (k % 8),
+    fees_c_kwh: 5,
+    total_price_c_kwh: 10 + (k % 8),
+    known: true,
+    is_planned: k === 4 || k === 5,
+    is_current: k === 0,
+  }));
+  const q15 = render(q15Slots);
+  assert.equal(q15.match(/data-bar="true"/g).length, 96);
+  assert.match(q15, /24 h \(15 min\)/);
+  assert.equal(q15.match(/absolute inset-x-0 rounded-sm bg-emerald-500/g).length, 2);
 
   const partial = render(slots((h) => 10 + h, { knownHours: 30 }));
   assert.match(partial, /Prices are known until/);

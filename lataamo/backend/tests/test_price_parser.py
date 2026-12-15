@@ -145,3 +145,78 @@ def test_parse_spot_hinta_fi_data_attribute_with_capitalised_keys() -> None:
     tariff.ha_price_includes_vat = False
     slots = parse_ha_price_entity(entity, tariff, "Europe/Helsinki", datetime(2026, 12, 14, 22, 0, tzinfo=UTC))
     assert round(slots[0].spot_price_c_kwh, 3) == round(15.183 * 1.255, 3)
+
+
+def test_parse_nordpool_direct_15min_day_ahead() -> None:
+    from app.integrations.nordpool_client import parse_nordpool_day_ahead
+
+    tariff = TariffSettings(
+        price_source="nordpool",
+        nordpool_area="FI",
+        vat_percent=25.5,
+        grid_transfer_day_c=4.5,
+        grid_transfer_night_c=2.5,
+        night_start_hour=22,
+        night_end_hour=7,
+        electricity_tax_c=2.79,
+        supplier_margin_c=0.45,
+        feedin_deduction_c=0.30,
+    )
+    payload = {
+        "deliveryDateCET": "2026-12-15",
+        "currency": "EUR",
+        "multiAreaEntries": [
+            {
+                "deliveryStart": "2026-12-14T22:00:00Z",  # 00:00 EET (night)
+                "deliveryEnd": "2026-12-14T22:15:00Z",
+                "entryPerArea": {"FI": 100.0, "SE3": 40.0},
+            },
+            {
+                "deliveryStart": "2026-12-14T22:15:00Z",
+                "deliveryEnd": "2026-12-14T22:30:00Z",
+                "entryPerArea": {"FI": -20.0, "SE3": 10.0},
+            },
+            {
+                "deliveryStart": "2026-12-15T10:00:00Z",  # 12:00 EET (day)
+                "deliveryEnd": "2026-12-15T10:15:00Z",
+                "entryPerArea": {"FI": 80.0, "SE3": 50.0},
+            },
+        ],
+    }
+    slots = parse_nordpool_day_ahead(payload, "FI", tariff, "Europe/Helsinki")
+    assert len(slots) == 3
+    assert slots[0].source == "nordpool"
+    assert slots[0].slot_start == datetime(2026, 12, 14, 22, 0, tzinfo=UTC)
+    assert slots[0].spot_price_c_kwh == 12.55  # 100 EUR/MWh = 10 c/kWh * 1.255
+    assert slots[0].fees_c_kwh == 5.74  # night: 2.5 + 2.79 + 0.45
+    assert slots[0].total_price_c_kwh == 18.29
+    assert slots[0].feedin_price_c_kwh == 9.7  # 10.0 ex-VAT - 0.30
+    assert slots[1].spot_price_c_kwh == -2.51
+    assert slots[2].fees_c_kwh == 7.74  # day: 4.5 + 2.79 + 0.45
+
+
+def test_parse_porssisahko_and_unaligned_15min_timestamps() -> None:
+    tariff = TariffSettings(ha_price_includes_vat=True, ha_price_unit="c_kwh")
+    entity = {
+        "state": "5.2",
+        "attributes": {
+            "unit_of_measurement": "c/kWh",
+            "prices": [
+                {
+                    "price": 5.2,
+                    "startDate": "2026-12-15T20:00:01.250Z",
+                    "endDate": "2026-12-15T20:15:01.250Z",
+                },
+                {
+                    "price": 7.8,
+                    "startDate": "2026-12-15T20:15:01.250Z",
+                    "endDate": "2026-12-15T20:30:01.250Z",
+                },
+            ],
+        },
+    }
+    slots = parse_ha_price_entity(entity, tariff, "Europe/Helsinki")
+    assert len(slots) == 2
+    assert slots[0].slot_start == datetime(2026, 12, 15, 20, 0, tzinfo=UTC)
+    assert slots[1].slot_start == datetime(2026, 12, 15, 20, 15, tzinfo=UTC)
+    assert [s.spot_price_c_kwh for s in slots] == [5.2, 7.8]

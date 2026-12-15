@@ -138,6 +138,9 @@ export default function App() {
     if (s.site.language) setLang(s.site.language);
     if (s.site.theme) setTheme(s.site.theme);
     api.getPrices().then(setPrices).catch(() => {});
+    window.setTimeout(() => {
+      api.getPrices().then(setPrices).catch(() => {});
+    }, 2000);
   };
 
   if (settings && (!settings.site.setup_complete || setupOpen)) {

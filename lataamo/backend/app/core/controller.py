@@ -43,6 +43,7 @@ from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
 from app.drivers.mock import MockChargerDriver
 from app.integrations.ha_client import HomeAssistantClient
+from app.integrations.nordpool_client import NordPoolClient
 from app.integrations.price_parser import generate_demo_price_slots
 from app.integrations.supervisor import apply_supervisor_autoconfig
 
@@ -81,6 +82,12 @@ class ChargingController:
             get_settings=lambda: self.settings,
             on_urgent_update=self._on_urgent_ha_update,
             on_prices_updated=self._on_prices_updated,
+        )
+        self.nordpool_client = NordPoolClient(
+            get_settings=lambda: self.settings,
+            is_demo=lambda: self.demo,
+            on_prices_updated=self._on_prices_updated,
+            now_fn=self.clock.now,
         )
 
         self.profiles = Profiles()
@@ -157,9 +164,13 @@ class ChargingController:
         start = floor_to_slot(now) - timedelta(hours=24)
         end = floor_to_slot(now) + timedelta(hours=48)
         cached = await self.repo.get_price_slots(start, end)
+        use_live = (
+            self.settings.tariff.price_source == "nordpool"
+            or self.settings.home_assistant.enabled
+        ) and not self.demo
         self._price_slots = (
             [s for s in cached if s.source != "demo_nordpool"]
-            if self.settings.home_assistant.enabled
+            if use_live
             else []
         )
         if self.demo:
@@ -185,6 +196,7 @@ class ChargingController:
             await self.ha_charger_driver.start()
 
         self.ha_client.start()
+        self.nordpool_client.start()
         if self.mqtt_bridge is not None:
             self.mqtt_bridge.start()
 
@@ -210,6 +222,7 @@ class ChargingController:
             await self._battery_lock(False)
         if self.mqtt_bridge is not None:
             await self.mqtt_bridge.stop()
+        await self.nordpool_client.stop()
         await self.ha_client.stop()
         if self.ocpp_driver is not None:
             await self.ocpp_driver.stop()
@@ -378,8 +391,16 @@ class ChargingController:
             or old_charger.driver != new_settings.charger.driver
         ):
             self._price_slots = []
+            if (
+                new_settings.tariff != old_tariff
+                or old_zone != new_settings.site.timezone
+                or new_settings.home_assistant.price_entity != old_ha.price_entity
+            ):
+                await self.repo.clear_price_slots()
             if self.demo:
                 await self._reload_price_cache()
+            elif new_settings.tariff.price_source == "nordpool":
+                self.nordpool_client.trigger_refresh()
 
         self.trigger_tick()
         return self.settings

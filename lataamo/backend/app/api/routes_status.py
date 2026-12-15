@@ -239,11 +239,17 @@ async def diagnostics_report(request: Request) -> dict:
     settings = controller.settings
     snap = controller.last_snapshot
     now = controller.clock.now()
+    price_desc = (
+        f"nordpool ({settings.tariff.nordpool_area})"
+        if settings.tariff.price_source == "nordpool"
+        else f"ha ({settings.home_assistant.price_entity or 'none'})"
+    )
     lines = [
         f"Lataamo {request.app.version} · {now.isoformat()}",
         f"Driver: {settings.charger.driver.value} · charge point id: {settings.charger.ocpp_charge_point_id}"
         f" · protocol: {settings.charger.ocpp_protocol} · pause: {settings.charger.ocpp_pause_strategy.value}"
-        f" · auto start: {settings.charger.ocpp_auto_start} · shadow mode: {settings.smart.shadow_mode}",
+        f" · auto start: {settings.charger.ocpp_auto_start} · shadow mode: {settings.smart.shadow_mode}"
+        f" · prices: {price_desc}",
     ]
     diag: dict = {}
     if snap:

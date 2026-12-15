@@ -149,6 +149,8 @@ class HomeAssistantSettings(BaseModel):
 
 
 class TariffSettings(BaseModel):
+    price_source: Literal["nordpool", "home_assistant"] = "nordpool"
+    nordpool_area: str = Field(default="FI", pattern=r"^[A-Z0-9-]{2,8}$")
     currency: str = "EUR"
     vat_percent: float = Field(default=25.5, ge=0.0, le=50.0)
     ha_price_includes_vat: bool = True

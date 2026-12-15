@@ -186,10 +186,20 @@ export function SetupWizard({ snapshot, onDone }: {
         ? realCharger(form) ? ["warn", r.noMeter] : ["unused", r.noMeterUnused]
         : ["ok", r.gridOk];
     const h = form.home_assistant;
+    const directNordpool = (form.tariff.price_source ?? "nordpool") === "nordpool";
     return [
       { key: "charger", to: 1, status: charger[0], reason: charger[1] },
       { key: "grid", to: 2, status: grid[0], reason: grid[1] },
-      { key: "price", to: 3, status: h.price_entity ? "ok" : "warn", reason: h.price_entity ? r.priceOk : r.priceMissing },
+      {
+        key: "price",
+        to: 3,
+        status: directNordpool || h.price_entity ? "ok" : "warn",
+        reason: directNordpool
+          ? `Nord Pool · ${form.tariff.nordpool_area || "FI"}`
+          : h.price_entity
+            ? r.priceOk
+            : r.priceMissing,
+      },
       { key: "solar", to: 4, status: h.solar_power_entity ? "ok" : "unused", reason: h.solar_power_entity ? r.solarOk : r.solarNone },
       {
         key: "vehicle", to: 5, status: vehicle ? "ok" : "warn",

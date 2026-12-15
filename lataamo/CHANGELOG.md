@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.7
+- **Direct 15-minute Nord Pool integration.** Lataamo now fetches 15-minute day-ahead prices directly from Nord Pool (`FI`, `SE1`–`SE4`, `NO1`–`NO5`, `DK1`–`DK2`, `EE`, `LV`, `LT`, `DE-LU`, `NL`, `BE`, `FR`, `AT`, `PL`) with no Home Assistant price sensor or API key required. VAT, transfer, tax, and margin are applied automatically. Home Assistant price sensors remain available as an option in **Settings → Electricity price** and now also support `porssisahko.net` (`startDate`/`endDate`), `Tibber`, `energidataservice`, `spotprices2ha` (`raw`), and sub-second timestamp alignment.
+- **15-minute price chart on the dashboard.** The electricity price card now shows a **15 min (24 h, 96 bars)** view automatically whenever 15-minute prices are available, with a toggle to switch to the **48 h (hourly)** overview.
+
 ## 0.11.6
 - **Clear stale boot faults when connector 1 recovers.** The Wallbox Pulsar Plus reports `Faulted` on both connector 0 and connector 1 during boot self-test, then reports `Preparing` / `Available` on connector 1 alone without a follow-up connector 0 update. Previously, the leftover connector 0 fault kept Lataamo stuck in `Faulted` and blocked `RemoteStartTransaction` even after the charger was ready.
 - **Strict UTC `Z` timestamps & richer status logs.** OCPP `BootNotification` and `Heartbeat` replies now use `YYYY-MM-DDTHH:MM:SSZ` format, `StatusNotification` logs include the connector and error code when non-empty, and `TriggerMessage` stops retrying after 3 timeouts.

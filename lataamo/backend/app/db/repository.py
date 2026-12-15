@@ -219,6 +219,11 @@ class Repository:
             await session.execute(delete(PriceSlotRow).where(PriceSlotRow.slot_start < cutoff))
             await session.commit()
 
+    async def clear_price_slots(self) -> None:
+        async with self.db.session_factory() as session:
+            await session.execute(delete(PriceSlotRow))
+            await session.commit()
+
     async def get_price_slots(self, start_utc: datetime, end_utc: datetime) -> list[PriceSlot]:
         async with self.db.session_factory() as session:
             result = await session.execute(

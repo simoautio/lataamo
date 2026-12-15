@@ -3,10 +3,12 @@ import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { ChargePlan, PriceSlot, PricesResponse } from "../types/api";
 
+const QUARTER_MS = 900_000;
 const HOUR_MS = 3_600_000;
 
 interface Bar {
   start: number;
+  end: number;
   total: number;
   spot: number;
   fees: number;
@@ -28,6 +30,7 @@ function hourlyBars(slots: PriceSlot[]): Bar[] {
     .sort(([a], [b]) => a - b)
     .map(([start, items]) => ({
       start,
+      end: start + HOUR_MS,
       total: mean(items, (s) => s.total_price_c_kwh),
       spot: mean(items, (s) => s.spot_price_c_kwh),
       fees: mean(items, (s) => s.fees_c_kwh),
@@ -37,23 +40,61 @@ function hourlyBars(slots: PriceSlot[]): Bar[] {
     }));
 }
 
-function localHour(ms: number, timeZone: string): number {
+/** One bar per 15-minute slot for the next 24 hours (96 bars). */
+function quarterBars(slots: PriceSlot[]): Bar[] {
+  return slots.slice(0, 96).map((s) => {
+    const start = Date.parse(s.slot_start);
+    return {
+      start,
+      end: Date.parse(s.slot_end) || start + QUARTER_MS,
+      total: s.total_price_c_kwh,
+      spot: s.spot_price_c_kwh,
+      fees: s.fees_c_kwh,
+      known: s.known !== false,
+      planned: Boolean(s.is_planned),
+      current: Boolean(s.is_current),
+    };
+  });
+}
+
+function hasSubHourlyPrices(slots: PriceSlot[]): boolean {
+  const byHour = new Map<number, number[]>();
+  for (const s of slots) {
+    if (s.known === false) continue;
+    const hour = Math.floor(Date.parse(s.slot_start) / HOUR_MS) * HOUR_MS;
+    const list = byHour.get(hour);
+    if (list) list.push(s.total_price_c_kwh);
+    else byHour.set(hour, [s.total_price_c_kwh]);
+  }
+  for (const vals of byHour.values()) {
+    if (vals.length >= 2 && Math.max(...vals) - Math.min(...vals) >= 0.01) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function localParts(ms: number, timeZone: string): { hour: number; minute: number } {
   try {
-    const part = new Intl.DateTimeFormat("en-GB", {
+    const parts = new Intl.DateTimeFormat("en-GB", {
       hour: "numeric",
+      minute: "numeric",
       hourCycle: "h23",
       timeZone,
-    }).format(ms);
-    return Number.parseInt(part, 10);
+    }).formatToParts(ms);
+    const hour = Number.parseInt(parts.find((p) => p.type === "hour")?.value ?? "0", 10);
+    const minute = Number.parseInt(parts.find((p) => p.type === "minute")?.value ?? "0", 10);
+    return { hour, minute };
   } catch {
-    return new Date(ms).getHours();
+    const d = new Date(ms);
+    return { hour: d.getHours(), minute: d.getMinutes() };
   }
 }
 
 /**
- * Buy price for the next 48 hours, one bar per hour. Planned charging hours are green and the
- * current hour blue. Hours without a real price are hatched, and a notice says how far the real
- * prices reach, so a flat estimate cannot be mistaken for a price curve.
+ * Buy price for the next 24 h (15-min bars) or 48 h (hourly bars). Planned charging slots are
+ * green and the current slot blue. Slots without a real price are hatched, and a notice says
+ * how far the real prices reach, so a flat estimate cannot be mistaken for a price curve.
  */
 export function PriceBars({
   prices,
@@ -67,8 +108,15 @@ export function PriceBars({
   const unit = fi ? "snt/kWh" : "c/kWh";
   const tz = prices.timezone;
   const [picked, setPicked] = useState<number | null>(null);
+  const [choice, setChoice] = useState<"15m" | "1h" | null>(null);
 
-  const bars = useMemo(() => hourlyBars(prices.slots), [prices.slots]);
+  const has15m = useMemo(() => hasSubHourlyPrices(prices.slots), [prices.slots]);
+  const mode: "15m" | "1h" = choice ?? (has15m ? "15m" : "1h");
+  const allHourly = useMemo(() => hourlyBars(prices.slots), [prices.slots]);
+  const bars = useMemo(
+    () => (mode === "15m" ? quarterBars(prices.slots) : allHourly),
+    [mode, prices.slots, allHourly],
+  );
   if (!bars.length) return null;
 
   const stamp = (ms: number, options: Intl.DateTimeFormatOptions) =>
@@ -76,13 +124,18 @@ export function PriceBars({
   const dayTime = (ms: number) =>
     stamp(ms, { weekday: "short", hour: "2-digit", minute: "2-digit" });
 
-  const known = bars.filter((b) => b.known);
-  const lastKnownEnd = known.length ? known[known.length - 1].start + HOUR_MS : null;
-  const hasEstimates = known.length < bars.length;
+  const allKnownSlots = prices.slots.filter((s) => s.known !== false);
+  const lastKnownEnd = allKnownSlots.length
+    ? Date.parse(allKnownSlots[allKnownSlots.length - 1].slot_end)
+    : null;
+  const hasEstimates = allKnownSlots.length < prices.slots.length;
   const flat =
-    known.length >= 6 &&
-    Math.max(...known.map((b) => b.total)) - Math.min(...known.map((b) => b.total)) < 0.05;
+    allKnownSlots.length >= 24 &&
+    Math.max(...allKnownSlots.map((s) => s.total_price_c_kwh)) -
+      Math.min(...allKnownSlots.map((s) => s.total_price_c_kwh)) <
+      0.05;
 
+  const known = bars.filter((b) => b.known);
   const values = bars.map((b) => b.total);
   const top = Math.max(10, ...values);
   const bottom = Math.min(0, ...values);
@@ -105,14 +158,15 @@ export function PriceBars({
     : null;
 
   const origin = bars[0].start;
+  const horizonMs = bars[bars.length - 1].end - origin;
   const departureMs = plan?.departure_at ? Date.parse(plan.departure_at) : null;
   const departurePct =
-    departureMs !== null && departureMs > origin && departureMs < origin + bars.length * HOUR_MS
-      ? ((departureMs - origin) / (bars.length * HOUR_MS)) * 100
+    departureMs !== null && horizonMs > 0 && departureMs > origin && departureMs < origin + horizonMs
+      ? ((departureMs - origin) / horizonMs) * 100
       : null;
 
   let notice: string | null = null;
-  if (!known.length) {
+  if (!allKnownSlots.length) {
     notice = fi
       ? `Hintatietoa ei ole saatu, joten kaikki hinnat ovat arvioita (${bars[0].total.toFixed(1)} ${unit}). Tarkista hintalähde asetuksista.`
       : `No price data received, so every price is an estimate (${bars[0].total.toFixed(1)} ${unit}). Check the price source in Settings.`;
@@ -128,13 +182,51 @@ export function PriceBars({
 
   return (
     <section className="evcc-card space-y-3 rounded-2xl p-4 sm:p-6">
-      <div className="flex flex-wrap items-baseline justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight">
-          {fi ? "Sähkön hinta, 48 h" : "Electricity price, 48 h"}
-        </h2>
-        <span className="text-caption text-[var(--evcc-muted)]">
-          {fi ? "Osto, sis. siirto ja verot" : "Buy, incl. transfer and tax"}
-        </span>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap items-baseline gap-x-2">
+          <h2 className="text-base font-semibold tracking-tight">
+            {mode === "15m"
+              ? fi
+                ? "Sähkön hinta, 24 h (15 min)"
+                : "Electricity price, 24 h (15 min)"
+              : fi
+                ? "Sähkön hinta, 48 h"
+                : "Electricity price, 48 h"}
+          </h2>
+          <span className="text-caption text-[var(--evcc-muted)]">
+            {fi ? "Osto, sis. siirto ja verot" : "Buy, incl. transfer and tax"}
+          </span>
+        </div>
+        <div
+          role="group"
+          aria-label={fi ? "Hintakaavion tarkkuus" : "Price chart resolution"}
+          className="evcc-inset inline-flex rounded-lg p-0.5 text-caption font-semibold"
+        >
+          {(
+            [
+              { id: "15m", label: "15 min" },
+              { id: "1h", label: "48 h" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              data-resolution={opt.id}
+              aria-pressed={mode === opt.id}
+              onClick={() => {
+                setChoice(opt.id);
+                setPicked(null);
+              }}
+              className={`rounded-md px-2 py-0.5 transition ${
+                mode === opt.id
+                  ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs ring-1 ring-[var(--evcc-border)]"
+                  : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
+        </div>
       </div>
 
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-xs tabular-nums">
@@ -179,7 +271,15 @@ export function PriceBars({
         <div
           className="relative h-40 flex-1 select-none"
           role="img"
-          aria-label={fi ? "Sähkön hinta tunneittain" : "Hourly electricity price"}
+          aria-label={
+            mode === "15m"
+              ? fi
+                ? "Sähkön hinta 15 minuutin välein"
+                : "15-minute electricity price"
+              : fi
+                ? "Sähkön hinta tunneittain"
+                : "Hourly electricity price"
+          }
         >
           {ticks.map((tick) => (
             <div
@@ -188,7 +288,7 @@ export function PriceBars({
               style={{ top: `${100 - ((tick - bottom) / span) * 100}%` }}
             />
           ))}
-          <div className="absolute inset-0 flex gap-[2px]">
+          <div className={`absolute inset-0 flex ${mode === "15m" ? "gap-px" : "gap-[2px]"}`}>
             {bars.map((bar, k) => {
               const height = Math.max(1.5, (Math.abs(bar.total) / span) * 100);
               const base = bar.total >= 0 ? zero : zero - height;
@@ -201,6 +301,7 @@ export function PriceBars({
                 <button
                   key={bar.start}
                   type="button"
+                  data-bar="true"
                   aria-label={`${dayTime(bar.start)} ${bar.total.toFixed(1)} ${unit}`}
                   onMouseEnter={() => setPicked(k)}
                   onFocus={() => setPicked(k)}
@@ -235,8 +336,8 @@ export function PriceBars({
 
       <div className="relative ml-10 h-4 font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
         {bars.map((bar, k) => {
-          const hour = localHour(bar.start, tz);
-          if (hour % 6 !== 0) return null;
+          const { hour, minute } = localParts(bar.start, tz);
+          if (minute !== 0 || hour % 6 !== 0) return null;
           return (
             <span
               key={bar.start}

@@ -348,6 +348,8 @@ export interface AppSettings {
     poll_fallback_s: number;
   };
   tariff: {
+    price_source: "nordpool" | "home_assistant";
+    nordpool_area: string;
     currency: string;
     vat_percent: number;
     ha_price_includes_vat: boolean;

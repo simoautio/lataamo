@@ -381,7 +381,9 @@ export function LoadpointCard({
             <div className="mt-0.5 truncate text-caption text-[var(--evcc-muted)] tabular-nums">
               {snapshot.estimated_remaining_s
                 ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
-                : snapshot.charger.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                : snapshot.charger.status_known === false
+                  ? fi ? "Ei tilatietoa" : "No status yet"
+                  : snapshot.charger.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
             </div>
           </div>
         </div>

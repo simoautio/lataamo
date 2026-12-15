@@ -10,7 +10,7 @@ from ocpp.exceptions import OCPPError
 from ocpp.messages import unpack
 from ocpp.routing import on
 
-from app.core.models import ChargerDriverType, ChargerState
+from app.core.models import ChargeMode, ChargerDriverType, ChargerState
 from app.core.models import ChargerHardwareStatus as Status
 from app.drivers.ocpp.commands import Commands
 from app.drivers.ocpp.metering import normalize, timestamp
@@ -88,6 +88,9 @@ class Station:
         self.profile_variants_failed = False
         self.unlock_blocked = False
         self.status_event = None
+        self.status_poll_at = 0.0
+        self.incoming = {}
+        self.background = set()
         self.configuration = None
         self.station_fault = None
         self.finished = asyncio.Event()
@@ -116,11 +119,14 @@ class Station:
     async def start(self):
         worker = asyncio.create_task(self.commands.run())
         watchdog = asyncio.create_task(self.watch())
+        # A charger that was already registered often skips the BootNotification after a
+        # reconnect, so the setup must not wait for one.
+        self.configuration = asyncio.create_task(self.configure())
         try:
             await super().start()
         finally:
             self.commands.close()
-            tasks = [worker, watchdog]
+            tasks = [worker, watchdog, *self.background]
             if self.configuration:
                 tasks.append(self.configuration)
             for task in tasks:
@@ -142,7 +148,15 @@ class Station:
             self.log.add("sys", "Reject", "Malformed OCPP frame")
             await self._connection.close(code=1002)
             return
+        if message.message_type_id == 2:
+            self.incoming[message.action] = self.incoming.get(message.action, 0) + 1
         await super().route_message(raw_msg)
+
+    async def _send(self, message):
+        if isinstance(message, str) and message.startswith("[4,"):
+            # The charger's message was refused; the library keeps this out of our log.
+            self.log.add("out", "CallError", message[:200])
+        await super()._send(message)
 
     def touch(self, action, summary=""):
         if action == "StatusNotification":
@@ -344,6 +358,7 @@ class Station:
         while True:
             await asyncio.sleep(1)
             try:
+                self.poll()
                 if (
                     self.check_meter()
                     and self.settings.charger.driver == ChargerDriverType.OCPP
@@ -355,6 +370,39 @@ class Station:
                 self.log.add("sys", "Timeout", "No OCPP activity")
                 await self._connection.close(code=1001)
                 return
+
+    def poll(self):
+        """Things to ask the charger for on its behalf while nothing else is going on."""
+        if self.settings.charger.driver != ChargerDriverType.OCPP:
+            return
+        s, now = self.state, monotonic()
+        if not s.status_known and now >= self.status_poll_at:
+            self.status_poll_at = now + 30
+
+            async def ask():
+                await self.commands.submit(
+                    "TriggerStatus",
+                    lambda: self.commands.send("configure", self.trigger_status_request()),
+                )
+
+            self.spawn(ask())
+        if (
+            self.settings.charger.ocpp_auto_start
+            and self.settings.smart.active_mode != ChargeMode.OFF
+            and s.status == Status.UNAVAILABLE
+            and s.transaction_id is None
+            and not self.unlock_blocked
+            and now >= self.commands.unlock_until
+        ):
+            # "Unavailable" means out of service, and the charger takes no start or current
+            # commands in that state. Do not wait for a charge target: there is none yet.
+            self.commands.unlock_until = now + 60
+            self.spawn(self.commands.unlock())
+
+    def spawn(self, coro):
+        task = asyncio.create_task(coro)
+        self.background.add(task)
+        task.add_done_callback(self.background.discard)
 
     def build_charger_state(self, default_phases):
         self.check_meter()
@@ -432,6 +480,7 @@ class Station:
             advice=self.advice(),
             last_status=self.status_event,
             command_results=c.results,
+            incoming=dict(self.incoming),
             uptime_s=int(monotonic() - self.connected_at),
             capabilities=c.capabilities.copy(),
             command_failures=c.failures,

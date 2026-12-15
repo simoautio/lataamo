@@ -154,6 +154,12 @@ class Commands:
             return False
         if target and not urgent and monotonic() < self.backoff_until:
             return False
+        if not target and state.transaction_id is None and (
+            not state.status_known or state.status == Status.UNAVAILABLE
+        ):
+            # Nothing is running, so there is nothing to pause; a 0 A profile to a charger
+            # that is not ready only times out.
+            return True
         previous = state.requested_current_a
         if (
             previous is not None
@@ -214,24 +220,6 @@ class Commands:
             ):
                 return True
             auto_start = config.ocpp_auto_start
-            if (
-                target
-                and auto_start
-                and tx is None
-                and state.status == Status.UNAVAILABLE
-                and not h.unlock_blocked
-                and now >= self.unlock_until
-            ):
-                # "Unavailable" means the connector is set out of service. Bring it back
-                # into service so the charger can accept the start; if it refuses, it was
-                # locked at the charger itself (for example in its own app).
-                self.unlock_until = monotonic() + 60
-                if not await self.send("availability", h.availability_request(), valid):
-                    if self.last_result and self.last_result["status"] == "Rejected":
-                        # Locked at the charger itself; asking again cannot help.
-                        h.unlock_blocked = True
-                if not valid():
-                    return False
             if start and auto_start and now >= self.start_until:
                 # An unlock must not depend on the current limit being accepted first: a
                 # charger that waits for authorization rejects the limit until it starts.
@@ -275,6 +263,19 @@ class Commands:
             return True
 
         return await self.submit(f"limit-{generation}", apply, 0 if reduction else 1)
+
+    async def unlock(self):
+        """Ask a charger that is out of service to come back into service."""
+        h = self.handler
+
+        async def operate():
+            ok = await self.send("availability", h.availability_request())
+            if not ok and self.last_result and self.last_result["status"] == "Rejected":
+                # Locked at the charger itself; asking again cannot help.
+                h.unlock_blocked = True
+            return ok
+
+        return await self.submit("unlock", operate)
 
     async def send_profile(self, target, valid):
         h = self.handler

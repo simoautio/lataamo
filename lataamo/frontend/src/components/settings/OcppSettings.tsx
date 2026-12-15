@@ -182,6 +182,7 @@ export function OcppSettings({
             {[
               [fi ? "Yhteys" : "Connection", diag.protocol_version],
               [fi ? "Laite" : "Device", [diag.vendor, diag.model, diag.firmware_version].filter(Boolean).join(" ") || "—"],
+              [fi ? "Laturilta saapuneet viestit" : "Messages from the charger", diag.incoming && Object.keys(diag.incoming).length ? Object.entries(diag.incoming).map(([k, v]) => `${k} ×${v}`).join(", ") : (fi ? "ei yhtään" : "none")],
               [fi ? "Laturin tila" : "Charger status", diag.last_status ? `${diag.last_status.status} · ${localTime(diag.last_status.at)}` : "—"],
               [fi ? "Avauskomento" : "Availability command", diag.command_results?.ChangeAvailability?.status],
               [fi ? "Aloituskomento" : "Start command", diag.command_results?.RemoteStartTransaction?.status ?? diag.command_results?.RequestStartTransaction?.status],

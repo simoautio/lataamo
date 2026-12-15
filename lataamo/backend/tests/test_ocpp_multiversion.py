@@ -13,6 +13,7 @@ from websockets.exceptions import ConnectionClosed, InvalidStatus
 
 from app.core.models import (
     AppSettings,
+    ChargeMode,
     ChargerDriverType,
     ChargerHardwareStatus,
     OcppPauseStrategy,
@@ -820,22 +821,40 @@ async def test_remote_start_follows_limit_when_auto_start_is_off(station):
         assert cp.requests.count("RemoteStartTransaction") == 0
 
 
+async def wait_for(condition, seconds=4.0):
+    for _ in range(int(seconds * 20)):
+        if condition():
+            return True
+        await asyncio.sleep(0.05)
+    return condition()
+
+
 async def test_unavailable_charger_is_put_back_into_service(station):
     driver, settings = station
     async with connect(driver, "ocpp1.6") as cp:
         await cp.call(
             "StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError"
         )
-        await driver.set_current_limit(10)
-        await driver.set_current_limit(10)
+        # No charge target is needed: the unlock runs on its own while charging is wanted.
+        assert await wait_for(lambda: "ChangeAvailability" in cp.requests)
+        await asyncio.sleep(1.5)
         assert cp.requests.count("ChangeAvailability") == 1
-        settings.charger.ocpp_auto_start = False
-        cp.requests.clear()
+
+
+async def test_unlock_is_not_sent_when_auto_start_is_off_or_mode_is_off(station):
+    driver, settings = station
+    settings.charger.ocpp_auto_start = False
+    async with connect(driver, "ocpp1.6") as cp:
         await cp.call(
             "StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError"
         )
-        await driver.set_current_limit(11)
+        await asyncio.sleep(2.5)
         assert "ChangeAvailability" not in cp.requests
+        settings.charger.ocpp_auto_start = True
+        settings.smart.active_mode = ChargeMode.OFF
+        await asyncio.sleep(2.5)
+        assert "ChangeAvailability" not in cp.requests
+
 
 
 async def test_charger_that_refuses_stack_level_one_gets_level_zero(station):
@@ -877,19 +896,36 @@ async def test_rejected_unlock_is_reported_and_not_repeated(station):
         await cp.call(
             "StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError"
         )
-        await driver.set_current_limit(10)
-        await driver.set_current_limit(11)
+        assert await wait_for(lambda: driver.get_diagnostics().get("advice") == "locked")
+        await asyncio.sleep(1.5)
         assert cp.requests.count("ChangeAvailability") == 1
-        assert driver.get_diagnostics()["advice"] == "locked"
         assert driver.get_diagnostics()["last_status"]["status"] == "Unavailable"
         assert driver.get_diagnostics()["command_results"]["ChangeAvailability"]["status"] == "Rejected"
+
+
+async def test_silent_charger_is_asked_for_its_status_without_a_boot(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call("Heartbeat")
+        assert await wait_for(lambda: "TriggerMessage" in cp.requests, 5)
+        state = await driver.get_state()
+        assert not state.status_known
+        assert driver.get_diagnostics()["incoming"]["Heartbeat"] == 1
+        # While the status is unknown nothing is paused with a 0 A profile.
+        before = cp.requests.count("SetChargingProfile")
+        assert await driver.set_current_limit(0)
+        assert cp.requests.count("SetChargingProfile") == before
+
 
 
 async def test_unanswered_profiles_back_off(station, monkeypatch):
     driver, settings = station
     monkeypatch.setattr(Commands, "timeout", 0.05)
+    settings.charger.ocpp_auto_start = False
     async with connect(driver, "ocpp1.6") as cp:
-        await cp.call("Heartbeat")
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
         cp.reply = None
         for _ in range(3):
             await driver.set_current_limit(10)

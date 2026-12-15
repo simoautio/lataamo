@@ -98,6 +98,7 @@ export interface ChargerState {
   connected: boolean;
   vehicle_plugged: boolean;
   status: string;
+  status_known?: boolean;
   power_w: number;
   phase_currents_a: [number, number, number] | null;
   active_phases: number;
@@ -237,6 +238,7 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
   profile_status?: string | null;
   advice?: "locked" | "no_reply" | "replug" | null;
   last_status?: { status: string; at: string } | null;
+  incoming?: Record<string, number>;
   command_results?: Record<string, { status: string; latency_ms: number; at: string }>;
   last_disconnect?: { at: string; code: number | null; reason: string } | null;
   capabilities?: Record<

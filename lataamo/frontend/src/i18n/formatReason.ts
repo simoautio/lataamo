@@ -86,6 +86,8 @@ export function formatStatusReason(
         return "Laturi ei ole yhdistetty";
       case "charger_fault":
         return "Laturi ilmoitti vikatilasta";
+      case "charger_status_unknown":
+        return "Odotetaan laturin tilatietoa";
       case "unplugged":
         return "Irrotettu — kytke auto aloittaaksesi";
       case "mode_off":
@@ -142,6 +144,8 @@ export function formatStatusReason(
       return "Charger offline";
     case "charger_fault":
       return "Charger reported hardware fault";
+    case "charger_status_unknown":
+      return "Waiting for the charger to report its status";
     case "unplugged":
       return "Disconnected — plug in vehicle to start";
     case "mode_off":

@@ -160,6 +160,14 @@ class ControlStateMachine:
                 return make_decision(ControlState.FAULT, 0, "Charger meter stale, pause requested", "meter_stale", urgent=True)
             return make_decision(ControlState.FAULT, 0, "Measured current exceeds limit, pause requested", "current_mismatch", urgent=True)
 
+        if not charger.status_known:
+            # The charger has not reported its state yet (a reconnected charger often stays
+            # silent). That is not a fault: the driver asks for the state itself.
+            self.reset_timers()
+            return make_decision(
+                ControlState.IDLE, 0, "Waiting for the charger to report its status", "charger_status_unknown"
+            )
+
         if charger.status in (ChargerHardwareStatus.FAULTED, ChargerHardwareStatus.UNAVAILABLE):
             self.reset_timers()
             return make_decision(

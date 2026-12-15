@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.4
+- **A charger that has not reported its status is no longer treated as faulty.** A reconnected charger often sends only heartbeats. Lataamo took the missing status for `Unavailable`, forced the current limit to 0 A and never reached the start and unlock commands. Now it waits for the status and asks the charger for it every 30 seconds, without waiting for a BootNotification.
+- **An Unavailable charger is put back into service without a charge target.** While charging is wanted, the availability command goes out every minute until the charger accepts or refuses it. Zero-amp profiles are no longer sent to a charger that has nothing running.
+- The number of phases is left out of the charging profile unless you set it, as evcc does.
+- The dashboard shows "No status yet" instead of a made-up status. The OCPP panel lists the messages received from the charger, and refused charger messages (CallError) show in the OCPP log.
+
 ## 0.11.3
 - **Better support for the Wallbox Pulsar Plus.** When the charger refuses a current limit, Lataamo tries the other profile shapes (stack level 0, then a default profile) and remembers the one that works. When it refuses the meter value list, the list is shortened step by step. All profiles share one id, so a charger that holds a single profile accepts them.
 - Commands wait up to 10 seconds for an answer. After three unanswered current limit commands, Lataamo asks again only every 30 seconds. A reduction to zero is never held back.

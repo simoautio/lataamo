@@ -12,13 +12,12 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
    - MQTT is optional. Existing configurations continue to work. Enabling both integrations can create duplicate entities.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
 
-## Recognizing a connected car
+## Choosing the car
 
-Under **Settings → Vehicles**, set **Car’s cable sensor** for each saved car. Use the car’s own Home Assistant cable sensor. A charger-wide status, Lataamo’s vehicle-connected output or a car’s battery percentage cannot identify which car is plugged in.
+Lataamo learns that a cable is connected only from the charger (OCPP). It cannot tell which car is plugged in, so you choose the car on the dashboard. The choice stays in place between connections. Change it whenever a different car is plugged in. Charging follows that car's rules, so select the right one.
 
-For real chargers, Lataamo looks for one sensor changing to on, connected or plugged in within two minutes of plug-in. Other configured car sensors must report disconnected. A missing, conflicting or delayed reading leaves the car unidentified. The previous vehicle selection does not authorize the next plug-in. A car plugged in elsewhere can also report connected, so use only sensors you trust. This feature does not authenticate vehicles.
-
-Select a saved car to use its rules or choose **Charge now** for manual charging until you stop or disconnect. A restart or lost charger connection can require confirmation again. Cloud reports such as CUPRA’s 15-minute updates may arrive too late. For automatic operation, use a timely car-specific sensor. These controls apply to real chargers under Lataamo control. The simulator and read-only shadow mode retain their existing behavior.
+- **A saved car** uses its own limits and the departure plan. Lataamo charges in the cheapest quarter-hours that still reach the target by the departure time and shows the estimated cost.
+- **Guest** is for a car Lataamo knows nothing about. Choose how many hours to charge and when charging must be done. Lataamo places those hours in the cheapest quarter-hours before that time and shows the estimated cost. One hour means one hour at full power, with solar and fuse limits taken into account. The guest plan ends when the cable is unplugged.
 
 ## Vehicle battery level from Home Assistant
 
@@ -62,7 +61,7 @@ Back up the database before upgrading. Existing settings and session totals are 
 - Open the add-on through Home Assistant Ingress. The direct HTTP port mapping has been removed. Standalone deployments require `LATAAMO_PASSWORD` and the username `lataamo`.
 - Credentials come back blank in Settings. Leave them blank to keep saved credentials for an unchanged destination. Re-enter them when changing the HA URL or MQTT broker identity.
 - Existing enabled clock-only departures become a single dated departure at their next occurrence. Use repeating plans for regular commutes. New one-time plans use the site timezone and can be set up to eight days ahead.
-- In Smart mode an active departure plan controls charging until departure. Minimum SoC and site limits still apply. The automatic price threshold operates outside plans. A percentage goal requires vehicle SoC. With no SoC sensor, choose a kWh goal, which represents energy added to the battery after charging losses.
+- In Smart mode an active departure plan controls charging until departure. Minimum SoC and site limits still apply. Charging is scheduled into the cheapest available quarter-hours that still reach the target by the departure time, and the dashboard shows the estimated cost. Without a plan, Smart mode charges only from solar surplus. A percentage goal requires vehicle SoC. With no SoC sensor, choose a kWh goal, which represents energy added to the battery after charging losses.
 - Select the exact OCPP charge point identity. A hardware driver requires real metering. Invalid or old grid and phase readings invoke the configured fallback current, which defaults to zero. Configure all three phase sensors together. A total-power reading alone cannot identify an overloaded phase.
 - For optional home battery control, choose a Home Assistant switch whose **on** state blocks discharge on **Settings → Solar & battery**, then enable the grid charging lock in the battery dialog on the dashboard. Lataamo verifies the switch state and releases only a lock it took. Without that switch the battery settings inform calculations only. The inverter remains responsible for its own charge limits, reserve and grid charging.
 

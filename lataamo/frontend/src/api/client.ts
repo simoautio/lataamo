@@ -100,11 +100,10 @@ export const api = {
     planner_strategy?: PlanStrategy;
     planner_precondition_min?: number;
     repeating_plans?: RepeatingPlan[];
-    price_threshold_enabled?: boolean;
-    price_threshold_c?: number;
-    smart_cost_type?: "price" | "co2";
-    co2_threshold_g_kwh?: number;
     solar_forecast_enabled?: boolean;
+    guest_plan_enabled?: boolean;
+    guest_hours?: number;
+    guest_departure_time?: string;
   }) =>
     apiFetch<LiveSnapshot>("./api/planner", {
       method: "POST",

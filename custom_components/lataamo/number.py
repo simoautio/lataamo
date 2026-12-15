@@ -18,7 +18,7 @@ class Number(LataamoEntity, NumberEntity):
     async def async_set_native_value(self, value):
         path = (
             "planner"
-            if self.key in ("price_threshold_c", "planner_target_value")
+            if self.key == "planner_target_value"
             else "vehicle/limits"
         )
         await self.coordinator.write(path, {self.key: value})

@@ -13,7 +13,7 @@ export type ControlState =
 
 export type ChargerDriverType = "mock" | "ocpp" | "ha_entity";
 export type OcppPauseStrategy = "zero_amp" | "remote_stop";
-export type PlannerTargetType = "kwh" | "soc";
+export type PlannerTargetType = "kwh" | "soc" | "hours";
 export type PlanStrategy = "cheapest" | "continuous" | "late";
 export type ThemeMode = "system" | "dark" | "light";
 
@@ -23,7 +23,6 @@ export interface VehicleProfile {
   icon: string;
   capacity_kwh: number;
   soc_entity: string;
-  cable_entity: string;
   target_soc_entity: string;
   range_entity: string;
   odometer_entity: string;
@@ -76,7 +75,6 @@ export interface PriceSlot {
   predicted_solar_w?: number;
   source?: string;
   is_planned?: boolean;
-  below_threshold?: boolean;
   is_current?: boolean;
 }
 
@@ -284,8 +282,6 @@ export interface LiveSnapshot {
 export interface PricesResponse {
   currency: string;
   timezone: string;
-  price_threshold_enabled: boolean;
-  price_threshold_c: number;
   solar_forecast_enabled?: boolean;
   today_solar_kwh: number;
   tomorrow_solar_kwh: number;
@@ -407,10 +403,9 @@ export interface AppSettings {
   smart: {
     shadow_mode: boolean;
     active_mode: ChargeMode;
-    price_threshold_enabled: boolean;
-    price_threshold_c: number;
-    smart_cost_type?: "price" | "co2";
-    co2_threshold_g_kwh?: number;
+    guest_plan_enabled: boolean;
+    guest_hours: number;
+    guest_departure_time: string;
     planner_enabled: boolean;
     planner_target_type: PlannerTargetType;
     planner_target_value: number;

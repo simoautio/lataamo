@@ -22,16 +22,16 @@ import { SetupWizard } from "./components/SetupWizard";
 import { SettingsView } from "./components/SettingsView";
 import { BatteryModal } from "./components/modals/BatteryModal";
 import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
+import { GuestPlanModal } from "./components/modals/GuestPlanModal";
 import { EventsModal } from "./components/modals/EventsModal";
 import { ForecastModal } from "./components/modals/ForecastModal";
 import { SavingsModal } from "./components/modals/SavingsModal";
-import { SmartCostModal } from "./components/modals/SmartCostModal";
 import { useI18n } from "./i18n/I18nContext";
 import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
 type Page = "dashboard" | "sessions" | "settings";
-type ActiveModal = "plan" | "cost" | "forecast" | "savings" | "battery" | "events" | null;
+type ActiveModal = "plan" | "forecast" | "savings" | "battery" | "events" | null;
 
 function applyTheme(mode: ThemeMode) {
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
@@ -336,7 +336,6 @@ export default function App() {
                 refreshAuxiliary();
               }}
               onOpenPlanModal={() => setModal("plan")}
-              onOpenSmartCostModal={() => setModal("cost")}
               onOpenSavingsModal={() => setModal("savings")}
             />
             {prices && <Outlook prices={prices} snapshot={snapshot} />}
@@ -392,8 +391,8 @@ export default function App() {
       )}
 
       {/* Interactive evcc Modals */}
-      {modal === "plan" && settings && (
-        <ChargingPlanModal
+      {modal === "plan" && settings && snapshot?.active_vehicle?.id === "guest" && (
+        <GuestPlanModal
           settings={settings}
           prices={prices}
           onClose={() => setModal(null)}
@@ -403,10 +402,9 @@ export default function App() {
           }}
         />
       )}
-      {modal === "cost" && settings && (
-        <SmartCostModal
+      {modal === "plan" && settings && snapshot?.active_vehicle?.id !== "guest" && (
+        <ChargingPlanModal
           settings={settings}
-          snapshot={snapshot}
           prices={prices}
           onClose={() => setModal(null)}
           onSaved={(next) => {

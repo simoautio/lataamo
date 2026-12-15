@@ -40,7 +40,6 @@ export function PriceScheduleChart({
         effective_price_c_kwh: Number(avgEff.toFixed(2)),
         predicted_solar_w: Number(avgSolar.toFixed(0)),
         is_planned: chunk.some((c) => c.is_planned),
-        below_threshold: chunk.some((c) => c.below_threshold),
         is_current: chunk.some((c) => c.is_current),
       });
     }
@@ -55,14 +54,9 @@ export function PriceScheduleChart({
     );
   }
 
-  const maxVal = Math.max(
-    10,
-    prices.price_threshold_c * 1.15,
-    ...bars.map((b) => b.total_price_c_kwh)
-  );
+  const maxVal = Math.max(10, ...bars.map((b) => b.total_price_c_kwh));
   const minVal = Math.min(0, ...bars.map((b) => b.total_price_c_kwh));
   const span = Math.max(1, maxVal - minVal);
-  const thresholdPct = ((prices.price_threshold_c - minVal) / span) * 100;
 
   const maxSolarW = Math.max(...bars.map((b) => b.predicted_solar_w ?? 0));
   const hasSolarForecast = maxSolarW > 100;
@@ -170,17 +164,6 @@ export function PriceScheduleChart({
           </svg>
         )}
 
-        {prices.price_threshold_enabled && (
-          <div
-            className="pointer-events-none absolute right-0 left-0 z-20 border-t border-dashed border-amber-500/80"
-            style={{ bottom: `${Math.min(98, Math.max(2, thresholdPct))}%` }}
-          >
-            <span className="evcc-card absolute -top-5 right-0 rounded-full px-2 py-0.5 text-caption font-semibold text-amber-600 tabular-nums dark:text-amber-300">
-              {t.chart.threshold} {prices.price_threshold_c.toFixed(1)} {t.chart.centShort}
-            </span>
-          </div>
-        )}
-
         <div className="relative z-10 flex h-full items-end gap-[2px]">
           {bars.map((bar) => {
             const heightPct = Math.max(4, ((bar.total_price_c_kwh - minVal) / span) * 100);
@@ -189,9 +172,7 @@ export function PriceScheduleChart({
               ? "bg-gradient-to-t from-sky-600 to-sky-400"
               : bar.is_planned
                 ? "bg-gradient-to-t from-emerald-600 to-emerald-400"
-                : bar.below_threshold
-                  ? "bg-emerald-500/55"
-                  : "bg-slate-300/90 hover:bg-slate-400 dark:bg-slate-700/80 dark:hover:bg-slate-600";
+                : "bg-slate-300/90 hover:bg-slate-400 dark:bg-slate-700/80 dark:hover:bg-slate-600";
 
             return (
               <div

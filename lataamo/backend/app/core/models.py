@@ -54,6 +54,7 @@ class OcppPauseStrategy(StrEnum):
 class PlannerTargetType(StrEnum):
     KWH = "kwh"
     SOC = "soc"
+    HOURS = "hours"
 
 
 class PlanStrategy(StrEnum):
@@ -73,7 +74,6 @@ class VehicleProfile(BaseModel):
     icon: str = "car"  # car | suv | van | bike
     capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
     soc_entity: str = ""
-    cable_entity: str = ""
     target_soc_entity: str = ""
     range_entity: str = ""
     odometer_entity: str = ""
@@ -229,10 +229,6 @@ class ControlSettings(BaseModel):
 class SmartSettings(BaseModel):
     shadow_mode: bool = False
     active_mode: ChargeMode = ChargeMode.SMART
-    price_threshold_enabled: bool = True
-    price_threshold_c: float = Field(default=8.0, ge=-50.0, le=500.0)
-    smart_cost_type: Literal["price", "co2"] = "price"
-    co2_threshold_g_kwh: float = Field(default=150.0, ge=0.0, le=1000.0)
     planner_enabled: bool = False
     planner_target_type: PlannerTargetType = PlannerTargetType.SOC
     planner_target_value: float = Field(default=80.0, ge=1.0, le=150.0)
@@ -240,6 +236,11 @@ class SmartSettings(BaseModel):
     planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
     planner_precondition_min: int = Field(default=0, ge=0, le=120)
     repeating_plans: list[RepeatingPlan] = Field(default_factory=list)
+    # Guest plan: charge for N hours in the cheapest slots before the departure.
+    # It belongs to one connection and is cleared when the cable is unplugged.
+    guest_plan_enabled: bool = False
+    guest_hours: float = Field(default=4.0, ge=0.5, le=24.0)
+    guest_departure_time: str = "07:00"
     active_vehicle_id: str = "default-ev"
     limit_energy_kwh: float = Field(
         default=0.0, ge=0.0, le=200.0
@@ -250,7 +251,7 @@ class SmartSettings(BaseModel):
     solar_forecast_confidence: float = Field(default=0.80, ge=0.10, le=1.0)
     expected_house_baseload_w: float = Field(default=800.0, ge=0.0, le=15000.0)
 
-    @field_validator("planner_departure_time")
+    @field_validator("planner_departure_time", "guest_departure_time")
     @classmethod
     def validate_time(cls, value):
         if "T" in value:
@@ -282,7 +283,7 @@ def default_vehicles() -> list[VehicleProfile]:
         ),
         VehicleProfile(
             id="guest",
-            name="Unknown vehicle",
+            name="Guest",
             icon="car",
             capacity_kwh=60.0,
             min_soc_pct=0,
@@ -307,7 +308,7 @@ class AppSettings(BaseModel):
             if v.id == self.smart.active_vehicle_id:
                 return v
         if self.smart.active_vehicle_id == "guest":
-            return VehicleProfile(id="guest", name="Unknown vehicle", limit_soc_pct=100)
+            return VehicleProfile(id="guest", name="Guest", limit_soc_pct=100)
         if self.vehicles:
             return self.vehicles[0]
         return VehicleProfile(

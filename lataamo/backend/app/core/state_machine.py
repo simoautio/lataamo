@@ -206,13 +206,6 @@ class ControlStateMachine:
             return make_decision(ControlState.IDLE, 0, "No vehicle connected", "unplugged")
 
         # 3. Mode = OFF always pauses immediately
-        if vehicle.id == "guest" and mode != ChargeMode.NOW:
-            self.reset_timers()
-            return make_decision(
-                ControlState.CONNECTED_STANDBY, 0,
-                "Select a vehicle or choose Charge now for this connection.",
-                "unknown_vehicle", urgent=True,
-            )
         if mode == ChargeMode.OFF:
             self.reset_timers()
             return make_decision(ControlState.CONNECTED_STANDBY, 0, "Mode is Off", "mode_off")
@@ -415,61 +408,22 @@ class ControlStateMachine:
                 f"Min+PV charging at {immediate_target_a}A (PV surplus {pv_surplus_a:.1f}A)"
             )
         elif mode == ChargeMode.SMART:
-            co2_mode = settings.smart.smart_cost_type == "co2"
-            price_hit = (
-                settings.smart.price_threshold_enabled
-                and not co2_mode
-                and current_price is not None
-                and current_price.total_price_c_kwh <= settings.smart.price_threshold_c
-            )
-            co2_hit = (
-                settings.smart.price_threshold_enabled
-                and co2_mode
-                and telemetry.co2_g_kwh is not None
-                and telemetry.co2_g_kwh <= settings.smart.co2_threshold_g_kwh
-            )
             neg_feedin_hit = (
                 settings.tariff.smart_feedin_negative_price
                 and current_price is not None
                 and current_price.feedin_price_c_kwh < 0.0
                 and pv_surplus_a >= min_a
             )
-            if price_hit or co2_hit or neg_feedin_hit:
+            if neg_feedin_hit:
                 immediate_wanted = True
-                immediate_source = "co2" if co2_hit and not price_hit else "price"
-                immediate_target_a = fuse_limit_a
-                if neg_feedin_hit and not price_hit and not co2_hit:
-                    immediate_target_a = min(fuse_limit_a, math.floor(pv_surplus_a))
-                    immediate_code = "charging_negative_feedin"
-                    immediate_params = {
-                        "amps": immediate_target_a,
-                        "feedin": round(current_price.feedin_price_c_kwh, 2) if current_price else 0,
-                    }
-                    immediate_reason = "Smart: negative export price — absorbing solar into EV"
-                elif co2_hit:
-                    assert telemetry.co2_g_kwh is not None
-                    immediate_code = "charging_co2_limit"
-                    immediate_params = {
-                        "co2": round(telemetry.co2_g_kwh),
-                        "limit": round(settings.smart.co2_threshold_g_kwh),
-                        "amps": fuse_limit_a,
-                    }
-                    immediate_reason = (
-                        f"Smart: CO2 intensity {telemetry.co2_g_kwh:.0f} <= "
-                        f"{settings.smart.co2_threshold_g_kwh:.0f} g/kWh"
-                    )
-                else:
-                    assert current_price is not None
-                    immediate_code = "charging_price_limit"
-                    immediate_params = {
-                        "price": round(current_price.total_price_c_kwh, 2),
-                        "limit": round(settings.smart.price_threshold_c, 2),
-                        "amps": fuse_limit_a,
-                    }
-                    immediate_reason = (
-                        f"Smart: spot price {current_price.total_price_c_kwh:.2f} <= "
-                        f"{settings.smart.price_threshold_c:.2f} c/kWh"
-                    )
+                immediate_source = "price"
+                immediate_target_a = min(fuse_limit_a, math.floor(pv_surplus_a))
+                immediate_code = "charging_negative_feedin"
+                immediate_params = {
+                    "amps": immediate_target_a,
+                    "feedin": round(current_price.feedin_price_c_kwh, 2) if current_price else 0,
+                }
+                immediate_reason = "Smart: negative export price — absorbing solar into EV"
             elif self._buffer_start_active and telemetry.battery_soc_pct is not None:
                 immediate_wanted = True
                 immediate_source = "battery_boost"
@@ -684,36 +638,10 @@ class ControlStateMachine:
                     "standby_smart_plan",
                     {"next_start": plan.next_planned_start.isoformat()},
                 )
-            if (
-                settings.smart.smart_cost_type == "co2"
-                and settings.smart.price_threshold_enabled
-                and telemetry.co2_g_kwh is not None
-            ):
-                return make_decision(
-                    ControlState.CONNECTED_STANDBY,
-                    0,
-                    f"Smart standby: CO2 {telemetry.co2_g_kwh:.0f} > {settings.smart.co2_threshold_g_kwh:.0f} g/kWh",
-                    "standby_smart_co2",
-                    {
-                        "co2": round(telemetry.co2_g_kwh),
-                        "limit": round(settings.smart.co2_threshold_g_kwh),
-                    },
-                )
-            if current_price is not None:
-                return make_decision(
-                    ControlState.CONNECTED_STANDBY,
-                    0,
-                    f"Smart standby: price {current_price.total_price_c_kwh:.2f} > {settings.smart.price_threshold_c:.2f} c/kWh",
-                    "standby_smart_price",
-                    {
-                        "price": round(current_price.total_price_c_kwh, 2),
-                        "limit": round(settings.smart.price_threshold_c, 2),
-                    },
-                )
             return make_decision(
                 ControlState.CONNECTED_STANDBY,
                 0,
-                "Smart standby: awaiting solar or spot prices",
+                "Smart standby: no departure plan; waiting for solar surplus",
                 "standby_smart_waiting",
             )
 

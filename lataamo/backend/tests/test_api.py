@@ -309,7 +309,7 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert keys[-1] not in result.text
             assert "supervisor-only" not in result.text
             data = result.json()
-            assert len(data["entities"]) == 34
+            assert len(data["entities"]) == 32
             assert data["entities"].keys() <= data["state"].keys()
             for path in ("settings", "logs", "status", "sessions"):
                 assert client.get(f"/api/{path}").status_code == 401

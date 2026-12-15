@@ -50,7 +50,6 @@ export function formatStatusReason(
   const p = snapshot.reason_params || {};
   const cd = snapshot.countdown_s > 0 ? formatCountdown(snapshot.countdown_s) : "";
 
-  if (code === "unknown_vehicle") return lang === "fi" ? "Valitse auto tai käynnistä lataus käsin tälle kytkentäkerralle." : snapshot.reason;
   if (code === "command_failed") return lang === "fi" ? "Laturi ei vahvistanut komentoa" : snapshot.reason;
   if (code === "battery_lock_failed") return lang === "fi" ? "Akun purun estoa ei vahvistettu" : snapshot.reason;
   if (code === "plan_complete") return lang === "fi" ? "Tavoite saavutettu" : snapshot.reason;
@@ -85,8 +84,6 @@ export function formatStatusReason(
         return `Kotiakun puskurilataus (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) • ${p.amps ?? 0} A`;
       case "charging_precondition":
         return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
-      case "charging_co2_limit":
-        return `Vähäpäästöinen sähkö (${p.co2 ?? 0} ≤ ${p.limit ?? 0} g/kWh) • ${p.amps ?? 0} A`;
       case "charging_now":
         return `Pikalataus käynnissä • ${p.amps ?? 0} A`;
       case "charging_min_pv":
@@ -95,8 +92,6 @@ export function formatStatusReason(
         return `Lataa suunnitellulla halvalla jaksolla • ${p.amps ?? 0} A`;
       case "charging_negative_feedin":
         return `Negatiivinen myyntihinta (${p.feedin ?? 0} snt) • ladataan autoon`;
-      case "charging_price_limit":
-        return `Halpa pörssihinta (${p.price ?? 0} ≤ ${p.limit ?? 0} snt/kWh) • ${p.amps ?? 0} A`;
       case "charging_pv":
         return `Aurinkoylijäämälataus • ${p.amps ?? 0} A`;
       case "pv_enable_pending":
@@ -117,12 +112,8 @@ export function formatStatusReason(
         const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
         return `Odotetaan aurinkoa tai suunniteltua jaksoa klo ${nextStr}`;
       }
-      case "standby_smart_price":
-        return `Odottaa halvempaa hintaa (${p.price ?? 0} > ${p.limit ?? 0} snt/kWh) tai aurinkoa`;
-      case "standby_smart_co2":
-        return `Odottaa puhtaampaa sähköä (${p.co2 ?? 0} > ${p.limit ?? 0} g/kWh) tai aurinkoa`;
       case "standby_smart_waiting":
-        return "Älykäs valmiustila — odottaa aurinkoa tai pörssihintoja";
+        return "Ei lähtösuunnitelmaa — odottaa aurinkoylijäämää. Aseta suunnitelma, niin lataus ajoitetaan halvimmille tunneille.";
       case "standby_pv":
         return `Odottaa aurinkoylijäämää (${p.pv_a ?? 0} A / ${p.min_a ?? 6} A)`;
       default:
@@ -153,8 +144,6 @@ export function formatStatusReason(
       return `Home battery buffer (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) • ${p.amps ?? 0} A`;
     case "charging_precondition":
       return `Preconditioning before departure (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
-    case "charging_co2_limit":
-      return `Low CO₂ grid (${p.co2 ?? 0} ≤ ${p.limit ?? 0} g/kWh) • ${p.amps ?? 0} A`;
     case "charging_now":
       return `Fast charging • ${p.amps ?? 0} A`;
     case "charging_min_pv":
@@ -163,8 +152,6 @@ export function formatStatusReason(
       return `Charging in planned cheap slot • ${p.amps ?? 0} A`;
     case "charging_negative_feedin":
       return `Negative export price (${p.feedin ?? 0} c) — absorbing into EV`;
-    case "charging_price_limit":
-      return `Cheap price (${p.price ?? 0} ≤ ${p.limit ?? 0} c/kWh) • ${p.amps ?? 0} A`;
     case "charging_pv":
       return `Solar surplus charging • ${p.amps ?? 0} A`;
     case "pv_enable_pending":
@@ -185,12 +172,8 @@ export function formatStatusReason(
       const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
       return `Waiting for solar or planned slot at ${nextStr}`;
     }
-    case "standby_smart_price":
-      return `Waiting for cheaper price (${p.price ?? 0} > ${p.limit ?? 0} c/kWh) or solar`;
-    case "standby_smart_co2":
-      return `Waiting for cleaner grid (${p.co2 ?? 0} > ${p.limit ?? 0} g/kWh) or solar`;
     case "standby_smart_waiting":
-      return "Smart standby — waiting for solar or spot prices";
+      return "No departure plan — waiting for solar surplus. Set a plan to charge in the cheapest hours.";
     case "standby_pv":
       return `Waiting for solar surplus (${p.pv_a ?? 0} A / ${p.min_a ?? 6} A)`;
     default:

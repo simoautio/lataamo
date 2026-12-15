@@ -7,7 +7,6 @@ import {
   CloudSun,
   Flame,
   Gauge,
-  Leaf,
   Plug,
   Power,
   SlidersHorizontal,
@@ -24,6 +23,7 @@ import {
   formatStatusReason,
   formatTime,
 } from "../i18n/formatReason";
+import { PlanCostSummary } from "./PlanCostSummary";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
 import type { AppSettings, ChargeMode, LiveSnapshot } from "../types/api";
@@ -33,14 +33,12 @@ export function LoadpointCard({
   settings,
   onUpdated,
   onOpenPlanModal,
-  onOpenSmartCostModal,
   onOpenSavingsModal,
 }: {
   snapshot: LiveSnapshot;
   settings: AppSettings | null;
   onUpdated: (s: LiveSnapshot) => void;
   onOpenPlanModal: () => void;
-  onOpenSmartCostModal: () => void;
   onOpenSavingsModal: () => void;
 }) {
   const { lang, locale, t } = useI18n();
@@ -50,7 +48,6 @@ export function LoadpointCard({
 
   const vehicles = settings?.vehicles ?? [];
   const activeVehicle = snapshot.active_vehicle;
-  const manualOnly = activeVehicle?.id === "guest";
   const maxCurrent = useDraft(settings?.charger.max_current_a ?? 16, async (v) =>
     onUpdated(await api.updateVehicleLimits({ max_current_a: v }))
   );
@@ -73,7 +70,7 @@ export function LoadpointCard({
     { id: "pv", label: t.modes.pv, icon: Sun },
     { id: "min_pv", label: t.modes.min_pv, icon: CloudSun },
     { id: "smart", label: t.modes.smart, icon: Sparkles },
-    { id: "now", label: manualOnly ? (fi ? "Lataa nyt" : "Charge now") : t.modes.now, icon: Zap },
+    { id: "now", label: t.modes.now, icon: Zap },
   ];
 
   const handleMode = async (mode: ChargeMode) => {
@@ -142,20 +139,15 @@ export function LoadpointCard({
       ? `${formatTime(activePlan.departure_at, locale, timeZone)} · ${
           activePlan.target_type === "soc"
             ? `${Math.round(activePlan.target_value)}%`
-            : `${activePlan.target_value} kWh`
-        }${precondTag}`
+            : activePlan.target_type === "hours"
+              ? `${activePlan.target_value} h`
+              : `${activePlan.target_value} kWh`
+        }${precondTag}${
+          activePlan.estimated_cost > 0 ? ` · ~€${activePlan.estimated_cost.toFixed(2)}` : ""
+        }`
       : fi
         ? "Ei suunnitelmaa"
         : "No plan";
-
-  const isCo2Cost = settings?.smart.smart_cost_type === "co2";
-  const costChipText = settings?.smart.price_threshold_enabled
-    ? isCo2Cost
-      ? `≤ ${Math.round(settings.smart.co2_threshold_g_kwh ?? 150)} g`
-      : `≤ ${settings.smart.price_threshold_c.toFixed(1)} ${fi ? "snt" : "c"}`
-    : fi
-      ? "Pois"
-      : "Off";
 
   const d30 = snapshot.savings_summary?.["30d"];
 
@@ -219,7 +211,7 @@ export function LoadpointCard({
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.id === "guest" ? (fi ? "Tuntematon auto" : "Unknown vehicle") : v.name}
+                      {v.id === "guest" ? (fi ? "Vieras" : "Guest") : v.name}
                     </option>
                   ))}
                 </select>
@@ -269,15 +261,15 @@ export function LoadpointCard({
         </div>
 
         {/* 5-Mode Tactile Segmented Control */}
-        <div className={`evcc-inset mt-6 grid gap-1 rounded-2xl p-1 ${manualOnly ? "grid-cols-2" : "grid-cols-5"}`}>
-          {modes.filter((m) => !manualOnly || m.id === "off" || m.id === "now").map((m) => {
+        <div className={`evcc-inset mt-6 grid gap-1 rounded-2xl p-1 grid-cols-5`}>
+          {modes.map((m) => {
             const Icon = m.icon;
             const active = snapshot.mode === m.id;
             return (
               <button
                 key={m.id}
                 type="button"
-                disabled={busy || (manualOnly && m.id === "now" && !snapshot.charger.vehicle_plugged)}
+                disabled={busy}
                 aria-pressed={active}
                 onClick={() => handleMode(m.id)}
                 className={`flex items-center justify-center gap-1.5 rounded-xl px-1.5 py-2.5 text-xs font-semibold transition sm:px-2 sm:text-sm ${
@@ -344,7 +336,7 @@ export function LoadpointCard({
           </div>
         </div>
 
-        {/* Clickable Action Chips: Charging Plan, Smart Cost Limit, Battery Boost */}
+        {/* Clickable Action Chips: Charging Plan, Battery Boost */}
         <div className="mt-4 flex flex-wrap gap-2">
           <button
             type="button"
@@ -358,20 +350,6 @@ export function LoadpointCard({
             <CalendarClock className="h-3.5 w-3.5" />
             <span>{fi ? "Suunnitelma" : "Plan"}:</span>
             <strong className="font-semibold tabular-nums">{planChipText}</strong>
-          </button>
-
-          <button
-            type="button"
-            onClick={onOpenSmartCostModal}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
-              settings?.smart.price_threshold_enabled
-                ? "border-emerald-500/35 bg-emerald-500/12 text-emerald-700 hover:bg-emerald-500/18 dark:text-emerald-300"
-                : "evcc-inset text-[var(--evcc-muted)] hover:border-emerald-500/45 hover:text-[var(--evcc-text)]"
-            }`}
-          >
-            {isCo2Cost ? <Leaf className="h-3.5 w-3.5" /> : <Sparkles className="h-3.5 w-3.5" />}
-            <span>{isCo2Cost ? "CO₂" : fi ? "Hintaraja" : "Cost Limit"}:</span>
-            <strong className="font-semibold tabular-nums">{costChipText}</strong>
           </button>
 
           {batEnabled && (
@@ -393,6 +371,12 @@ export function LoadpointCard({
             </button>
           )}
         </div>
+
+        {activePlan && activePlan.departure_at && !activePlan.deadline_warning && (
+          <div className="mt-3">
+            <PlanCostSummary plan={activePlan} fi={fi} compact />
+          </div>
+        )}
 
         {/* Quick Drawer: Phases + Max/Min Current + Min SoC + Energy Limit + Simulator */}
         {showQuickDrawer && settings && (

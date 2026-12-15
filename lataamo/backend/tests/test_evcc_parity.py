@@ -210,12 +210,10 @@ def test_api_vehicle_limits_preview_logs_and_csv_export(tmp_path, monkeypatch) -
         r9 = client.post("/api/battery/settings", json={"buffer_start_soc_pct": 95})
         assert r9.status_code == 200
 
-        # CO2 smart limit & preconditioning via /api/planner
+        # Preconditioning via /api/planner
         r10 = client.post(
             "/api/planner",
             json={
-                "smart_cost_type": "co2",
-                "co2_threshold_g_kwh": 120.0,
                 "planner_precondition_min": 30,
             },
         )
@@ -324,41 +322,6 @@ def test_departure_preconditioning_keeps_charger_enabled_at_limit_soc() -> None:
     assert decision.charge_source == "precondition"
     assert decision.reason_code == "charging_precondition"
     assert decision.target_current_a >= 6
-
-
-def test_co2_smart_cost_limit() -> None:
-    now = datetime(2026, 12, 14, 12, 0, tzinfo=UTC)
-    sm = ControlStateMachine()
-    settings = AppSettings()
-    settings.smart.active_mode = ChargeMode.SMART
-    settings.smart.price_threshold_enabled = True
-    settings.smart.smart_cost_type = "co2"
-    settings.smart.co2_threshold_g_kwh = 100.0
-    charger = ChargerState(
-        connected=True,
-        vehicle_plugged=True,
-        status=ChargerHardwareStatus.SUSPENDED_EVSE,
-        active_phases=3,
-    )
-
-    d_high = sm.evaluate(
-        now,
-        settings,
-        SiteTelemetry(timestamp=now, grid_power_w=500.0, co2_g_kwh=180.0),
-        charger,
-    )
-    assert d_high.state == ControlState.CONNECTED_STANDBY
-    assert d_high.reason_code == "standby_smart_co2"
-
-    d_low = sm.evaluate(
-        now,
-        settings,
-        SiteTelemetry(timestamp=now, grid_power_w=500.0, co2_g_kwh=75.0),
-        charger,
-    )
-    assert d_low.state == ControlState.CHARGING
-    assert d_low.charge_source == "co2"
-    assert d_low.reason_code == "charging_co2_limit"
 
 
 def test_phase_override_changes_pv_surplus_calculation() -> None:

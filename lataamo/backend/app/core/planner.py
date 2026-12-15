@@ -90,6 +90,20 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
     tz_name = settings.site.timezone
     goals: list[_ResolvedGoal] = []
 
+    if smart.active_vehicle_id == "guest":
+        # A guest has no battery data: only the per-connection hours plan applies.
+        if smart.guest_plan_enabled:
+            dep = resolve_departure_time(smart.guest_departure_time, now_utc, tz_name)
+            if dep > now_utc:
+                return _ResolvedGoal(
+                    departure_utc=dep,
+                    target_type=PlannerTargetType.HOURS,
+                    target_value=smart.guest_hours,
+                    strategy=PlanStrategy.CHEAPEST,
+                    source_plan_id=None,
+                )
+        return None
+
     if smart.planner_enabled:
         dep = resolve_departure_time(smart.planner_departure_time, now_utc, tz_name)
         if dep > now_utc:
@@ -180,6 +194,15 @@ def compute_charge_plan(
     vehicle = settings.get_active_vehicle()
     battery_capacity_kwh = vehicle.capacity_kwh or smart.vehicle_battery_kwh
 
+    max_a = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
+    max_a = min(
+        max_a,
+        measured_limit_a or max_a,
+        int(settings.site.main_fuse_a * settings.site.fuse_safety_margin),
+    )
+    min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
+    kw_per_a = settings.site.nominal_voltage_v * max(1, min(3, active_phases)) / 1000
+
     if goal.target_type == PlannerTargetType.SOC:
         if vehicle_soc_pct is not None:
             delta_soc = max(0.0, goal.target_value - vehicle_soc_pct)
@@ -193,6 +216,12 @@ def compute_charge_plan(
                 deadline_warning=True,
                 message="Vehicle SoC unavailable. Select a kWh goal.",
             )
+    elif goal.target_type == PlannerTargetType.HOURS:
+        # Hours of charging at full power, expressed as battery-side energy.
+        target_kwh_total = goal.target_value * max_a * kw_per_a * smart.charging_efficiency
+        battery_kwh_remaining = max(
+            0.0, target_kwh_total - session_kwh_charged * smart.charging_efficiency
+        )
     else:
         target_kwh_total = goal.target_value
         battery_kwh_remaining = max(
@@ -223,14 +252,6 @@ def compute_charge_plan(
 
     total_kwh_needed = battery_kwh_remaining / smart.charging_efficiency
 
-    max_a = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
-    max_a = min(
-        max_a,
-        measured_limit_a or max_a,
-        int(settings.site.main_fuse_a * settings.site.fuse_safety_margin),
-    )
-    min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
-    kw_per_a = settings.site.nominal_voltage_v * max(1, min(3, active_phases)) / 1000
     start = floor_to_slot(now_utc)
     step = timedelta(minutes=SLOT_MINUTES)
     prices = {floor_to_slot(p.slot_start): p for p in price_slots if p.slot_end > now_utc}

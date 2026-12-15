@@ -395,52 +395,66 @@ async def test_vehicle_target_range_and_total_distance_are_read_only(controller)
     assert telemetry.vehicle_odometer_km is None
 
 
-async def test_car_cable_recognition_and_manual_approval_are_connection_scoped(controller):
+async def test_selected_vehicle_is_kept_between_connections(controller):
     from app.core.models import ChargeMode
 
     c = controller
     cfg = c.settings
     cfg.smart.active_mode = ChargeMode.NOW
     cfg.smart.planner_enabled = False
-    cfg.charger.driver = ChargerDriverType.HA_ENTITY
-    cfg.home_assistant.enabled = True
-    cfg.home_assistant.grid_power_entity = "sensor.grid"
-    cupra = cfg.vehicles[0]
-    cupra.cable_entity = "binary_sensor.cupra"
-    jeep = cupra.model_copy(update={"id": "jeep", "cable_entity": "binary_sensor.jeep"})
+    cfg.charger.driver = ChargerDriverType.OCPP
+    jeep = cfg.vehicles[0].model_copy(update={"id": "jeep", "name": "Jeep"})
     cfg.vehicles.append(jeep)
-    driver = c.ha_charger_driver = AsyncMock()
-    driver.name = "ha_entity"
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
     driver.get_state.return_value = plugged()
     driver.get_diagnostics = lambda: {}
     driver.set_current_limit.return_value = True
-    ha = c.ha_client
-    ha._connected = True
-    ha._states["sensor.grid"] = {"state": "0", "last_updated": NOW.isoformat()}
-    ha._states[cupra.cable_entity] = {"state": "on", "last_changed": (NOW - timedelta(hours=1)).isoformat()}
-    ha._states[jeep.cable_entity] = {"state": "off"}
-    assert {cupra.cable_entity, jeep.cable_entity} <= ha._watched_entities(cfg)
+    cfg.home_assistant.enabled = True
+    cfg.home_assistant.grid_power_entity = "sensor.grid"
+    c.ha_client._connected = True
+    c.ha_client._states["sensor.grid"] = {"state": "0", "last_updated": NOW.isoformat()}
 
-    snap = await c.run_once()
-    assert snap.reason_code == "unknown_vehicle" and snap.mode == ChargeMode.OFF
-    assert snap.target_current_a == 0 and snap.plan is None
-    ha._states[cupra.cable_entity]["state"] = "off"
-    ha._states[jeep.cable_entity] = {"state": "on", "last_changed": NOW.isoformat()}
+    await c.set_active_vehicle("jeep")
     snap = await c.run_once()
     assert snap.active_vehicle.id == "jeep" and snap.target_current_a > 0
-    assert snap.active_session.vehicle_id == "jeep"
 
-    ha._states[cupra.cable_entity] = {"state": "on", "last_changed": NOW.isoformat()}
-    snap = await c.run_once()
-    assert snap.active_vehicle.id == "guest" and snap.target_current_a == 0
-    await c.set_mode(ChargeMode.NOW)
-    assert (await c.run_once()).target_current_a > 0
     driver.get_state.return_value = ChargerState(connected=True, status=ChargerHardwareStatus.AVAILABLE)
     c.clock.advance(1)
     await c.run_once()
     driver.get_state.return_value = plugged()
-    ha._states[jeep.cable_entity]["state"] = "off"
-    assert (await c.run_once()).target_current_a == 0
-    await c.set_active_vehicle(jeep.id)
     snap = await c.run_once()
-    assert snap.active_vehicle.id == jeep.id and snap.target_current_a > 0
+    assert snap.active_vehicle.id == "jeep" and snap.target_current_a > 0
+
+
+async def test_guest_hours_plan_uses_cheapest_slots_and_ends_with_connection(controller):
+    c = controller
+    cfg = c.settings
+    cfg.smart.planner_enabled = False
+    cfg.charger.driver = ChargerDriverType.OCPP
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_state.return_value = plugged()
+    driver.get_diagnostics = lambda: {}
+    driver.set_current_limit.return_value = True
+    # Eight quarter-hours; the four cheapest (2 c) are the last four.
+    c._price_slots = _make_slots(NOW, [9, 9, 9, 9, 2, 2, 2, 2])
+    await c.set_active_vehicle("guest")
+    await c.update_planner(
+        guest_plan_enabled=True,
+        guest_hours=1,
+        guest_departure_time=(NOW + timedelta(hours=2)).isoformat(),
+    )
+
+    snap = await c.run_once()
+    assert snap.plan is not None and snap.plan.target_type == PlannerTargetType.HOURS
+    starts = sorted(snap.plan.energy_by_slot)
+    assert starts == [NOW + timedelta(minutes=15 * i) for i in range(4, 8)]
+    assert snap.plan.estimated_cost > 0
+    assert snap.target_current_a == 0  # waits for the cheap hour
+
+    driver.get_state.return_value = ChargerState(connected=True, status=ChargerHardwareStatus.AVAILABLE)
+    await c.run_once()
+    assert not c.settings.smart.guest_plan_enabled
+
+

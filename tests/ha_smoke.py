@@ -84,11 +84,9 @@ async def exercise(hass, url, token):
         "limit_soc_pct": 85,
         "min_soc_pct": 15,
         "limit_energy_kwh": 40,
-        "price_threshold_c": 9.5,
         "planner_target_value": 75,
         "planner_departure_time": "08:45",
         "battery_boost": True,
-        "price_threshold_enabled": True,
         "planner_enabled": True,
     }
     assert controls.keys() == {

@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
+import { PlanCostSummary } from "../PlanCostSummary";
 import { PriceScheduleChart } from "../PriceScheduleChart";
 import type {
   AppSettings,
@@ -19,7 +20,7 @@ const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WEEKDAYS_FI = ["Ma", "Ti", "Ke", "To", "Pe", "La", "Su"];
 const PRECOND_OPTIONS = [0, 15, 30, 45, 60];
 
-function formatLocalDatetime(d: Date, timeZone: string): string {
+export function formatLocalDatetime(d: Date, timeZone: string): string {
   return formatTime(d, "sv-SE", timeZone, {
     year: "numeric",
     month: "2-digit",
@@ -30,7 +31,7 @@ function formatLocalDatetime(d: Date, timeZone: string): string {
   }).replace(" ", "T");
 }
 
-function nextClockDatetime(hhmm: string, timeZone: string): string {
+export function nextClockDatetime(hhmm: string, timeZone: string): string {
   const today = formatLocalDatetime(new Date(), timeZone);
   const date = new Date(today.slice(0, 10));
   if (hhmm <= today.slice(-5)) date.setUTCDate(date.getUTCDate() + 1);
@@ -438,8 +439,8 @@ export function ChargingPlanModal({
                         ? `Aurinkoennuste (+${preview.expected_solar_kwh.toFixed(1)} kWh) kattaa tavoitteen`
                         : preview.message
                       : fi
-                        ? `Arvioitu kustannus €${preview.estimated_cost.toFixed(2)} • ${Object.keys(preview.amps_by_slot).length} × 15 min jaksoa`
-                        : `Est. cost €${preview.estimated_cost.toFixed(2)} • ${Object.keys(preview.amps_by_slot).length} × 15-min slots`}
+                        ? `Ladataan halvimmilla jaksoilla • ${Object.keys(preview.amps_by_slot).length} × 15 min`
+                        : `Charging in the cheapest slots • ${Object.keys(preview.amps_by_slot).length} × 15 min`}
                 </span>
                 <div className="flex items-center gap-3 text-[var(--evcc-muted)] tabular-nums">
                   {preview.expected_solar_kwh > 0.1 && (
@@ -457,6 +458,7 @@ export function ChargingPlanModal({
                   )}
                 </div>
               </div>
+              <PlanCostSummary plan={preview} fi={fi} compact />
               <PriceScheduleChart prices={previewPrices} compact />
             </div>
           )}

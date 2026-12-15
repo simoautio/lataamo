@@ -42,7 +42,6 @@ export const translations = {
       legendPlanned: "Planned / Cheap",
       legendNow: "Now",
       legendSolar: "Solar Forecast",
-      threshold: "Threshold",
       centShort: "c",
     },
     sessions: {
@@ -79,7 +78,6 @@ export const translations = {
       vehicleCapacity: { label: "Battery capacity (kWh)", help: "Usable battery size, used to estimate charging time." },
       vehicleLimit: { label: "Lataamo charge limit (%)", help: "Charging stops at this level by default." },
       vehicleMinSoc: { label: "Minimum charge (%)", help: "Charge at least to this level even when the price is high." },
-      vehicleCable: { label: "Car’s cable sensor", help: "Choose this car’s plug sensor. Charger status and Lataamo’s own sensors cannot identify the car. Without a unique match, select a car or charge manually." },
       vehicleSoc: { label: "Vehicle battery level from Home Assistant (%)", help: "Choose the current traction battery percentage. Avoid charge targets, 12 V readings and Lataamo’s own output." },
       vehicleTargetSoc: { label: "Car’s charge target (%)", help: "Read-only. The target set in the car leaves Lataamo’s limit unchanged." },
       vehicleRange: { label: "Remaining range (km)", help: "Choose the car’s estimated electric range." },
@@ -338,7 +336,6 @@ export const translations = {
       legendPlanned: "Suunniteltu / Halpa",
       legendNow: "Nyt",
       legendSolar: "Aurinkoennuste",
-      threshold: "Hintaraja",
       centShort: "snt",
     },
     sessions: {
@@ -375,7 +372,6 @@ export const translations = {
       vehicleCapacity: { label: "Akun kapasiteetti (kWh)", help: "Käytettävä akun koko, jolla arvioidaan latausaikaa." },
       vehicleLimit: { label: "Lataamon latausraja (%)", help: "Lataus pysähtyy oletuksena tähän tasoon." },
       vehicleMinSoc: { label: "Vähimmäisvaraus (%)", help: "Ladataan vähintään tähän tasoon, vaikka hinta olisi korkea." },
-      vehicleCable: { label: "Auton latauskaapelin anturi", help: "Valitse auton oma kaapelianturi. Laturin tila ja Lataamon anturit eivät tunnista autoa. Jos tunnistus ei onnistu, valitse auto tai aloita lataus käsin." },
       vehicleSoc: { label: "Auton varaustaso Home Assistantista (%)", help: "Valitse ajoakun nykyinen varaustaso. Vältä latausrajaa, 12 V:n akkua ja Lataamon omaa anturia." },
       vehicleTargetSoc: { label: "Auton lataustavoite (%)", help: "Vain luku. Auton tavoite ei muuta Lataamon latausrajaa." },
       vehicleRange: { label: "Toimintamatka (km)", help: "Valitse auton arvio jäljellä olevasta sähköisestä toimintamatkasta." },

@@ -24,7 +24,7 @@ def test_mqtt_discovery_payloads_cover_controls_and_sensors() -> None:
 
     assert "homeassistant/select/lataamo/mode/config" in payloads
     assert "homeassistant/switch/lataamo/planner_enabled/config" in payloads
-    assert "homeassistant/number/lataamo/price_threshold_c/config" in payloads
+    assert "homeassistant/number/lataamo/planner_target_value/config" in payloads
     assert "homeassistant/text/lataamo/planner_departure_time/config" in payloads
     assert "homeassistant/sensor/lataamo/ev_power_w/config" in payloads
     assert "homeassistant/sensor/lataamo/session_savings_eur/config" in payloads
@@ -91,8 +91,6 @@ async def test_mqtt_commands_match_controller_signatures() -> None:
     for topic, payload in [
         ("mode", "now"),
         ("planner_enabled", "ON"),
-        ("price_threshold_enabled", "OFF"),
-        ("price_threshold_c", "7.5"),
         ("planner_target_value", "70"),
         ("planner_departure_time", "07:30"),
         ("max_current_a", "10"),
@@ -109,7 +107,7 @@ async def test_mqtt_commands_match_controller_signatures() -> None:
     controller.set_active_vehicle.assert_awaited_once_with("guest")
     controller.update_planner.assert_any_await(target_value=70.0)
     controller.update_planner.assert_any_await(departure_time="07:30")
-    assert controller.update_planner.await_count == 5
+    assert controller.update_planner.await_count == 3
     controller.update_vehicle_limits.assert_any_await(min_current_a=8)
     controller.update_vehicle_limits.assert_any_await(limit_soc_pct=85)
     controller.update_vehicle_limits.assert_any_await(min_soc_pct=20)

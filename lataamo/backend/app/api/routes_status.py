@@ -6,7 +6,7 @@ from typing import Literal
 
 from fastapi import APIRouter, Query, Request
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.core.log_buffer import memory_log_handler
 from app.core.models import (
@@ -58,11 +58,10 @@ class PlannerUpdateRequest(BaseModel):
     planner_strategy: PlanStrategy | None = None
     planner_precondition_min: int | None = None
     repeating_plans: list[RepeatingPlan] | None = None
-    price_threshold_enabled: bool | None = None
-    price_threshold_c: float | None = None
-    smart_cost_type: Literal["price", "co2"] | None = None
-    co2_threshold_g_kwh: float | None = None
     solar_forecast_enabled: bool | None = None
+    guest_plan_enabled: bool | None = None
+    guest_hours: float | None = Field(default=None, ge=0.5, le=24.0)
+    guest_departure_time: str | None = None
 
 
 class PlannerPreviewRequest(BaseModel):
@@ -184,11 +183,10 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
         strategy=body.planner_strategy,
         precondition_min=body.planner_precondition_min,
         repeating_plans=body.repeating_plans,
-        price_threshold_enabled=body.price_threshold_enabled,
-        price_threshold_c=body.price_threshold_c,
-        smart_cost_type=body.smart_cost_type,
-        co2_threshold_g_kwh=body.co2_threshold_g_kwh,
         solar_forecast_enabled=body.solar_forecast_enabled,
+        guest_plan_enabled=body.guest_plan_enabled,
+        guest_hours=body.guest_hours,
+        guest_departure_time=body.guest_departure_time,
     )
     return await controller.run_once()
 

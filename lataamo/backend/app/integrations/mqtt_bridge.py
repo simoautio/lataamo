@@ -69,31 +69,6 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
             },
         ),
         (
-            f"{prefix}/switch/lataamo/price_threshold_enabled/config",
-            {
-                **common("price_threshold_enabled", "Price Threshold Charging"),
-                "value_template": "{{ 'ON' if value_json.price_threshold_enabled else 'OFF' }}",
-                "command_topic": f"{base}/set/price_threshold_enabled",
-                "payload_on": "ON",
-                "payload_off": "OFF",
-                "icon": "mdi:cash-check",
-            },
-        ),
-        (
-            f"{prefix}/number/lataamo/price_threshold_c/config",
-            {
-                **common("price_threshold_c", "Price Threshold"),
-                "value_template": "{{ value_json.price_threshold_c }}",
-                "command_topic": f"{base}/set/price_threshold_c",
-                "unit_of_measurement": "c/kWh",
-                "min": -20,
-                "max": 100,
-                "step": 0.5,
-                "mode": "box",
-                "icon": "mdi:currency-eur",
-            },
-        ),
-        (
             f"{prefix}/number/lataamo/planner_target_value/config",
             {
                 **common("planner_target_value", "Departure Target"),
@@ -447,8 +422,6 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
         "limit_energy_kwh": settings.smart.limit_energy_kwh,
         "battery_boost": settings.battery.boost_active,
         "planner_enabled": settings.smart.planner_enabled,
-        "price_threshold_enabled": settings.smart.price_threshold_enabled,
-        "price_threshold_c": settings.smart.price_threshold_c,
         "planner_target_value": settings.smart.planner_target_value,
         "planner_departure_time": departure,
         "shadow_mode": snapshot.shadow_mode,
@@ -528,12 +501,6 @@ class MqttBridge:
                 await controller.set_mode(ChargeMode(val.lower()))
             elif subtopic == "planner_enabled":
                 await controller.update_planner(planner_enabled=val.upper() in ("ON", "TRUE", "1"))
-            elif subtopic == "price_threshold_enabled":
-                await controller.update_planner(
-                    price_threshold_enabled=val.upper() in ("ON", "TRUE", "1")
-                )
-            elif subtopic == "price_threshold_c":
-                await controller.update_planner(price_threshold_c=float(val))
             elif subtopic == "planner_target_value":
                 await controller.update_planner(target_value=float(val))
             elif subtopic == "planner_departure_time":

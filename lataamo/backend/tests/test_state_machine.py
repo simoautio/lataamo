@@ -167,12 +167,10 @@ def test_per_phase_house_fuse_protection_and_recovery() -> None:
     assert d5.target_current_a == 14
 
 
-def test_smart_mode_price_slot_and_immediate_stop_on_slot_end() -> None:
+def test_smart_mode_without_plan_does_not_charge_from_grid_on_cheap_price() -> None:
     clock = ManualClock(datetime(2026, 12, 12, 2, 0, tzinfo=UTC))
     sm = ControlStateMachine()
     settings = _base_settings(ChargeMode.SMART)
-    settings.smart.price_threshold_enabled = True
-    settings.smart.price_threshold_c = 6.0
 
     cheap_slot = PriceSlot(
         slot_start=clock.now(),
@@ -181,38 +179,19 @@ def test_smart_mode_price_slot_and_immediate_stop_on_slot_end() -> None:
         fees_c_kwh=3.5,
         total_price_c_kwh=4.5,
     )
-    expensive_slot = PriceSlot(
-        slot_start=clock.now() + timedelta(minutes=15),
-        slot_end=clock.now() + timedelta(minutes=30),
-        spot_price_c_kwh=15.0,
-        fees_c_kwh=3.5,
-        total_price_c_kwh=18.5,
-    )
     tel_night = SiteTelemetry(timestamp=clock.now(), grid_power_w=800.0, solar_power_w=0.0, house_power_w=800.0)
 
-    # Cheap slot triggers immediate full charging without PV delay
-    d1 = sm.evaluate(clock.now(), settings, tel_night, _charger(), current_price=cheap_slot)
-    assert d1.state == ControlState.CHARGING
-    assert d1.target_current_a == 16
-    assert d1.charge_source == "price"
-
-    # When cheap slot ends at night (no solar -> grid_power = house 800W + EV 11040W = 11840W),
-    # stop immediately instead of 180s PV delay
-    clock.advance(900)
-    ch_active = _charger(status=ChargerHardwareStatus.CHARGING, power_w=11040.0, offered_a=16)
-    tel_night_charging = SiteTelemetry(
-        timestamp=clock.now(), grid_power_w=11840.0, solar_power_w=0.0, house_power_w=800.0
-    )
-    d2 = sm.evaluate(clock.now(), settings, tel_night_charging, ch_active, current_price=expensive_slot)
-    assert d2.state == ControlState.CONNECTED_STANDBY
-    assert d2.target_current_a == 0
+    # Without a departure plan, a low price alone must not start grid charging.
+    d = sm.evaluate(clock.now(), settings, tel_night, _charger(), current_price=cheap_slot)
+    assert d.state == ControlState.CONNECTED_STANDBY
+    assert d.target_current_a == 0
+    assert d.reason_code == "standby_smart_waiting"
 
 
 def test_smart_mode_departure_plan_override() -> None:
     clock = ManualClock(datetime(2026, 12, 12, 3, 0, tzinfo=UTC))
     sm = ControlStateMachine()
     settings = _base_settings(ChargeMode.SMART)
-    settings.smart.price_threshold_enabled = False
     settings.smart.planner_enabled = True
 
     plan = ChargePlan(

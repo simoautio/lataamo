@@ -53,7 +53,6 @@ async def get_prices(request: Request) -> dict:
     slots_out = []
     prices = {p.slot_start: p for p in controller.price_slots if p.slot_end > now}
     estimate = estimate_price(list(prices.values()), settings.tariff.fallback_night_price_c)
-    threshold = settings.smart.price_threshold_enabled and not plan
     for i in range(192):
         st = window_start + timedelta(minutes=15 * i)
         s = prices.get(st)
@@ -90,7 +89,6 @@ async def get_prices(request: Request) -> dict:
                 settings,
                 s.feedin_price_c_kwh,
             )
-        below_threshold = known and threshold and s.total_price_c_kwh <= settings.smart.price_threshold_c
         slots_out.append(
             {
                 "slot_start": s.slot_start.isoformat(),
@@ -107,7 +105,6 @@ async def get_prices(request: Request) -> dict:
                 "battery_soc": battery.get(st),
                 "vehicle_soc": soc,
                 "planned_w": amps * active_phases * settings.site.nominal_voltage_v,
-                "below_threshold": below_threshold,
                 "is_current": st == floor_to_slot(now),
             }
         )
@@ -115,8 +112,6 @@ async def get_prices(request: Request) -> dict:
     return {
         "currency": settings.tariff.currency,
         "timezone": settings.site.timezone,
-        "price_threshold_enabled": threshold,
-        "price_threshold_c": settings.smart.price_threshold_c,
         "solar_forecast_enabled": settings.smart.solar_forecast_enabled,
         "today_solar_kwh": round(today_solar_kwh, 1),
         "tomorrow_solar_kwh": round(tomorrow_solar_kwh, 1),

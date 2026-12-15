@@ -24,7 +24,7 @@ When running as a Home Assistant Add-on:
 - The [native integration](#native-home-assistant-integration) exposes Lataamo as a device. MQTT discovery remains optional.
 - **OCPP server** on port `8887` negotiates 2.0.1 or 1.6J by default. OCPP 2.1 is experimental and opt-in. See [WSS setup and commissioning](lataamo/DOCS.md#ocpp-setup-and-commissioning).
 
-**Upgrading to 0.8.0** — Set each car’s Home Assistant cable sensor in **Settings → Vehicles** for [automatic recognition](lataamo/DOCS.md#recognizing-a-connected-car). Unidentified vehicles start paused. Select a saved car or choose **Charge now** for the current connection.
+**Choosing the car** — Lataamo detects the cable through OCPP only. Select the saved car or **Guest** on the dashboard for each connection. For a guest, choose the hours to charge and a departure time. See [Choosing the car](lataamo/DOCS.md#choosing-the-car).
 
 ## Native Home Assistant integration
 

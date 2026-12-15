@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.9.1
+## 0.9.2
 - **Removed the Smart price and CO₂ limit.** Smart mode no longer starts grid charging just because the price is low. Set a departure plan instead: Lataamo charges in the cheapest hours that still reach the target by the departure time. Without a plan, Smart mode charges from solar surplus only.
 - **Cable detection is OCPP only.** The per-car cable sensor is gone, and Lataamo no longer tries to recognize the car or pauses an unknown car. The car you select stays selected between connections. You are responsible for selecting the right one.
 - **Guest replaces the unknown vehicle.** Choose how many hours to charge and the departure time. The hours go to the cheapest quarter-hours before departure. The guest plan ends when the cable is unplugged. Guests can use every charging mode.

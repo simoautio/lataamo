@@ -27,6 +27,9 @@ class MemoryLogHandler(logging.Handler):
         self._entries: deque[dict[str, Any]] = deque(maxlen=maxlen)
 
     def emit(self, record: logging.LogRecord) -> None:
+        # Every Home Assistant request logs a line at INFO; they push real events out.
+        if record.levelno < logging.WARNING and record.name.split(".")[0] in ("httpx", "httpcore"):
+            return
         try:
             self._entries.appendleft(
                 {
@@ -51,5 +54,5 @@ class MemoryLogHandler(logging.Handler):
         return out
 
 
-memory_log_handler = MemoryLogHandler(maxlen=300)
+memory_log_handler = MemoryLogHandler(maxlen=2000)
 memory_log_handler.setFormatter(logging.Formatter("%(message)s"))

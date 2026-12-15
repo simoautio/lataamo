@@ -46,6 +46,13 @@ class Simulator:
         self.configured = asyncio.Event()
         self.counter = 0
         self.silent = set()
+        # Quirks of a real charger: lowest refused stack level, a refused measurand and the
+        # answer to ChangeAvailability.
+        self.max_stack = 99
+        self.reject_measurand = None
+        self.availability_reply = "Accepted"
+        self.stack_levels = []
+        self.config_values = []
 
     async def listen(self):
         async for message in self.socket:
@@ -66,11 +73,13 @@ class Simulator:
                 if isinstance(schedule, list):
                     schedule = schedule[0]
                 self.profiles.append(schedule["chargingSchedulePeriod"][0]["limit"])
+                level = profile.get("stackLevel", 0)
+                self.stack_levels.append(level)
                 self.received.set()
                 await self.wait.wait()
                 if self.reply is None:
                     continue
-                reply = {"status": self.reply}
+                reply = {"status": "Rejected" if level > self.max_stack else self.reply}
             elif action == "SetVariables":
                 reply = {
                     "setVariableResult": [
@@ -87,6 +96,12 @@ class Simulator:
                 reply = {"status": self.trigger_status}
             elif action == "ChangeConfiguration":
                 self.configured.set()
+                if payload["key"] == "MeterValuesSampledData":
+                    self.config_values.append(payload["value"])
+                    if self.reject_measurand and self.reject_measurand in payload["value"]:
+                        reply = {"status": "Rejected"}
+            elif action == "ChangeAvailability":
+                reply = {"status": self.availability_reply}
             await self.socket.send(json.dumps([3, uid, reply]))
 
     async def call(self, action, **payload):
@@ -821,3 +836,81 @@ async def test_unavailable_charger_is_put_back_into_service(station):
         )
         await driver.set_current_limit(11)
         assert "ChangeAvailability" not in cp.requests
+
+
+async def test_charger_that_refuses_stack_level_one_gets_level_zero(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.max_stack = 0
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        assert await driver.set_current_limit(10)
+        assert cp.stack_levels == [1, 0]
+        assert await driver.set_current_limit(12, True)
+        # Remembered: no further refused attempt at level 1.
+        assert cp.stack_levels == [1, 0, 0]
+        assert (await driver.get_state()).acknowledged_current_a == 12
+
+
+async def test_measurand_list_shrinks_until_the_charger_accepts_it(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.reject_measurand = "Current.Offered"
+        await cp.call(
+            "BootNotification", chargePointVendor="Wallbox", chargePointModel="Pulsar Plus"
+        )
+        for _ in range(60):
+            if cp.config_values and "Current.Offered" not in cp.config_values[-1]:
+                break
+            await asyncio.sleep(0.1)
+        assert "Current.Offered" in cp.config_values[0]
+        assert "Current.Offered" not in cp.config_values[-1]
+        assert "Energy.Active.Import.Register" in cp.config_values[-1]
+        assert "TriggerMessage" in cp.requests
+
+
+async def test_rejected_unlock_is_reported_and_not_repeated(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.availability_reply = "Rejected"
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError"
+        )
+        await driver.set_current_limit(10)
+        await driver.set_current_limit(11)
+        assert cp.requests.count("ChangeAvailability") == 1
+        assert driver.get_diagnostics()["advice"] == "locked"
+        assert driver.get_diagnostics()["last_status"]["status"] == "Unavailable"
+        assert driver.get_diagnostics()["command_results"]["ChangeAvailability"]["status"] == "Rejected"
+
+
+async def test_unanswered_profiles_back_off(station, monkeypatch):
+    driver, settings = station
+    monkeypatch.setattr(Commands, "timeout", 0.05)
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call("Heartbeat")
+        cp.reply = None
+        for _ in range(3):
+            await driver.set_current_limit(10)
+        sent = cp.requests.count("SetChargingProfile")
+        await driver.set_current_limit(10)
+        assert cp.requests.count("SetChargingProfile") == sent
+        assert driver.get_diagnostics()["advice"] == "no_reply"
+        # A reduction to zero is never held back.
+        await driver.set_current_limit(0, True)
+        assert cp.requests.count("SetChargingProfile") > sent
+
+
+def test_log_keeps_rare_events_when_a_command_repeats():
+    from app.drivers.ocpp.common import OcppLogBuffer
+
+    log = OcppLogBuffer()
+    log.add("in", "StatusNotification", "Unavailable")
+    for _ in range(500):
+        log.add("out", "SetChargingProfile", "Timeout · 4000 ms")
+    entries = log.to_list()
+    assert len(entries) == 2
+    assert entries[0]["summary"].endswith("×500")
+    assert entries[1]["action"] == "StatusNotification"
+    assert all("_summary" not in e for e in entries)

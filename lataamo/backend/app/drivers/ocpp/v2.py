@@ -107,8 +107,13 @@ class Station2(Station):
             await self.transactions.save()
         return result
 
+    def trigger_status_request(self):
+        return self._call.TriggerMessage(
+            requested_message="StatusNotification", evse={"id": 1, "connector_id": 1}
+        )
+
     def config_requests(self):
-        yield self._call.SetVariables(
+        yield [self._call.SetVariables(
             set_variable_data=[
                 {
                     "component": {"name": "SampledDataCtrlr"},
@@ -126,7 +131,7 @@ class Station2(Station):
                     ),
                 )
             ]
-        )
+        )]
 
     def start_request(self):
         return self._call.RequestStartTransaction(
@@ -153,10 +158,12 @@ class Station2(Station):
         return self._call.SetChargingProfile(
             evse_id=1,
             charging_profile={
-                "id": 100 if tx else 10,
-                "stack_level": 1,
-                "charging_profile_purpose": "TxProfile" if tx else "TxDefaultProfile",
-                "transaction_id": tx,
+                "id": 1,
+                "stack_level": self.stack_level,
+                "charging_profile_purpose": "TxProfile"
+                if tx and not self.force_default
+                else "TxDefaultProfile",
+                "transaction_id": tx if tx and not self.force_default else None,
                 "charging_profile_kind": "Relative",
                 "charging_schedule": [
                     {

@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { Check, Copy, Terminal } from "lucide-react";
 import { api } from "../../api/client";
-import { formatDuration, formatTime } from "../../i18n/formatReason";
+import { formatDuration, formatTime, ocppAdviceText } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { NumberField } from "../NumberField";
 import { Advanced, CheckField, Field, inputCls } from "./Field";
+import { CopyReportButton } from "./CopyReportButton";
 import type { AppSettings, LiveSnapshot, OcppPauseStrategy } from "../../types/api";
 
 type Charger = AppSettings["charger"];
@@ -117,7 +118,10 @@ export function OcppSettings({
 
   return (
     <section className="evcc-card rounded-2xl p-5">
-      <h3 className="mb-3 text-sm font-semibold">{t.settings.charger.ocppTitle}</h3>
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-sm font-semibold">{t.settings.charger.ocppTitle}</h3>
+        <CopyReportButton />
+      </div>
       <OcppConnect charger={charger} diag={diag} lanHost={lanHost} onChange={onChange} />
 
       <div className="mt-4 grid gap-4 sm:grid-cols-3">
@@ -169,9 +173,19 @@ export function OcppSettings({
 
       {diag?.connected && (
         <>
+          {ocppAdviceText(diag.advice, fi) && (
+            <p role="alert" className="mt-4 rounded-xl bg-amber-500/10 px-3 py-2 text-xs font-medium text-amber-700 dark:text-amber-300">
+              {ocppAdviceText(diag.advice, fi)}
+            </p>
+          )}
           <dl className="evcc-inset mt-5 grid grid-cols-2 gap-4 rounded-xl p-4 text-xs sm:grid-cols-3">
             {[
               [fi ? "Yhteys" : "Connection", diag.protocol_version],
+              [fi ? "Laite" : "Device", [diag.vendor, diag.model, diag.firmware_version].filter(Boolean).join(" ") || "—"],
+              [fi ? "Laturin tila" : "Charger status", diag.last_status ? `${diag.last_status.status} · ${localTime(diag.last_status.at)}` : "—"],
+              [fi ? "Avauskomento" : "Availability command", diag.command_results?.ChangeAvailability?.status],
+              [fi ? "Aloituskomento" : "Start command", diag.command_results?.RemoteStartTransaction?.status ?? diag.command_results?.RequestStartTransaction?.status],
+              [fi ? "Viimeisin katkeaminen" : "Last disconnect", diag.last_disconnect ? `${localTime(diag.last_disconnect.at)} · ${diag.last_disconnect.code ?? "?"} ${diag.last_disconnect.reason}` : "—"],
               [fi ? "Sarjanumero" : "Serial number", diag.serial_number],
               [fi ? "Yhteyden kesto" : "Uptime", formatDuration(diag.uptime_s ?? 0)],
               [fi ? "Uudelleenyhteydet" : "Reconnects", diag.reconnect_count],

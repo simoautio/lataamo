@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import itertools
+from datetime import UTC, datetime
 from time import monotonic
 
 from ocpp.exceptions import NotImplementedError as ActionNotImplemented
@@ -14,7 +15,10 @@ from app.core.models import OcppPauseStrategy
 class Commands:
     """A single worker owns all outbound calls, including boot configuration."""
 
-    timeout = 4.0
+    # A slow charger can take several seconds to answer; giving up early only stacks up retries.
+    timeout = 10.0
+    # A second try only pays off when the first wait was short.
+    retry_below_s = 5.0
 
     def __init__(self, handler):
         self.handler = handler
@@ -29,6 +33,10 @@ class Commands:
         self.profile_status = None
         self.ack_at = 0.0
         self.start_until = self.stop_until = self.unlock_until = 0.0
+        self.start_ok_at = 0.0
+        self.profile_timeouts = 0
+        self.backoff_until = 0.0
+        self.results = {}
         self.closed = False
         self.generation = 0
         self.uncertain = False
@@ -38,6 +46,7 @@ class Commands:
         self.handler.state.acknowledged_current_a = None
         self.profile_status = None
         self.start_until = self.stop_until = 0.0
+        self.start_ok_at = 0.0
 
     def close(self):
         self.closed = True
@@ -109,6 +118,13 @@ class Commands:
                 self.failures += 1
             if capability == "profile":
                 self.profile_status = status
+                self.profile_timeouts = self.profile_timeouts + 1 if status == "Timeout" else 0
+                if self.profile_timeouts >= 3:
+                    # The charger is not answering: ask less often instead of every few seconds.
+                    self.backoff_until = monotonic() + 30
+            self.results[action] = dict(
+                status=status, latency_ms=elapsed, at=datetime.now(UTC).isoformat()
+            )
             self.last_result = dict(
                 action=action, status=status, latency_ms=elapsed, ok=ok
             )
@@ -118,6 +134,7 @@ class Commands:
                 status != "Timeout"
                 or attempt
                 or capability in ("start", "stop")
+                or self.timeout >= self.retry_below_s
                 or not self.queue.empty()
             ):
                 return ok
@@ -134,6 +151,8 @@ class Commands:
         if target < max(config.min_current_a, vehicle.min_current_a or 0):
             target = 0
         if target and (state.meter_stale or state.current_mismatch):
+            return False
+        if target and not urgent and monotonic() < self.backoff_until:
             return False
         previous = state.requested_current_a
         if (
@@ -200,13 +219,17 @@ class Commands:
                 and auto_start
                 and tx is None
                 and state.status == Status.UNAVAILABLE
+                and not h.unlock_blocked
                 and now >= self.unlock_until
             ):
                 # "Unavailable" means the connector is set out of service. Bring it back
                 # into service so the charger can accept the start; if it refuses, it was
                 # locked at the charger itself (for example in its own app).
                 self.unlock_until = monotonic() + 60
-                await self.send("availability", h.availability_request(), valid)
+                if not await self.send("availability", h.availability_request(), valid):
+                    if self.last_result and self.last_result["status"] == "Rejected":
+                        # Locked at the charger itself; asking again cannot help.
+                        h.unlock_blocked = True
                 if not valid():
                     return False
             if start and auto_start and now >= self.start_until:
@@ -214,7 +237,9 @@ class Commands:
                 # charger that waits for authorization rejects the limit until it starts.
                 self.start_until = monotonic() + 60
                 started = await self.send("start", h.start_request(), valid)
-                if not started and self.last_result and self.last_result["status"] != "Timeout":
+                if started:
+                    self.start_ok_at = monotonic()
+                elif self.last_result and self.last_result["status"] != "Timeout":
                     self.start_until = 0
                 if not valid():
                     return False
@@ -228,7 +253,7 @@ class Commands:
             ):
                 ok = await self.stop(tx, valid)
             else:
-                ok = await self.send("profile", h.profile(target), valid)
+                ok = await self.send_profile(target, valid)
                 if not ok and not target and tx is not None and not pending_stop and valid():
                     ok = await self.stop(tx, valid)
             if not ok:
@@ -250,6 +275,32 @@ class Commands:
             return True
 
         return await self.submit(f"limit-{generation}", apply, 0 if reduction else 1)
+
+    async def send_profile(self, target, valid):
+        h = self.handler
+        ok = await self.send("profile", h.profile(target), valid)
+        if ok:
+            h.profile_variants_failed = False
+            return True
+        if (
+            not self.last_result
+            or self.last_result["status"] != "Rejected"
+            or h.profile_variants_failed
+        ):
+            return False
+        failures = self.failures
+        for level, default in list(h.profile_fallbacks()):
+            before = h.stack_level, h.force_default
+            h.stack_level, h.force_default = level, default
+            if await self.send("profile", h.profile(target), valid):
+                h.log.add("sys", "Profile", f"Accepted at stack level {level}")
+                return True
+            h.stack_level, h.force_default = before
+        # Every shape was refused: keep it at one failure and stop trying variants until
+        # the charger accepts a profile again.
+        self.failures = failures
+        h.profile_variants_failed = True
+        return False
 
     async def stop(self, tx, valid):
         self.stop_until = monotonic() + 60

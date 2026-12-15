@@ -16,6 +16,26 @@ export function formatDuration(seconds: number): string {
   return `${m}m`;
 }
 
+/** Plain-language hint for a charger problem the OCPP driver detected. */
+export function ocppAdviceText(advice: string | null | undefined, fi: boolean): string | null {
+  switch (advice) {
+    case "locked":
+      return fi
+        ? "Laturi on pois käytöstä eikä ota vastaan avauskomentoa. Avaa lukitus laturin omassa sovelluksessa (myWallbox) ja kytke auto uudelleen."
+        : "The charger is out of service and refuses to be switched on. Unlock it in the charger's own app (myWallbox) and plug the car in again.";
+    case "no_reply":
+      return fi
+        ? "Laturi ei vastaa virtarajakomentoihin. Tarkista, että vain Lataamo on yhdistetty laturiin (poista osoite evcc:stä) ja että laturi on verkossa."
+        : "The charger does not answer current limit commands. Make sure only Lataamo is connected to the charger (remove the address from evcc) and that the charger is online.";
+    case "replug":
+      return fi
+        ? "Aloituskomento hyväksyttiin, mutta lataus ei alkanut. Irrota kaapeli autosta ja kytke se takaisin."
+        : "The start command was accepted but charging did not begin. Unplug the cable from the car and plug it in again.";
+    default:
+      return null;
+  }
+}
+
 export function formatPower(watts: number): string {
   const abs = Math.abs(watts);
   if (abs >= 1000) return `${(watts / 1000).toFixed(1)} kW`;

@@ -228,5 +228,42 @@ async def list_events(request: Request, limit: int = Query(50, ge=1, le=200)) ->
 
 
 @router.get("/logs")
-async def get_logs(category: str = "all", limit: int = Query(150, ge=1, le=300)) -> dict:
+async def get_logs(category: str = "all", limit: int = Query(150, ge=1, le=2000)) -> dict:
     return {"entries": memory_log_handler.list_entries(category=category, limit=limit)}
+
+
+@router.get("/diagnostics/report")
+async def diagnostics_report(request: Request) -> dict:
+    """One plain-text report with everything needed to debug a charger, for pasting into a bug report."""
+    controller = request.app.state.controller
+    settings = controller.settings
+    snap = controller.last_snapshot
+    now = controller.clock.now()
+    lines = [
+        f"Lataamo {request.app.version} · {now.isoformat()}",
+        f"Driver: {settings.charger.driver.value} · charge point id: {settings.charger.ocpp_charge_point_id}"
+        f" · protocol: {settings.charger.ocpp_protocol} · pause: {settings.charger.ocpp_pause_strategy.value}"
+        f" · auto start: {settings.charger.ocpp_auto_start} · shadow mode: {settings.smart.shadow_mode}",
+    ]
+    diag: dict = {}
+    if snap:
+        diag = dict(snap.ocpp_diagnostics)
+        lines.append(
+            f"Mode: {snap.mode.value} · control: {snap.control_state.value} · reason: {snap.reason_code}"
+            f" · target {snap.target_current_a} A · plugged: {snap.charger.vehicle_plugged}"
+            f" · charger status: {snap.charger.status}"
+        )
+    ocpp_log = diag.pop("logs", [])
+    lines += ["", "== OCPP state =="]
+    lines += [f"{k}: {v}" for k, v in diag.items() if v is not None]
+    lines += ["", "== OCPP messages (oldest first) =="]
+    lines += [
+        f"{e['timestamp']} [{e['direction'].upper()}] {e['action']} {e['summary']}"
+        for e in reversed(ocpp_log)
+    ]
+    lines += ["", "== Application log (oldest first) =="]
+    lines += [
+        f"{e['timestamp']} [{e['category'].upper()}] {e['level']} {e['message']}"
+        for e in reversed(memory_log_handler.list_entries(limit=2000))
+    ]
+    return {"text": "\n".join(lines)}

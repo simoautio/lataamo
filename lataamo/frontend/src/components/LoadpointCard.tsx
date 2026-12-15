@@ -20,6 +20,7 @@ import {
   formatCountdown,
   formatDuration,
   formatPower,
+  ocppAdviceText,
   formatStatusReason,
   formatTime,
 } from "../i18n/formatReason";
@@ -235,6 +236,15 @@ export function LoadpointCard({
             </button>
           </div>
         </div>
+
+        {ocppAdviceText(snapshot.ocpp_diagnostics?.advice, fi) && (
+          <p
+            role="alert"
+            className="mt-3 rounded-xl border border-amber-500/35 bg-amber-500/10 px-3.5 py-2.5 text-xs font-medium text-amber-700 dark:text-amber-300"
+          >
+            {ocppAdviceText(snapshot.ocpp_diagnostics?.advice, fi)}
+          </p>
+        )}
 
         {/* Animated Countdown Progress Bar for PV hysteresis */}
         {showCountdown && (

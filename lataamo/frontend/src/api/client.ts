@@ -189,4 +189,5 @@ export const api = {
     }),
   getLogs: (category = "all") =>
     apiFetch<{ entries: LogEntry[] }>(`./api/logs?category=${encodeURIComponent(category)}`),
+  getDiagnosticsReport: () => apiFetch<{ text: string }>("./api/diagnostics/report"),
 };

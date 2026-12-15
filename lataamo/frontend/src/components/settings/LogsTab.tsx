@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import type { LogEntry } from "../../types/api";
+import { CopyReportButton } from "./CopyReportButton";
 
 export function LogsTab({ timeZone }: { timeZone?: string }) {
   const { t, locale } = useI18n();
@@ -25,9 +26,12 @@ export function LogsTab({ timeZone }: { timeZone?: string }) {
 
   return (
     <section className="evcc-card space-y-3 rounded-2xl p-5">
-      <div>
-        <h3 className="text-sm font-semibold">{t.settings.sections.logs.title}</h3>
-        <p className="mt-0.5 text-xs text-slate-500">{t.settings.sections.logs.purpose}</p>
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <div>
+          <h3 className="text-sm font-semibold">{t.settings.sections.logs.title}</h3>
+          <p className="mt-0.5 text-xs text-slate-500">{t.settings.sections.logs.purpose}</p>
+        </div>
+        <CopyReportButton />
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap gap-1.5">

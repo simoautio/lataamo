@@ -28,6 +28,10 @@ def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
         assert r.status_code == 200
         assert r.json()["status"] == "ok"
 
+        report = client.get("/api/diagnostics/report").json()["text"]
+        assert report.startswith("Lataamo ") and "== OCPP messages" in report
+        assert "== Application log" in report and "password" not in report.lower()
+
         status = client.get("/api/status").json()
         assert status["mode"] == "smart"
         assert status["charger"]["connected"] is True

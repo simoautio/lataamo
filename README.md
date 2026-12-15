@@ -65,6 +65,12 @@ See the [upgrade and shadow-mode guide](lataamo/DOCS.md) before connecting a liv
    - **Charge Point Identity**: `wallbox-pulsar`
 3. Reboot the Wallbox. It will appear as **Connected** in Lataamo's Settings → Charger tab, with live OCPP message logs and quick `Test 6A` / `Test 0A Pause` buttons.
 
+If the charger stays locked or does not react:
+- Keep only **one** OCPP controller connected. If the charger used evcc before, remove the Lataamo address from evcc and stop evcc's charger, otherwise the two fight over the connection.
+- A charger that reports **Unavailable** is out of service or locked in its own app (myWallbox). Lataamo asks it to come back into service; if the charger refuses, the dashboard says so, and you need to unlock it in the app.
+- With firmware 6.x the charger can accept a start command without starting. Unplug the cable from the car and plug it in again; the dashboard shows this hint.
+- Open **Settings → Charger → OCPP** to see the charger's model, firmware, last status, the answers to the last commands and the reason of the last disconnect. **Copy all** (top right of the OCPP section and of Settings → Logs) copies one report with the charger state, every OCPP message and the application log, for a bug report.
+
 ## Local Development
 ### Backend
 ```bash

@@ -101,26 +101,44 @@ class WallboxOcpp16Handler(Station, ChargePoint):
         return call_result.MeterValues()
 
     def config_requests(self):
-        for key, value in (
-            (
-                "MeterValueSampleInterval",
-                str(self.settings.charger.ocpp_meter_interval_s),
-            ),
-            (
-                "MeterValuesSampledData",
-                "Energy.Active.Import.Register,Power.Active.Import,Current.Import,Current.Offered,Voltage",
-            ),
-            ("ClockAlignedDataInterval", "0"),
-        ):
-            yield call.ChangeConfiguration(key=key, value=value)
+        yield [
+            call.ChangeConfiguration(
+                key="MeterValueSampleInterval",
+                value=str(self.settings.charger.ocpp_meter_interval_s),
+            )
+        ]
+        # Wallbox firmware rejects the whole list when it names a measurand it lacks.
+        measurands = [
+            "Energy.Active.Import.Register",
+            "Power.Active.Import",
+            "Current.Import",
+            "Current.Offered",
+            "Voltage",
+        ]
+        yield [
+            call.ChangeConfiguration(
+                key="MeterValuesSampledData",
+                value=",".join(m for m in measurands if m not in dropped),
+            )
+            for dropped in (
+                (),
+                ("Current.Offered",),
+                ("Current.Offered", "Voltage"),
+                ("Current.Offered", "Voltage", "Current.Import"),
+            )
+        ]
+        yield [call.ChangeConfiguration(key="ClockAlignedDataInterval", value="0")]
+
+    def trigger_status_request(self):
+        return call.TriggerMessage(requested_message="StatusNotification", connector_id=1)
+
+    def availability_request(self):
+        return call.ChangeAvailability(connector_id=1, type="Operative")
 
     def start_request(self):
         return call.RemoteStartTransaction(
             connector_id=1, id_tag=self.settings.charger.ocpp_id_tag
         )
-
-    def availability_request(self):
-        return call.ChangeAvailability(connector_id=1, type="Operative")
 
     def stop_request(self, tx):
         return call.RemoteStopTransaction(transaction_id=tx)
@@ -130,15 +148,18 @@ class WallboxOcpp16Handler(Station, ChargePoint):
 
     def profile(self, target):
         tx = self.state.transaction_id
+        tx_profile = tx is not None and not self.force_default
         return call.SetChargingProfile(
             connector_id=1,
             cs_charging_profiles={
-                "charging_profile_id": 100 if tx is not None else 10,
-                "stack_level": 1,
+                # One id for both purposes: a charger that holds a single profile replaces it
+                # instead of refusing the second one.
+                "charging_profile_id": 1,
+                "stack_level": self.stack_level,
                 "charging_profile_purpose": "TxProfile"
-                if tx is not None
+                if tx_profile
                 else "TxDefaultProfile",
-                "transaction_id": tx,
+                "transaction_id": tx if tx_profile else None,
                 "charging_profile_kind": "Relative",
                 "charging_schedule": {
                     "charging_rate_unit": "A",

@@ -235,7 +235,14 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
   pending_commands?: number;
   last_command?: OcppResult | null;
   profile_status?: string | null;
-  capabilities?: Record<"profile" | "configure" | "start" | "stop" | "trigger_meter", boolean | null>;
+  advice?: "locked" | "no_reply" | "replug" | null;
+  last_status?: { status: string; at: string } | null;
+  command_results?: Record<string, { status: string; latency_ms: number; at: string }>;
+  last_disconnect?: { at: string; code: number | null; reason: string } | null;
+  capabilities?: Record<
+    "profile" | "configure" | "start" | "stop" | "trigger_meter" | "availability",
+    boolean | null
+  >;
   driver: string;
   listening?: boolean;
   port?: number;

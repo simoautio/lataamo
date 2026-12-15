@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.11.3
+- **Better support for the Wallbox Pulsar Plus.** When the charger refuses a current limit, Lataamo tries the other profile shapes (stack level 0, then a default profile) and remembers the one that works. When it refuses the meter value list, the list is shortened step by step. All profiles share one id, so a charger that holds a single profile accepts them.
+- Commands wait up to 10 seconds for an answer. After three unanswered current limit commands, Lataamo asks again only every 30 seconds. A reduction to zero is never held back.
+- Lataamo asks the charger for its status when it connects, and it stops asking again when the charger refuses to be put back into service.
+- **A hint on the dashboard** when the charger is locked in its own app, does not answer, or accepted the start command without starting (unplug and plug the cable in again).
+- **Settings → Charger → OCPP shows** the charger model and firmware, its last status, the answers to the last commands and why the last connection ended.
+- **Copy all button** (top right of Settings → Logs and of the OCPP section) copies one report with the charger state, every OCPP message and the application log. If the browser blocks the clipboard, the report opens in a text box. The OCPP log keeps 300 entries and repeated lines are merged, the application log keeps 2000 entries, and the Home Assistant request lines no longer fill it.
+
 ## 0.11.2
 - **A charger that reports Unavailable is put back into service.** When charging is wanted and the charger reports the connector as Unavailable, Lataamo now sends an availability command (Operative) before the start command and the current limit. Before, such a charger ignored every command and stayed locked. It follows the setting **Unlock the charger automatically**. If the charger answers Rejected, it is locked in the charger's own app or schedule and has to be unlocked there.
 

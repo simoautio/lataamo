@@ -29,16 +29,36 @@ def now_iso():
 
 class OcppLogBuffer:
     def __init__(self) -> None:
-        self.entries: deque[dict[str, str]] = deque(maxlen=50)
+        self.entries: deque[dict[str, str]] = deque(maxlen=300)
+        self._repeats = 0
 
     def add(self, direction: str, action: str, summary: str) -> None:
         # direction: "in" | "out" | "sys"
+        last = self.entries[0] if self.entries else None
+        if (
+            last
+            and last["direction"] == direction
+            and last["action"] == action
+            and last["_summary"] == summary
+        ):
+            # A failing command is retried every few seconds; show it once with a count.
+            self._repeats += 1
+            last["timestamp"] = now_iso()
+            last["summary"] = f"{summary} ×{self._repeats + 1}"
+            return
+        self._repeats = 0
         self.entries.appendleft(
-            {"timestamp": now_iso(), "direction": direction, "action": action, "summary": summary}
+            {
+                "timestamp": now_iso(),
+                "direction": direction,
+                "action": action,
+                "summary": summary,
+                "_summary": summary,
+            }
         )
 
     def to_list(self) -> list[dict[str, str]]:
-        return list(self.entries)
+        return [{k: v for k, v in e.items() if k != "_summary"} for e in self.entries]
 
 
 class Station:
@@ -62,6 +82,12 @@ class Station:
             active_phases=self.settings.charger.default_phases,
         )
         self.commands = Commands(self)
+        # Profile variants that worked on this charger; see profile_fallbacks().
+        self.stack_level = 1
+        self.force_default = False
+        self.profile_variants_failed = False
+        self.unlock_blocked = False
+        self.status_event = None
         self.configuration = None
         self.station_fault = None
         self.finished = asyncio.Event()
@@ -119,6 +145,8 @@ class Station:
         await super().route_message(raw_msg)
 
     def touch(self, action, summary=""):
+        if action == "StatusNotification":
+            self.status_event = dict(status=summary, at=now_iso())
         self.seen = monotonic()
         self.state.last_seen_at = datetime.now(UTC)
         self.log.add("in", action, summary)
@@ -143,14 +171,24 @@ class Station:
 
     async def configure(self):
         await asyncio.sleep(1)
-        for payload in self.config_requests():
-            if self.settings.charger.driver != ChargerDriverType.OCPP:
-                return
 
-            async def configure_key(request=payload):
-                return await self.commands.send("configure", request)
+        async def ask_status():
+            return await self.commands.send("configure", self.trigger_status_request())
 
-            await self.commands.submit(type(payload).__name__, configure_key)
+        # After a reconnect the charger does not repeat its state on its own.
+        await self.commands.submit("TriggerStatus", ask_status)
+        for alternatives in self.config_requests():
+            # A charger rejects a whole setting if one value in it is unknown to it, so each
+            # setting comes with shorter lists to fall back on.
+            for payload in alternatives:
+                if self.settings.charger.driver != ChargerDriverType.OCPP:
+                    return
+
+                async def configure_key(request=payload):
+                    return await self.commands.send("configure", request)
+
+                if await self.commands.submit(type(payload).__name__, configure_key):
+                    break
 
     @on("Heartbeat")
     async def heartbeat(self, **kwargs):
@@ -172,8 +210,28 @@ class Station:
         self.last_sample = row.meter_at or 0
         self.draw_since = monotonic()
 
+    def profile_fallbacks(self):
+        """Other profile shapes to try when the charger rejects the current one.
+
+        Some chargers refuse stack level 1 and a TxProfile, and accept stack level 0 and a
+        TxDefaultProfile instead. The shape that works is remembered for the connection.
+        """
+        tx = self.state.transaction_id is not None
+        seen = {(self.stack_level, self.force_default if tx else False)}
+        for level, default in (
+            (0, self.force_default),
+            (self.stack_level, True),
+            (0, True),
+        ):
+            key = (level, default if tx else False)
+            if key not in seen:
+                seen.add(key)
+                yield level, default
+
     def set_status(self, status: Status):
         s = self.state
+        if s.status != status:
+            self.unlock_blocked = False
         s.status_known = True
         s.status = status
         s.vehicle_plugged = s.transaction_id is not None or status in (
@@ -352,9 +410,28 @@ class Station:
             result=c.last_result if c.last_result is not previous else None,
         )
 
+    def advice(self):
+        """A short code the dashboard turns into a plain-language hint, or None."""
+        s, c = self.state, self.commands
+        if s.status == Status.UNAVAILABLE and self.unlock_blocked:
+            return "locked"
+        if c.profile_timeouts >= 3:
+            return "no_reply"
+        if (
+            c.start_ok_at
+            and s.transaction_id is None
+            and s.status in (Status.PREPARING, Status.SUSPENDED_EVSE)
+            and monotonic() - c.start_ok_at > 30
+        ):
+            return "replug"
+        return None
+
     def diagnostics(self):
         c = self.commands
         return dict(
+            advice=self.advice(),
+            last_status=self.status_event,
+            command_results=c.results,
             uptime_s=int(monotonic() - self.connected_at),
             capabilities=c.capabilities.copy(),
             command_failures=c.failures,

@@ -5,6 +5,7 @@ import ipaddress
 import logging
 import ssl
 from collections.abc import Callable
+from datetime import UTC, datetime
 from typing import Any
 
 from websockets.asyncio.server import Server, ServerConnection, basic_auth, serve
@@ -56,6 +57,7 @@ class OcppChargerDriver(ChargerDriver):
         self._station: Station | None = None
         self._socket: ServerConnection | None = None
         self._connections = 0
+        self._last_disconnect: dict[str, Any] | None = None
         self._lock = asyncio.Lock()
         self._db = db
         self._owns_db = db is None
@@ -171,7 +173,13 @@ class OcppChargerDriver(ChargerDriver):
             logger.exception("OCPP connection failed")
             self._log.add("sys", "Error", type(exc).__name__)
         finally:
-            self._log.add("sys", "Disconnect", version)
+            code = getattr(websocket, "close_code", None)
+            reason = getattr(websocket, "close_reason", "") or ""
+            detail = f"{version} · code {code}" if code else version
+            self._last_disconnect = dict(
+                at=datetime.now(UTC).isoformat(), code=code, reason=reason
+            )
+            self._log.add("sys", "Disconnect", f"{detail} {reason}".strip())
             if self._socket is websocket:
                 self._station = self._socket = None
 
@@ -220,6 +228,7 @@ class OcppChargerDriver(ChargerDriver):
             "charge_point_id": charger.ocpp_charge_point_id,
             "protocol_version": None,
             "reconnect_count": max(0, self._connections - 1),
+            "last_disconnect": self._last_disconnect,
             **(
                 handler.build_charger_state(charger.default_phases).model_dump(
                     mode="json"

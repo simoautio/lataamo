@@ -289,6 +289,46 @@ export function LoadpointCard({
           })}
         </div>
 
+        {/* Live charging indicator: power now and the price per kWh right now */}
+        {isCharging && snapshot.charger.power_w > 0 && (
+          <div
+            className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 tabular-nums"
+            aria-label={fi ? "Latausteho ja hinta nyt" : "Charging power and price now"}
+          >
+            <span className="inline-flex items-baseline gap-2">
+              <Zap className="h-4 w-4 self-center text-emerald-500" />
+              <strong className="text-xl font-bold">{formatPower(snapshot.charger.power_w)}</strong>
+              {snapshot.current_price && (
+                <>
+                  <span className="text-[var(--evcc-muted)]">×</span>
+                  <strong className="text-xl font-bold">
+                    {snapshot.current_price.total_price_c_kwh.toFixed(1)}
+                  </strong>
+                  <span className="text-xs text-[var(--evcc-muted)]">
+                    {fi ? "snt/kWh" : "c/kWh"}
+                  </span>
+                </>
+              )}
+            </span>
+            {snapshot.current_price && (
+              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                ≈ €
+                {(
+                  (snapshot.charger.power_w / 1000) *
+                  ((snapshot.current_price.effective_price_c_kwh ??
+                    snapshot.current_price.total_price_c_kwh) /
+                    100)
+                ).toFixed(2)}
+                /h
+                {snapshot.current_price.effective_price_c_kwh !== undefined &&
+                  snapshot.current_price.effective_price_c_kwh <
+                    snapshot.current_price.total_price_c_kwh - 0.1 &&
+                  (fi ? " (aurinko huomioitu)" : " (solar included)")}
+              </span>
+            )}
+          </div>
+        )}
+
         {/* 3-Column Live Metrics Strip */}
         <div className="mt-5 grid grid-cols-3 gap-2.5 sm:gap-3">
           <div className="evcc-inset rounded-xl p-3">

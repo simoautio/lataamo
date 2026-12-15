@@ -158,6 +158,8 @@ export function OcppSettings({
           <Field {...t.fields.ocppIdTag}>
             <input value={charger.ocpp_id_tag} onChange={(e) => onChange({ ocpp_id_tag: e.target.value })} className={inputCls} />
           </Field>
+          <CheckField {...t.fields.ocppAutoStart} checked={charger.ocpp_auto_start}
+            onChange={(v) => onChange({ ocpp_auto_start: v })} />
           {charger.ocpp_protocol === "auto" && (
             <CheckField {...t.fields.ocppExperimental21} checked={charger.ocpp_experimental_21}
               onChange={(v) => onChange({ ocpp_experimental_21: v })} />

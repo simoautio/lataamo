@@ -201,6 +201,9 @@ class ChargerSettings(BaseModel):
     ocpp_pause_strategy: OcppPauseStrategy = OcppPauseStrategy.ZERO_AMP
     ocpp_meter_interval_s: int = Field(default=10, ge=5, le=120)
     ocpp_id_tag: str = Field(default="lataamo", min_length=1, max_length=20)
+    # Send a remote start as soon as charging is wanted and the cable is in, even when the
+    # charger waits for authorization and rejects the current limit until then.
+    ocpp_auto_start: bool = True
     # Fallback Home Assistant charger entities
     ha_switch_entity: str = ""
     ha_current_entity: str = ""

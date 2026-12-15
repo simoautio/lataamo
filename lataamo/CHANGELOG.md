@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.1
+- **The charger is unlocked automatically.** Lataamo now sends the start command as soon as charging is wanted and the cable is in, before it sets the current limit. Before, a charger that waits for authorization rejected the limit, the start command was never sent and the charger stayed locked. The setting **Unlock the charger automatically** is on by default (OCPP, Advanced) and works like the auto-start option in evcc.
+- While charging, the car card shows the charging power, the current price per kWh and the cost per hour.
+
 ## 0.11.0
 - **The dashboard now focuses on charging and the plan.** It shows the car, the charging plan with its estimated cost and charging windows, and the electricity price. The energy flow moved to its own window, opened with the lightning button in the top bar. The comparison of observed and replayed charging moved to the Sessions page.
 - **New price chart.** One bar per hour for the next 48 hours with the buy price, the planned charging hours in green, the current hour in blue and the departure time marked. Hours without a real price are hatched. A notice says how far the real prices reach, and warns when no prices arrive or all of them are identical, which points to a problem in the price source.

@@ -778,3 +778,26 @@ async def test_station_fault_clears_on_connector_zero_available(station):
         )
         state = await driver.get_state()
         assert state.status == ChargerHardwareStatus.PREPARING and state.vehicle_plugged
+
+
+async def test_locked_charger_gets_remote_start_even_when_limit_is_rejected(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.reply = "Rejected"
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        assert not await driver.set_current_limit(10)
+        assert cp.requests.count("RemoteStartTransaction") == 1
+
+
+async def test_remote_start_follows_limit_when_auto_start_is_off(station):
+    driver, settings = station
+    settings.charger.ocpp_auto_start = False
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.reply = "Rejected"
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        assert not await driver.set_current_limit(10)
+        assert cp.requests.count("RemoteStartTransaction") == 0

@@ -377,6 +377,7 @@ export interface AppSettings {
     ocpp_pause_strategy: OcppPauseStrategy;
     ocpp_meter_interval_s: number;
     ocpp_id_tag: string;
+    ocpp_auto_start: boolean;
     ha_switch_entity: string;
     ha_current_entity: string;
     ha_power_entity: string;

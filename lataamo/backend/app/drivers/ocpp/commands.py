@@ -194,6 +194,16 @@ class Commands:
                 and now - self.ack_at < h.settings.control.min_profile_interval_s
             ):
                 return True
+            auto_start = config.ocpp_auto_start
+            if start and auto_start and now >= self.start_until:
+                # An unlock must not depend on the current limit being accepted first: a
+                # charger that waits for authorization rejects the limit until it starts.
+                self.start_until = monotonic() + 60
+                started = await self.send("start", h.start_request(), valid)
+                if not started and self.last_result and self.last_result["status"] != "Timeout":
+                    self.start_until = 0
+                if not valid():
+                    return False
             stop_instead = remote_pause or (ack == 0 and state.current_mismatch)
             if (
                 not target
@@ -216,7 +226,7 @@ class Commands:
                 self.ack_at = monotonic()
             if not valid():
                 return False
-            if start and monotonic() >= self.start_until:
+            if start and not auto_start and monotonic() >= self.start_until:
                 self.start_until = monotonic() + 60
                 if not await self.send("start", h.start_request(), valid):
                     state.acknowledged_current_a = None

@@ -139,26 +139,11 @@ class MockChargerDriver(ChargerDriver):
         house_w = round(self.sim_house_base_w + self.sim_sauna_spike_w, 1)
         grid_w = round(house_w + charger.power_w - solar_w, 1)
 
-        # Distribute house + sauna + EV across 3 phases (sauna slightly heavier on L1)
-        base_per_phase_a = (self.sim_house_base_w / 3.0) / self._voltage_v
-        solar_per_phase_a = (solar_w / 3.0) / self._voltage_v
-        sauna_l1_a = (self.sim_sauna_spike_w * 0.45) / self._voltage_v
-        sauna_l2_a = (self.sim_sauna_spike_w * 0.30) / self._voltage_v
-        sauna_l3_a = (self.sim_sauna_spike_w * 0.25) / self._voltage_v
-        ev_i = charger.phase_currents_a or (0.0, 0.0, 0.0)
-
-        grid_phases = (
-            round(base_per_phase_a + sauna_l1_a + ev_i[0] - solar_per_phase_a, 2),
-            round(base_per_phase_a + sauna_l2_a + ev_i[1] - solar_per_phase_a, 2),
-            round(base_per_phase_a + sauna_l3_a + ev_i[2] - solar_per_phase_a, 2),
-        )
-
         return SiteTelemetry(
             timestamp=now,
             grid_power_w=grid_w,
             solar_power_w=solar_w,
             house_power_w=house_w,
-            grid_phase_currents_a=grid_phases,
             vehicle_soc_pct=round(self._soc_pct, 1),
             solar_forecast_w_by_slot=generate_demo_solar_forecast(
                 now, tz_name, peak_w=max(self.sim_solar_w, 6500.0)

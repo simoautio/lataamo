@@ -153,18 +153,16 @@ async def test_vehicle_soc_follows_active_home_assistant_sensor(controller):
     assert client.build_telemetry(NOW, 0).vehicle_soc_pct is None
 
 
-async def test_removing_sensor_or_one_stale_phase_stops_control(controller):
+async def test_removing_or_stale_grid_sensor_stops_control(controller):
     c = controller
     ha = c.settings.home_assistant
     ha.enabled = True
     ha.grid_power_entity = "grid"
-    ha.phase_l1_current_entity, ha.phase_l2_current_entity, ha.phase_l3_current_entity = "a", "b", "c"
-    for eid in ["grid", "a", "b", "c"]:
-        c.ha_client._states[eid] = {"state": "0", "last_updated": NOW.isoformat()}
+    c.ha_client._states["grid"] = {"state": "0", "last_updated": NOW.isoformat()}
     assert c.ha_client.build_telemetry(NOW, 0).sensor_age_s == 0
-    c.ha_client._states["c"]["last_updated"] = (NOW - timedelta(seconds=90)).isoformat()
+    c.ha_client._states["grid"]["last_updated"] = (NOW - timedelta(seconds=90)).isoformat()
     assert (await c.run_once()).reason_code == "sensor_stale"
-    c.ha_client._states["c"]["last_updated"] = NOW.isoformat()
+    c.ha_client._states["grid"]["last_updated"] = NOW.isoformat()
     c.ha_client._states["grid"]["state"] = "unavailable"
     assert (await c.run_once()).reason_code == "sensor_stale"
 
@@ -338,15 +336,6 @@ async def test_ha_command_needs_readback(controller, monkeypatch):
     ha.fetch_entity_rest.return_value = {"state": "on"}
     assert await ha.call_service("switch", "turn_on", {"entity_id": "switch.test"})
     assert ha.get_entity_state("switch.test")["state"] == "on"
-
-
-def test_forecast_large_house_load_forces_an_earlier_start():
-    cfg = planned()
-    prices = _make_slots(NOW, [15, 2])
-    plan = compute_charge_plan(NOW, cfg, prices, 0, None, 3, house_by_slot={prices[1].slot_start: 15500})
-    assert plan.is_current_slot_planned
-    assert plan.latest_start < prices[1].slot_start
-    assert plan.amps_by_slot == {NOW: 13}
 
 
 async def test_min_current_above_max_rejected(controller):

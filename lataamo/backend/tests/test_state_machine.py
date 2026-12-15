@@ -19,15 +19,12 @@ from app.core.state_machine import ControlStateMachine
 def _base_settings(mode: ChargeMode = ChargeMode.PV) -> AppSettings:
     s = AppSettings()
     s.smart.active_mode = mode
-    s.site.main_fuse_a = 25.0
-    s.site.fuse_safety_margin = 0.96  # 24.0A effective fuse
     s.site.nominal_voltage_v = 230.0
     s.charger.min_current_a = 6
     s.charger.max_current_a = 16
     s.charger.default_phases = 3
     s.control.enable_delay_s = 60
     s.control.disable_delay_s = 180
-    s.control.fuse_recovery_delay_s = 30
     return s
 
 
@@ -104,67 +101,15 @@ def test_pv_enable_and_disable_hysteresis() -> None:
     assert d7.target_current_a == 0
 
 
-def test_per_phase_house_fuse_protection_and_recovery() -> None:
+def test_house_load_never_throttles_charging() -> None:
+    """Site fuse protection is left to an external load-management meter."""
     clock = ManualClock(datetime(2026, 12, 12, 18, 0, tzinfo=UTC))
     sm = ControlStateMachine()
     settings = _base_settings(ChargeMode.NOW)
-
-    # Normal load: L1=10A, L2=8A, L3=7A (EV currently 0A) -> effective fuse 24A -> L1 headroom = 14A
-    tel_ok = SiteTelemetry(
-        timestamp=clock.now(),
-        grid_power_w=5750.0,
-        grid_phase_currents_a=(10.0, 8.0, 7.0),
-    )
-    d1 = sm.evaluate(clock.now(), settings, tel_ok, _charger(phase_currents=(0.0, 0.0, 0.0)))
-    assert d1.state == ControlState.CHARGING
-    assert d1.target_current_a == 14
-
-    # Sauna kicks on! L1 jumps to 26A while EV draws 14A -> headroom on L1 = 14 + (24 - 26) = 12A -> immediate throttle!
-    ch_14 = _charger(
-        status=ChargerHardwareStatus.CHARGING,
-        power_w=14 * 230 * 3,
-        offered_a=14,
-        phase_currents=(14.0, 14.0, 14.0),
-    )
-    tel_sauna = SiteTelemetry(
-        timestamp=clock.now(),
-        grid_power_w=16000.0,
-        grid_phase_currents_a=(26.0, 20.0, 19.0),
-    )
-    clock.advance(5)
-    d2 = sm.evaluate(clock.now(), settings, tel_sauna, ch_14)
-    assert d2.state == ControlState.CHARGING
-    assert d2.target_current_a == 12
-    assert d2.urgent is True
-
-    # Oven + Sauna on L1: L1 hits 33A while EV draws 12A -> headroom = 12 + (24 - 33) = 3A < 6A -> IMMEDIATE PAUSE!
-    ch_12 = _charger(
-        status=ChargerHardwareStatus.CHARGING,
-        power_w=12 * 230 * 3,
-        offered_a=12,
-        phase_currents=(12.0, 12.0, 12.0),
-    )
-    tel_overload = SiteTelemetry(
-        timestamp=clock.now(),
-        grid_power_w=19000.0,
-        grid_phase_currents_a=(33.0, 20.0, 19.0),
-    )
-    clock.advance(5)
-    d3 = sm.evaluate(clock.now(), settings, tel_overload, ch_12)
-    assert d3.state == ControlState.FUSE_PAUSED
-    assert d3.target_current_a == 0
-    assert d3.urgent is True
-
-    # Load drops back to L1=10A -> must wait fuse_recovery_delay_s (30s) before resuming
-    clock.advance(5)
-    d4 = sm.evaluate(clock.now(), settings, tel_ok, _charger(phase_currents=(0.0, 0.0, 0.0)))
-    assert d4.state == ControlState.FUSE_PAUSED
-    assert d4.target_current_a == 0
-
-    clock.advance(30)
-    d5 = sm.evaluate(clock.now(), settings, tel_ok, _charger(phase_currents=(0.0, 0.0, 0.0)))
-    assert d5.state == ControlState.CHARGING
-    assert d5.target_current_a == 14
+    tel = SiteTelemetry(timestamp=clock.now(), grid_power_w=30000.0)
+    d = sm.evaluate(clock.now(), settings, tel, _charger(phase_currents=(0.0, 0.0, 0.0)))
+    assert d.state == ControlState.CHARGING
+    assert d.target_current_a == settings.charger.max_current_a
 
 
 def test_smart_mode_without_plan_does_not_charge_from_grid_on_cheap_price() -> None:
@@ -235,19 +180,6 @@ def test_single_phase_vehicle_pv_surplus_calculation() -> None:
     d_1p = sm.evaluate(clock.now(), settings, tel, _charger(phases=1))
     assert d_1p.state == ControlState.CHARGING
     assert d_1p.target_current_a == 8
-
-
-def test_single_phase_ev_on_unknown_phase_checks_every_phase() -> None:
-    sm = ControlStateMachine()
-    settings = _base_settings(ChargeMode.NOW)
-    now = datetime(2026, 12, 12, 18, 0, tzinfo=UTC)
-    # 1-phase EV wired to L2 at 16 A; only total EV power is known.
-    tel = SiteTelemetry(timestamp=now, grid_power_w=9200.0, grid_phase_currents_a=(5.0, 30.0, 5.0))
-    ev = _charger(status=ChargerHardwareStatus.CHARGING, power_w=16 * 230, offered_a=16, phases=1)
-    assert sm.compute_fuse_limit_a(settings, tel, ev) == 10  # 16 + (24 - 30)
-    # Not drawing yet: every phase counts until the EV's phase is known.
-    house = SiteTelemetry(timestamp=now, grid_power_w=6900.0, grid_phase_currents_a=(5.0, 20.0, 5.0))
-    assert sm.compute_fuse_limit_a(settings, house, _charger(phases=1, phase_currents=(0.0, 0.0, 0.0))) == 4
 
 
 def test_smart_plan_uses_unplanned_solar_with_hysteresis() -> None:

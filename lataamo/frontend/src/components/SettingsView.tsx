@@ -19,14 +19,14 @@ import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
 import { ChargerSection } from "./settings/ChargerSection";
 import { VehicleSection, VehicleSensorList } from "./settings/VehicleSection";
-import { FuseSection } from "./settings/FuseSection";
+import { GridSection } from "./settings/GridSection";
 import { ConnectionsSection } from "./settings/ConnectionsSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 
-type Tab = "charger" | "fuse" | "price" | "solar" | "vehicles" | "connections" | "general" | "logs";
+type Tab = "charger" | "grid" | "price" | "solar" | "vehicles" | "connections" | "general" | "logs";
 
 export function SettingsView({
   snapshot,
@@ -56,6 +56,7 @@ export function SettingsView({
     error,
     entities: haEntities,
     loadingEntities,
+    entitiesError,
     reloadEntities: loadHaEntities,
     applySuggestions,
     hints,
@@ -117,7 +118,7 @@ export function SettingsView({
 
   const tabs: { id: Tab; icon: React.ReactNode }[] = [
     { id: "charger", icon: <Cpu className="h-3.5 w-3.5" /> },
-    { id: "fuse", icon: <Shield className="h-3.5 w-3.5" /> },
+    { id: "grid", icon: <Shield className="h-3.5 w-3.5" /> },
     { id: "price", icon: <Zap className="h-3.5 w-3.5" /> },
     { id: "solar", icon: <Sun className="h-3.5 w-3.5" /> },
     { id: "vehicles", icon: <Car className="h-3.5 w-3.5" /> },
@@ -219,7 +220,7 @@ export function SettingsView({
         />
       )}
 
-      {tab === "fuse" && <FuseSection form={form} patch={patch} entities={haEntities} />}
+      {tab === "grid" && <GridSection form={form} patch={patch} entities={haEntities} />}
       {tab === "price" && <PriceSection form={form} patch={patch} entities={haEntities} />}
       {tab === "solar" && (
         <div className="space-y-5">
@@ -230,7 +231,7 @@ export function SettingsView({
 
       {tab === "vehicles" && (
         <>
-          <VehicleSensorList count={haEntities.length} loading={loadingEntities}
+          <VehicleSensorList count={haEntities.length} loading={loadingEntities} error={entitiesError}
             refresh={() => loadHaEntities(form.home_assistant.url, form.home_assistant.token)} />
           <VehicleSection
             vehicles={form.vehicles}

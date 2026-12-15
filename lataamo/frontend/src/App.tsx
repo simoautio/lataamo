@@ -235,8 +235,7 @@ export default function App() {
                 className="evcc-inset relative rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
               >
                 <Bell className="size-4" />
-                {(snapshot.control_state === "fault" ||
-                  snapshot.control_state === "fuse_paused") && (
+                {snapshot.control_state === "fault" && (
                   <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-[var(--evcc-surface)]" />
                 )}
               </button>

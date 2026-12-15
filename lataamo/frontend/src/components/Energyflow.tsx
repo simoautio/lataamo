@@ -6,8 +6,6 @@ import {
   BatteryCharging,
   ChevronDown,
   Home,
-  ShieldAlert,
-  ShieldCheck,
   Sun,
   TrendingUp,
   UtilityPole,
@@ -55,10 +53,6 @@ export function Energyflow({
         ? 100
         : 0;
 
-  const mainFuseA = settings?.site.main_fuse_a ?? 25;
-  const fuseMarginPct = Math.round((settings?.site.fuse_safety_margin ?? 0.95) * 100);
-  const phases = telemetry.grid_phase_currents_a;
-  const isFusePaused = snapshot.control_state === "fuse_paused";
   const batEnabled = Boolean(settings?.battery.enabled);
 
   const fi = lang === "fi";
@@ -95,12 +89,6 @@ export function Energyflow({
               {greenShare}% {fi ? "omaa" : "self"}
             </span>
 
-            {isFusePaused && (
-              <span className="inline-flex items-center gap-1 rounded-full border border-rose-500/35 bg-rose-500/15 px-2.5 py-0.5 text-caption font-semibold text-rose-600 dark:text-rose-300">
-                <ShieldAlert className="h-3 w-3" />
-                {fi ? "Sulakesuoja" : "Fuse Guard"}
-              </span>
-            )}
           </div>
 
           <div className="flex items-center gap-2">
@@ -372,62 +360,6 @@ export function Energyflow({
                   </span>
                 </div>
               )}
-            </div>
-
-            {/* Compact per-phase fuse load guard */}
-            <div className="evcc-card rounded-xl p-3.5">
-              <div className="mb-3 flex items-center justify-between">
-                <span className="flex items-center gap-1.5 font-semibold">
-                  {isFusePaused ? (
-                    <ShieldAlert className="h-4 w-4 text-rose-500" />
-                  ) : (
-                    <ShieldCheck className="h-4 w-4 text-emerald-500" />
-                  )}
-                  {fi ? "Pääsulakesuoja" : "Main Fuse Guard"}
-                </span>
-                <span className="rounded-full bg-[var(--evcc-surface-alt)] px-2 py-0.5 font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
-                  EV max {snapshot.fuse_limit_a} A / {mainFuseA} A
-                </span>
-              </div>
-              <div className="space-y-2">
-                {(phases
-                  ? [
-                      { label: "L1", amps: phases[0] },
-                      { label: "L2", amps: phases[1] },
-                      { label: "L3", amps: phases[2] },
-                    ]
-                  : [{ label: fi ? "Ka" : "Avg", amps: Math.max(0, telemetry.grid_power_w / 690) }]
-                ).map((p) => {
-                  const width = Math.min(100, Math.max(0, (Math.max(0, p.amps) / mainFuseA) * 100));
-                  const color =
-                    width >= 90
-                      ? "bg-gradient-to-r from-rose-500 to-rose-400"
-                      : width >= 75
-                        ? "bg-gradient-to-r from-amber-500 to-amber-400"
-                        : "bg-gradient-to-r from-emerald-500 to-emerald-400";
-                  return (
-                    <div key={p.label} className="flex items-center gap-2.5">
-                      <span className="w-7 font-mono text-caption font-medium text-[var(--evcc-muted)]">
-                        {p.label}
-                      </span>
-                      <div className="relative h-2.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
-                        <div
-                          className={`h-full rounded-full transition-all duration-300 ${color}`}
-                          style={{ width: `${width}%` }}
-                        />
-                        <div
-                          className="pointer-events-none absolute top-0 bottom-0 w-px bg-rose-500/60"
-                          style={{ left: `${Math.min(99, fuseMarginPct)}%` }}
-                          title={`${fuseMarginPct}%`}
-                        />
-                      </div>
-                      <span className="w-16 text-right font-mono text-caption font-semibold tabular-nums">
-                        {p.amps.toFixed(1)} A
-                      </span>
-                    </div>
-                  );
-                })}
-              </div>
             </div>
           </div>
         </div>

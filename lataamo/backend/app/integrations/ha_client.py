@@ -275,9 +275,6 @@ class HomeAssistantClient:
         bat = settings.battery
         candidates = [
             ha.grid_power_entity,
-            ha.phase_l1_current_entity,
-            ha.phase_l2_current_entity,
-            ha.phase_l3_current_entity,
             ha.solar_power_entity,
             ha.price_entity,
             ha.vehicle_soc_entity,
@@ -313,19 +310,35 @@ class HomeAssistantClient:
         self, url: str | None = None, token: str | None = None
     ) -> list[dict[str, Any]]:
         """Fetch all HA entities for searchable Entity Picker dropdowns in Settings."""
+        items, _ = await self.list_entities_with_error(url, token)
+        return items
+
+    async def list_entities_with_error(
+        self, url: str | None = None, token: str | None = None
+    ) -> tuple[list[dict[str, Any]], str | None]:
+        """Entities plus the reason none were loaded: no_url, no_token, auth, http_<code> or connect: <why>."""
         ha = self._get_settings().home_assistant
         use_url = (url or ha.url).rstrip("/")
         use_token = token or (ha.token if use_url == ha.url.rstrip("/") else "")
-        if not use_url or not use_token:
-            return []
+        if not use_url:
+            return [], "no_url"
+        if not use_token:
+            return [], "no_token"
         try:
             resp = await self._http.get(f"{use_url}/api/states", headers=self._headers(use_token))
-            if resp.status_code != 200:
-                return []
-            raw_states = resp.json()
         except Exception as exc:
-            logger.warning("Failed to list HA entities: %s", exc)
-            return []
+            logger.warning("Failed to list HA entities from %s: %s", use_url, exc)
+            return [], f"connect: {type(exc).__name__}"
+        if resp.status_code in (401, 403):
+            logger.warning("Home Assistant at %s rejected the token (HTTP %s)", use_url, resp.status_code)
+            return [], "auth"
+        if resp.status_code != 200:
+            logger.warning("Home Assistant at %s answered HTTP %s", use_url, resp.status_code)
+            return [], f"http_{resp.status_code}"
+        try:
+            raw_states = resp.json()
+        except ValueError:
+            return [], "http_invalid_json"
 
         items: list[dict[str, Any]] = []
         for st in raw_states:
@@ -346,7 +359,7 @@ class HomeAssistantClient:
                 }
             )
         items.sort(key=lambda x: x["entity_id"])
-        return items
+        return items, None
 
     async def autodetect_entities(
         self, url: str | None = None, token: str | None = None
@@ -617,13 +630,7 @@ class HomeAssistantClient:
                             continue
 
                         self._states[eid] = new_state or {}
-                        grid_eids = {
-                            cur_settings.home_assistant.grid_power_entity,
-                            cur_settings.home_assistant.phase_l1_current_entity,
-                            cur_settings.home_assistant.phase_l2_current_entity,
-                            cur_settings.home_assistant.phase_l3_current_entity,
-                        }
-                        if eid in grid_eids:
+                        if eid == cur_settings.home_assistant.grid_power_entity:
                             if self._on_urgent_update is not None:
                                 await self._on_urgent_update()
                         elif eid == cur_settings.home_assistant.price_entity:
@@ -676,16 +683,6 @@ class HomeAssistantClient:
             if bat.soc_entity:
                 battery_soc = _parse_float((self.get_entity_state(bat.soc_entity) or {}).get("state"))
 
-        phase_currents: tuple[float, float, float] | None = None
-        if ha.phase_l1_current_entity and ha.phase_l2_current_entity and ha.phase_l3_current_entity:
-            i1 = _parse_float((self.get_entity_state(ha.phase_l1_current_entity) or {}).get("state"))
-            i2 = _parse_float((self.get_entity_state(ha.phase_l2_current_entity) or {}).get("state"))
-            i3 = _parse_float((self.get_entity_state(ha.phase_l3_current_entity) or {}).get("state"))
-            if i1 is not None and i2 is not None and i3 is not None:
-                phase_currents = (i1, i2, i3)
-                if not ha.grid_power_entity:
-                    grid_w = (i1 + i2 + i3) * settings.site.nominal_voltage_v
-
         # Vehicle telemetry (prefer active vehicle entity, fall back to legacy ha.vehicle_soc_entity)
         soc_eid = veh.soc_entity or (ha.vehicle_soc_entity if veh.id != "guest" else "")
         soc_state = self.get_entity_state(soc_eid) or {}
@@ -728,10 +725,7 @@ class HomeAssistantClient:
             except (KeyError, ValueError, TypeError):
                 return 9999
 
-        phases = [ha.phase_l1_current_entity, ha.phase_l2_current_entity, ha.phase_l3_current_entity]
         required = [ha.grid_power_entity] if ha.grid_power_entity else []
-        if any(phases):
-            required.extend(phases)
         sensor_age_s = max((age(e) for e in required), default=9999)
 
         return SiteTelemetry(
@@ -741,7 +735,6 @@ class HomeAssistantClient:
             house_power_w=round(house_w, 1),
             battery_power_w=round(battery_w, 1),
             battery_soc_pct=battery_soc,
-            grid_phase_currents_a=phase_currents,
             vehicle_soc_pct=soc_pct,
             vehicle_soc_updated_at=(
                 parse_iso(soc_state.get("last_updated"), ZoneInfo(settings.site.timezone))

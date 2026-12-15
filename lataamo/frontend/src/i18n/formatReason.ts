@@ -102,10 +102,6 @@ export function formatStatusReason(
         return "Aurinkoylijäämä päättyi — odottaa aurinkoa";
       case "price_slot_ended":
         return "Halpa jakso päättyi — odottaa aurinkoa tai seuraavaa jaksoa";
-      case "fuse_paused":
-        return `Pääsulakesuoja — sulakevara vain ${p.headroom_a ?? 0} A (< ${p.min_a ?? 6} A)`;
-      case "fuse_recovering":
-        return `Sulakevara palautui (${p.headroom_a ?? 0} A) — jatkuu ${cd}`;
       case "vehicle_full":
         return "Auto täynnä tai pysäytti latauksen";
       case "standby_smart_plan": {
@@ -162,10 +158,6 @@ export function formatStatusReason(
       return "Solar surplus ended — waiting for sun";
     case "price_slot_ended":
       return "Cheap slot ended — waiting for solar or next slot";
-    case "fuse_paused":
-      return `House fuse guard — only ${p.headroom_a ?? 0} A headroom (< ${p.min_a ?? 6} A)`;
-    case "fuse_recovering":
-      return `Fuse headroom restored (${p.headroom_a ?? 0} A) — resuming in ${cd}`;
     case "vehicle_full":
       return "Vehicle full or paused by car";
     case "standby_smart_plan": {

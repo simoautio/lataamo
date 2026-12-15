@@ -173,7 +173,7 @@ export const api = {
       body: JSON.stringify({ url, token, entities }),
     }),
   listHaEntities: (url?: string, token?: string) =>
-    apiFetch<{ entities: HaEntityItem[] }>("./api/settings/ha/entities", {
+    apiFetch<{ entities: HaEntityItem[]; error?: string | null }>("./api/settings/ha/entities", {
       method: "POST",
       body: JSON.stringify({ url, token }),
     }),

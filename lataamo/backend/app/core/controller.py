@@ -711,7 +711,7 @@ class ChargingController:
             requested_a=decision.target_current_a,
             connected=charger.vehicle_plugged,
             soc=telemetry.vehicle_soc_pct,
-            limit=decision.fuse_limit_a,
+            limit=self.state_machine.charge_limit_a(self.settings),
             phases=charger.active_phases,
             kwh=session_kwh,
             buy=price.total_price_c_kwh if price else None,
@@ -773,7 +773,7 @@ class ChargingController:
 
     def _plan(self, now, settings, telemetry, charger, session_kwh):
         solar, house, _ = self.profiles.predict(now, settings, telemetry)
-        limit = self.state_machine.compute_fuse_limit_a(settings, telemetry, charger)
+        limit = self.state_machine.charge_limit_a(settings)
         surplus = self.state_machine.compute_pv_surplus_a(settings, telemetry, charger)
         phases = settings.charger.phases_configured or charger.active_phases
         return compute_charge_plan(
@@ -943,6 +943,7 @@ class ChargingController:
                         decision = decision.model_copy(
                             update=dict(
                                 state=ControlState.FAULT,
+                                target_current_a=0,
                                 reason_code="command_failed",
                                 reason="Charger command not acknowledged",
                             )
@@ -970,7 +971,6 @@ class ChargingController:
                     metadata={
                         "reason_code": decision.reason_code,
                         "target_current_a": decision.target_current_a,
-                        "fuse_limit_a": decision.fuse_limit_a,
                         "pv_surplus_a": decision.pv_surplus_a,
                     },
                 )
@@ -1036,7 +1036,6 @@ class ChargingController:
                 mode=self.settings.smart.active_mode,
                 control_state=decision.state,
                 target_current_a=decision.target_current_a,
-                fuse_limit_a=decision.fuse_limit_a,
                 pv_surplus_a=decision.pv_surplus_a,
                 reason=decision.reason,
                 reason_code=decision.reason_code,

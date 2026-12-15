@@ -160,8 +160,8 @@ export function GuestPlanModal({
           />
           <p className="text-caption text-[var(--evcc-muted)]">
             {fi
-              ? "Tunti tarkoittaa tunnin latausta täydellä teholla. Aurinko ja sulakkeet otetaan huomioon."
-              : "One hour means an hour of charging at full power. Solar and fuse limits are taken into account."}
+              ? "Tunti tarkoittaa tunnin latausta täydellä teholla. Aurinko otetaan huomioon."
+              : "One hour means an hour of charging at full power. Solar is taken into account."}
           </p>
         </div>
 

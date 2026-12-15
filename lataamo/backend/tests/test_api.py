@@ -123,7 +123,7 @@ async def test_old_settings_payload_loads_with_invalid_fields_reset(tmp_path) ->
     assert settings.charger.driver == ChargerDriverType.OCPP
     assert settings.charger.ocpp_charge_point_id == "wallbox-pulsar"
     assert settings.charger.ocpp_id_tag == "lataamo"
-    assert settings.site.main_fuse_a == 35
+    assert not hasattr(settings.site, "main_fuse_a")  # old keys are dropped
 
 
 def test_settings_save_keeps_dashboard_owned_fields(tmp_path, monkeypatch) -> None:
@@ -309,7 +309,7 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert keys[-1] not in result.text
             assert "supervisor-only" not in result.text
             data = result.json()
-            assert len(data["entities"]) == 32
+            assert len(data["entities"]) == 31
             assert data["entities"].keys() <= data["state"].keys()
             for path in ("settings", "logs", "status", "sessions"):
                 assert client.get(f"/api/{path}").status_code == 401

@@ -195,11 +195,7 @@ def compute_charge_plan(
     battery_capacity_kwh = vehicle.capacity_kwh or smart.vehicle_battery_kwh
 
     max_a = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
-    max_a = min(
-        max_a,
-        measured_limit_a or max_a,
-        int(settings.site.main_fuse_a * settings.site.fuse_safety_margin),
-    )
+    max_a = min(max_a, measured_limit_a or max_a)
     min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
     kw_per_a = settings.site.nominal_voltage_v * max(1, min(3, active_phases)) / 1000
 
@@ -286,11 +282,7 @@ def compute_charge_plan(
         extra = (pv - house.get(cursor, smart.expected_house_baseload_w)) / 1000
         if cursor == start and actual_surplus_w is not None:
             extra = actual_surplus_w / 1000
-        # Forecast balanced house loads. Live phase measurements take precedence.
-        import_a = max(0, -extra) * 1000 / (settings.site.nominal_voltage_v * settings.site.site_phases)
-        limit = min(
-            max_a, math.floor(settings.site.main_fuse_a * settings.site.fuse_safety_margin - import_a)
-        )
+        limit = max_a
         if cursor == start and current_limit_a is not None:
             limit = min(max_a, current_limit_a)
         limit = limit if limit >= min_a else 0

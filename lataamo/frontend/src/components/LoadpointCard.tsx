@@ -112,18 +112,15 @@ export function LoadpointCard({
   const timeZone = settings?.site.timezone;
   const statusText = formatStatusReason(snapshot, lang, locale, timeZone);
   const isCharging = snapshot.control_state === "charging";
-  const isFault =
-    snapshot.control_state === "fuse_paused" || snapshot.control_state === "fault";
+  const isFault = snapshot.control_state === "fault";
 
-  // Countdown progress bar for enable/disable/fuse-recovery timers
+  // Countdown progress bar for enable/disable timers
   const totalDelayS =
     snapshot.control_state === "enable_pending"
       ? settings?.control.enable_delay_s ?? 60
       : snapshot.control_state === "disable_pending"
         ? settings?.control.disable_delay_s ?? 180
-        : snapshot.control_state === "fuse_paused"
-          ? settings?.control.fuse_recovery_delay_s ?? 30
-          : 0;
+        : 0;
   const showCountdown = snapshot.countdown_s > 0 && totalDelayS > 0;
   const countdownPct = showCountdown
     ? Math.max(0, Math.min(100, ((totalDelayS - snapshot.countdown_s) / totalDelayS) * 100))
@@ -234,7 +231,7 @@ export function LoadpointCard({
           </div>
         </div>
 
-        {/* Animated Countdown Progress Bar for PV hysteresis / Fuse recovery */}
+        {/* Animated Countdown Progress Bar for PV hysteresis */}
         {showCountdown && (
           <div className="mt-3 flex items-center gap-2.5">
             <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-slate-200 dark:bg-slate-800">
@@ -242,9 +239,7 @@ export function LoadpointCard({
                 className={`h-full rounded-full transition-all duration-500 ${
                   snapshot.control_state === "enable_pending"
                     ? "bg-emerald-500"
-                    : snapshot.control_state === "fuse_paused"
-                      ? "bg-sky-500"
-                      : "bg-amber-400"
+                    : "bg-amber-400"
                 }`}
                 style={{ width: `${countdownPct}%` }}
               />

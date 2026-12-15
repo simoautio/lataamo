@@ -27,7 +27,7 @@ class ChargerDriver(ABC):
     async def set_current_limit(self, amps: int, urgent: bool = False) -> bool:
         """
         Command the charger to offer `amps` (0 = pause, 6..max = charge).
-        When `urgent=True` (e.g., main fuse protection), bypass any rate limiting.
+        When `urgent=True` (e.g., a safety stop), bypass any rate limiting.
         """
 
     def get_diagnostics(self) -> dict[str, Any]:

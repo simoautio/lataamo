@@ -242,16 +242,6 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
             },
         ),
         (
-            f"{prefix}/sensor/lataamo/fuse_limit_a/config",
-            {
-                **common("fuse_limit_a", "Fuse Safe Headroom"),
-                "value_template": "{{ value_json.fuse_limit_a }}",
-                "device_class": "current",
-                "state_class": "measurement",
-                "unit_of_measurement": "A",
-            },
-        ),
-        (
             f"{prefix}/sensor/lataamo/active_price_c_kwh/config",
             {
                 **common("active_price_c_kwh", "Active Electricity Price"),
@@ -411,7 +401,6 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
         ),
         "offered_current_a": snapshot.charger.offered_current_a,
         "target_current_a": snapshot.target_current_a,
-        "fuse_limit_a": snapshot.fuse_limit_a,
         "active_price_c_kwh": (
             round(snapshot.current_price.total_price_c_kwh, 2) if snapshot.current_price else None
         ),

@@ -136,3 +136,56 @@ async def test_setup_hints_survive_unreachable_ha(monkeypatch) -> None:
     settings.home_assistant.token = ""
     assert await client.setup_hints() == {"time_zone": None, "lan_host": None}
     await client._http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_supervisor_autoconfig_replaces_a_typed_url_that_has_no_token() -> None:
+    settings = AppSettings()
+    settings.home_assistant.url = "http://192.168.1.169:8123"
+    settings.home_assistant.token = ""
+    updated, changed = await apply_supervisor_autoconfig(
+        settings, supervisor_token="sup", options={"auto_configure_ha": True}
+    )
+    assert changed
+    assert updated.home_assistant.enabled
+    assert updated.home_assistant.url == SUPERVISOR_CORE_URL
+    assert updated.home_assistant.token == "sup"
+
+    # A URL with its own token is the user's choice and stays.
+    settings.home_assistant.token = "own-token"
+    updated, changed = await apply_supervisor_autoconfig(
+        settings, supervisor_token="sup", options={"auto_configure_ha": True}
+    )
+    assert not changed and updated.home_assistant.url == "http://192.168.1.169:8123"
+
+
+@pytest.mark.asyncio
+async def test_entity_listing_reports_why_it_is_empty() -> None:
+    settings = AppSettings()
+    client = HomeAssistantClient(get_settings=lambda: settings)
+
+    settings.home_assistant.url = ""
+    assert await client.list_entities_with_error() == ([], "no_url")
+    settings.home_assistant.url = "http://ha.test:8123"
+    assert await client.list_entities_with_error() == ([], "no_token")
+
+    def answer(code: int, body=None):
+        return httpx.AsyncClient(
+            transport=httpx.MockTransport(lambda request: httpx.Response(code, json=body or []))
+        )
+
+    settings.home_assistant.token = "t"
+    client._http = answer(401)
+    assert await client.list_entities_with_error() == ([], "auth")
+    client._http = answer(502)
+    assert await client.list_entities_with_error() == ([], "http_502")
+    client._http = answer(200, [{"entity_id": "sensor.a", "state": "1", "attributes": {}}])
+    items, error = await client.list_entities_with_error()
+    assert error is None and [i["entity_id"] for i in items] == ["sensor.a"]
+
+    def refuse(request):
+        raise httpx.ConnectError("refused")
+
+    client._http = httpx.AsyncClient(transport=httpx.MockTransport(refuse))
+    items, error = await client.list_entities_with_error()
+    assert items == [] and error.startswith("connect")

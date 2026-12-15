@@ -64,9 +64,9 @@ async def apply_supervisor_autoconfig(
     # 1. Home Assistant Core API auto-config & token refresh
     if auto_ha:
         ha = updated.home_assistant
-        is_default_unconfigured = (
-            not ha.token and ha.url in ("", "http://homeassistant.local:8123", SUPERVISOR_CORE_URL)
-        )
+        # Inside the add-on a missing token means nothing has been set up: a URL typed
+        # without a token cannot work, so the Supervisor proxy is the only usable route.
+        is_default_unconfigured = not ha.token
         is_using_supervisor = ha.url.rstrip("/") == SUPERVISOR_CORE_URL
         if is_default_unconfigured or is_using_supervisor:
             if not ha.enabled or ha.url != SUPERVISOR_CORE_URL or ha.token != token:

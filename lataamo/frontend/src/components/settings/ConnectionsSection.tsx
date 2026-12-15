@@ -30,9 +30,6 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
     try {
       const res = await api.validateHa(ha.url, ha.token, {
         grid_power: ha.grid_power_entity,
-        phase_l1: ha.phase_l1_current_entity,
-        phase_l2: ha.phase_l2_current_entity,
-        phase_l3: ha.phase_l3_current_entity,
         solar_power: ha.solar_power_entity,
         spot_price: ha.price_entity,
         solar_forecast_today: ha.solar_forecast_entity,

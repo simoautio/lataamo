@@ -24,7 +24,6 @@ class ControlState(StrEnum):
     CHARGING = "charging"
     DISABLE_PENDING = "disable_pending"
     VEHICLE_FULL = "vehicle_full"
-    FUSE_PAUSED = "fuse_paused"
     FAULT = "fault"
 
 
@@ -139,9 +138,6 @@ class HomeAssistantSettings(BaseModel):
     grid_power_entity: str = ""
     grid_power_inverted: bool = False
     grid_power_unit: Literal["W", "kW"] = "W"
-    phase_l1_current_entity: str = ""
-    phase_l2_current_entity: str = ""
-    phase_l3_current_entity: str = ""
     solar_power_entity: str = ""
     solar_power_unit: Literal["W", "kW"] = "W"
     price_entity: str = ""
@@ -179,10 +175,7 @@ class SiteSettings(BaseModel):
     language: Literal["en", "fi"] = "en"
     theme: Literal["system", "dark", "light"] = "system"
     timezone: str = "Europe/Helsinki"
-    main_fuse_a: float = Field(default=25.0, ge=10.0, le=100.0)
-    fuse_safety_margin: float = Field(default=0.95, ge=0.70, le=1.0)
     nominal_voltage_v: float = Field(default=230.0, ge=110.0, le=260.0)
-    site_phases: int = Field(default=3, ge=1, le=3)
     failsafe_current_a: int = Field(default=0, ge=0, le=32)
     setup_complete: bool = False
 
@@ -220,7 +213,6 @@ class ControlSettings(BaseModel):
     tick_interval_s: float = Field(default=5.0, ge=1.0, le=60.0)
     enable_delay_s: int = Field(default=60, ge=0, le=600)
     disable_delay_s: int = Field(default=180, ge=0, le=900)
-    fuse_recovery_delay_s: int = Field(default=30, ge=5, le=300)
     residual_grid_w: float = Field(default=0.0, ge=-5000.0, le=5000.0)
     stale_sensor_timeout_s: int = Field(default=60, ge=10, le=600)
     min_profile_interval_s: int = Field(default=10, ge=1, le=120)
@@ -340,7 +332,6 @@ class SiteTelemetry(BaseModel):
     house_power_w: float = 0.0  # non-EV house load >= 0
     battery_power_w: float = 0.0  # > 0 discharging, < 0 charging
     battery_soc_pct: float | None = None
-    grid_phase_currents_a: tuple[float, float, float] | None = None
     vehicle_soc_pct: float | None = None
     vehicle_soc_updated_at: datetime | None = None
     vehicle_target_soc_pct: float | None = None
@@ -419,7 +410,6 @@ class ControlDecision(BaseModel):
     state: ControlState
     previous_state: ControlState
     target_current_a: int
-    fuse_limit_a: int
     pv_surplus_a: float
     reason: str
     reason_code: str = "standby"
@@ -430,7 +420,6 @@ class ControlDecision(BaseModel):
     ] = "none"
     enable_timer_s: float = 0.0
     disable_timer_s: float = 0.0
-    fuse_recovery_timer_s: float = 0.0
     countdown_s: int = 0
 
 
@@ -478,7 +467,6 @@ class LiveSnapshot(BaseModel):
     mode: ChargeMode
     control_state: ControlState
     target_current_a: int
-    fuse_limit_a: int
     pv_surplus_a: float
     reason: str
     reason_code: str = "standby"

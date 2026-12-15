@@ -1,11 +1,11 @@
 # Lataamo Smart EV Charger Controller
 
-Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP server** for one home charger, dynamic spot pricing, solar surplus charging, and main house fuse protection.
+Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP server** for one home charger, dynamic spot pricing, and solar surplus charging.
 
 ## Installation & First Startup
 
 1. Start the **Lataamo EV Charger** add-on and enable **Show in sidebar** for one-click Home Assistant Ingress access.
-2. On a new install, Lataamo opens a setup wizard that walks through charger, fuse protection, electricity price, solar & battery and vehicles. Each step can be skipped, and the wizard resumes after a reload. Existing installs don't see it. To run it again, open **Settings → General → Run setup again**.
+2. On a new install, Lataamo opens a setup wizard that walks through charger, grid meter, electricity price, solar & battery and vehicles. Each step can be skipped, and the wizard resumes after a reload. Existing installs don't see it. To run it again, open **Settings → General → Run setup again**.
 3. When running inside Home Assistant OS / Supervised:
    - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no Long-Lived Access Token needed!
    - Install the [native Lataamo integration](https://github.com/simoautio/lataamo#native-home-assistant-integration) separately, restart Home Assistant Core and confirm Lataamo under **Settings → Devices & services**. It works without MQTT.
@@ -17,7 +17,7 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
 Lataamo learns that a cable is connected only from the charger (OCPP). It cannot tell which car is plugged in, so you choose the car on the dashboard. The choice stays in place between connections. Change it whenever a different car is plugged in. Charging follows that car's rules, so select the right one.
 
 - **A saved car** uses its own limits and the departure plan. Lataamo charges in the cheapest quarter-hours that still reach the target by the departure time and shows the estimated cost.
-- **Guest** is for a car Lataamo knows nothing about. Choose how many hours to charge and when charging must be done. Lataamo places those hours in the cheapest quarter-hours before that time and shows the estimated cost. One hour means one hour at full power, with solar and fuse limits taken into account. The guest plan ends when the cable is unplugged.
+- **Guest** is for a car Lataamo knows nothing about. Choose how many hours to charge and when charging must be done. Lataamo places those hours in the cheapest quarter-hours before that time and shows the estimated cost. One hour means one hour at full power, with solar taken into account. The guest plan ends when the cable is unplugged.
 
 ## Vehicle battery level from Home Assistant
 
@@ -62,7 +62,8 @@ Back up the database before upgrading. Existing settings and session totals are 
 - Credentials come back blank in Settings. Leave them blank to keep saved credentials for an unchanged destination. Re-enter them when changing the HA URL or MQTT broker identity.
 - Existing enabled clock-only departures become a single dated departure at their next occurrence. Use repeating plans for regular commutes. New one-time plans use the site timezone and can be set up to eight days ahead.
 - In Smart mode an active departure plan controls charging until departure. Minimum SoC and site limits still apply. Charging is scheduled into the cheapest available quarter-hours that still reach the target by the departure time, and the dashboard shows the estimated cost. Without a plan, Smart mode charges only from solar surplus. A percentage goal requires vehicle SoC. With no SoC sensor, choose a kWh goal, which represents energy added to the battery after charging losses.
-- Select the exact OCPP charge point identity. A hardware driver requires real metering. Invalid or old grid and phase readings invoke the configured fallback current, which defaults to zero. Configure all three phase sensors together. A total-power reading alone cannot identify an overloaded phase.
+- Select the exact OCPP charge point identity. A hardware driver requires real metering. If a grid power sensor is configured and its reading becomes old or invalid, Lataamo uses the configured fallback current, which defaults to zero.
+- Lataamo has no house fuse protection. It never lowers the current because of the house load, so use a load-management meter or similar device that limits the charger when the house draws too much. Lataamo offers up to the charger and vehicle maximum current you set.
 - For optional home battery control, choose a Home Assistant switch whose **on** state blocks discharge on **Settings → Solar & battery**, then enable the grid charging lock in the battery dialog on the dashboard. Lataamo verifies the switch state and releases only a lock it took. Without that switch the battery settings inform calculations only. The inverter remains responsible for its own charge limits, reserve and grid charging.
 
 ## Trial alongside evcc
@@ -81,7 +82,7 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 
 1. Open **Lataamo** from the Home Assistant sidebar → **Settings**, or use the setup wizard.
 2. Enter your entity IDs on the matching tabs:
-   - **Fuse protection**: **Grid Power** (import positive, export negative — or check *Invert Grid Power sign*) and/or **Phase L1 / L2 / L3 Currents**. The house meter (a grid power sensor or all three phase currents) is required for charging with a real charger.
+   - **Grid meter**: **Grid Power** (import positive, export negative — or check *Invert Grid Power sign*). Lataamo uses it to follow solar surplus. It is optional if you only charge by plan or at full power.
    - **Solar & battery**: **Solar PV Production**, battery sensors, and **Solar Forecast Today / Tomorrow** (optional — Solcast `detailedForecast`, Forecast.Solar `wh_period`/`watts`, or Open-Meteo; used to estimate surplus and forgone export earnings in the Departure Planner)
    - **Electricity price**: **Spot Price Entity** (Nord Pool `raw_today`/`raw_tomorrow` or ENTSO-E `prices_today`/`prices_tomorrow`, 15-min or hourly)
    - **Vehicles**: vehicle SoC % (optional)

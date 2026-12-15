@@ -129,8 +129,8 @@ async def validate_ha(body: ValidateHARequest, request: Request) -> dict:
 @router.post("/ha/entities")
 async def list_ha_entities(body: HaCredentialsRequest, request: Request) -> dict:
     ha_client = request.app.state.controller.ha_client
-    entities = await ha_client.list_all_entities(url=body.url, token=body.token)
-    return {"entities": entities}
+    entities, error = await ha_client.list_entities_with_error(url=body.url, token=body.token)
+    return {"entities": entities, "error": error}
 
 
 @router.post("/ha/autodetect")

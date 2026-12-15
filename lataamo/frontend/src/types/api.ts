@@ -8,7 +8,6 @@ export type ControlState =
   | "charging"
   | "disable_pending"
   | "vehicle_full"
-  | "fuse_paused"
   | "fault";
 
 export type ChargerDriverType = "mock" | "ocpp" | "ha_entity";
@@ -85,7 +84,6 @@ export interface SiteTelemetry {
   house_power_w: number;
   battery_power_w: number;
   battery_soc_pct: number | null;
-  grid_phase_currents_a: [number, number, number] | null;
   vehicle_soc_pct: number | null;
   vehicle_soc_updated_at: string | null;
   vehicle_target_soc_pct: number | null;
@@ -257,7 +255,6 @@ export interface LiveSnapshot {
   mode: ChargeMode;
   control_state: ControlState;
   target_current_a: number;
-  fuse_limit_a: number;
   pv_surplus_a: number;
   reason: string;
   reason_code: string;
@@ -331,9 +328,6 @@ export interface AppSettings {
     grid_power_entity: string;
     grid_power_inverted: boolean;
     grid_power_unit: "W" | "kW";
-    phase_l1_current_entity: string;
-    phase_l2_current_entity: string;
-    phase_l3_current_entity: string;
     solar_power_entity: string;
     solar_power_unit: "W" | "kW";
     price_entity: string;
@@ -366,10 +360,7 @@ export interface AppSettings {
     language: "en" | "fi";
     theme: ThemeMode;
     timezone: string;
-    main_fuse_a: number;
-    fuse_safety_margin: number;
     nominal_voltage_v: number;
-    site_phases: number;
     failsafe_current_a: number;
     setup_complete: boolean;
   };
@@ -395,7 +386,6 @@ export interface AppSettings {
     tick_interval_s: number;
     enable_delay_s: number;
     disable_delay_s: number;
-    fuse_recovery_delay_s: number;
     residual_grid_w: number;
     stale_sensor_timeout_s: number;
     min_profile_interval_s: number;

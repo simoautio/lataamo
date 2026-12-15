@@ -49,7 +49,6 @@ def test_mqtt_state_payload_serialization() -> None:
         mode=ChargeMode.SMART,
         control_state=ControlState.CHARGING,
         target_current_a=12,
-        fuse_limit_a=16,
         pv_surplus_a=4.5,
         reason="Cheap slot",
         charge_source="price",

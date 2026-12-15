@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Clock, RefreshCw, ShieldAlert, Zap } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Clock, RefreshCw, Zap } from "lucide-react";
 import { api } from "../../api/client";
 import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
@@ -33,7 +33,7 @@ export function EventsModal({
   }, [load]);
 
   const isAlert = (e: ControlEventRecord) =>
-    e.to_state === "fault" || e.to_state === "fuse_paused";
+    e.to_state === "fault";
 
   const visible = filter === "alerts" ? events.filter(isAlert) : events;
 
@@ -41,7 +41,6 @@ export function EventsModal({
     switch (state) {
       case "charging":
         return "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300";
-      case "fuse_paused":
       case "fault":
         return "bg-rose-500/15 text-rose-600 dark:text-rose-300";
       case "enable_pending":
@@ -55,7 +54,6 @@ export function EventsModal({
   };
 
   const stateIcon = (state: string) => {
-    if (state === "fuse_paused") return <ShieldAlert className="h-3.5 w-3.5 text-rose-500" />;
     if (state === "fault") return <AlertTriangle className="h-3.5 w-3.5 text-rose-500" />;
     if (state === "charging") return <Zap className="h-3.5 w-3.5 text-emerald-500" />;
     if (state === "vehicle_full") return <CheckCircle2 className="h-3.5 w-3.5 text-sky-500" />;
@@ -68,7 +66,7 @@ export function EventsModal({
       subtitle={
         fi
           ? "Viimeisimmät ohjaustilan muutokset, sulakesuojatapahtumat ja virheet."
-          : "Recent controller state transitions, fuse guard pauses, and alerts."
+          : "Recent controller state transitions and alerts."
       }
       onClose={onClose}
     >

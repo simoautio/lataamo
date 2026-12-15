@@ -27,7 +27,6 @@ class ControlStateMachine:
     - Per-vehicle Min SoC (emergency floor) & Limit SoC / Limit kWh cutoff
     - Home Battery coordination (priority SoC, buffer SoC, Battery Boost)
     - Negative feed-in price protection
-    - Per-phase & total-power main house fuse protection
     - Anti-flapping PV hysteresis (enable_delay_s / disable_delay_s)
     - Structured reason_code + reason_params for 100% native UI localization
     """
@@ -36,7 +35,6 @@ class ControlStateMachine:
         self.state: ControlState = ControlState.DISCONNECTED
         self._enable_since: datetime | None = None
         self._disable_since: datetime | None = None
-        self._fuse_ok_since: datetime | None = None
         self._buffer_start_active: bool = False
         self._last_charge_source: Literal[
             "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
@@ -45,7 +43,6 @@ class ControlStateMachine:
     def reset_timers(self) -> None:
         self._enable_since = None
         self._disable_since = None
-        self._fuse_ok_since = None
 
     def _effective_phases(self, settings: AppSettings, charger: ChargerState) -> int:
         if settings.charger.phases_configured in (1, 3):
@@ -58,41 +55,12 @@ class ControlStateMachine:
         max_a = min(settings.charger.max_current_a, veh.max_current_a or settings.charger.max_current_a)
         return min_a, max_a
 
-    def compute_fuse_limit_a(
-        self,
-        settings: AppSettings,
-        telemetry: SiteTelemetry,
-        charger: ChargerState,
-    ) -> int:
-        _, max_a = self._effective_limits(settings)
-        effective_fuse_a = settings.site.main_fuse_a * settings.site.fuse_safety_margin
-        voltage = settings.site.nominal_voltage_v
-        active_phases = self._effective_phases(settings, charger)
+    def charge_limit_a(self, settings: AppSettings) -> int:
+        """Highest current Lataamo may offer: charger and vehicle limits only.
 
-        if telemetry.grid_phase_currents_a is not None:
-            grid_i = telemetry.grid_phase_currents_a
-            if charger.phase_currents_a is not None:
-                ev_i = charger.phase_currents_a
-                drawing_indices = [idx for idx, val in enumerate(ev_i) if val > 0.5]
-                # Until the EV draws, its phases are unknown: every site phase counts.
-                phase_indices = drawing_indices or list(range(len(grid_i)))
-                per_phase_limits = [
-                    ev_i[idx] + (effective_fuse_a - grid_i[idx]) for idx in phase_indices
-                ]
-            else:
-                ev_per_phase = (
-                    charger.power_w / (voltage * active_phases) if charger.power_w > 0 else 0.0
-                )
-                # Unknown EV phases: the min over all phases includes the one the EV is on.
-                per_phase_limits = [ev_per_phase + (effective_fuse_a - g) for g in grid_i]
-            max_ev_fuse_a = math.floor(min(per_phase_limits))
-        else:
-            max_site_w = effective_fuse_a * voltage * settings.site.site_phases
-            headroom_w = max_site_w - telemetry.grid_power_w
-            max_ev_w = charger.power_w + headroom_w
-            max_ev_fuse_a = math.floor(max_ev_w / (voltage * active_phases))
-
-        return min(max_a, max(0, max_ev_fuse_a))
+        House fuse protection is left to an external load-management meter.
+        """
+        return self._effective_limits(settings)[1]
 
     def compute_pv_surplus_a(
         self,
@@ -143,7 +111,7 @@ class ControlStateMachine:
         min_a, _ = self._effective_limits(settings)
         mode = settings.smart.active_mode
         vehicle = settings.get_active_vehicle()
-        fuse_limit_a = self.compute_fuse_limit_a(settings, telemetry, charger)
+        limit_a = self.charge_limit_a(settings)
         pv_surplus_a = self.compute_pv_surplus_a(settings, telemetry, charger)
 
         def make_decision(
@@ -168,7 +136,6 @@ class ControlStateMachine:
                 state=next_state,
                 previous_state=prev_state,
                 target_current_a=target_a,
-                fuse_limit_a=fuse_limit_a,
                 pv_surplus_a=round(pv_surplus_a, 2),
                 reason=reason,
                 reason_code=reason_code,
@@ -177,7 +144,6 @@ class ControlStateMachine:
                 charge_source=source,
                 enable_timer_s=round(self._elapsed(self._enable_since, now), 1),
                 disable_timer_s=round(self._elapsed(self._disable_since, now), 1),
-                fuse_recovery_timer_s=round(self._elapsed(self._fuse_ok_since, now), 1),
                 countdown_s=max(0, countdown_s),
             )
 
@@ -248,22 +214,17 @@ class ControlStateMachine:
                 {"limit_kwh": settings.smart.limit_energy_kwh},
             )
 
-        # 5. Stale grid/fuse sensor fail-safe
-        ha_grid_monitored = (
-            settings.charger.driver != ChargerDriverType.MOCK
-            or settings.home_assistant.enabled
-            and bool(
-                settings.home_assistant.grid_power_entity
-                or settings.home_assistant.phase_l1_current_entity
-            )
-        )
+        # 5. Stale grid sensor fail-safe
+        # Only when a grid sensor is configured: without one Lataamo does not follow the
+        # house load and charges from the charger limits and the plan alone.
+        ha_grid_monitored = bool(settings.home_assistant.grid_power_entity)
         if ha_grid_monitored and (
             telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
             or not settings.home_assistant.enabled
         ):
             self.reset_timers()
             failsafe_a = (
-                min(fuse_limit_a, settings.site.failsafe_current_a)
+                min(limit_a, settings.site.failsafe_current_a)
                 if settings.home_assistant.enabled
                 else 0
             )
@@ -295,8 +256,8 @@ class ControlStateMachine:
         ] = "none"
         immediate_reason = ""
         immediate_code = "charging_now"
-        immediate_params: dict[str, Any] = {"amps": fuse_limit_a}
-        immediate_target_a = fuse_limit_a
+        immediate_params: dict[str, Any] = {"amps": limit_a}
+        immediate_target_a = limit_a
 
         # 6a. Min SoC emergency floor (highest priority when mode != OFF)
         if (
@@ -306,24 +267,24 @@ class ControlStateMachine:
         ):
             immediate_wanted = True
             immediate_source = "min_soc"
-            immediate_target_a = fuse_limit_a
+            immediate_target_a = limit_a
             immediate_code = "charging_min_soc"
             immediate_params = {
                 "soc": round(telemetry.vehicle_soc_pct, 0),
                 "min_soc": vehicle.min_soc_pct,
-                "amps": fuse_limit_a,
+                "amps": limit_a,
             }
-            immediate_reason = f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {fuse_limit_a}A"
+            immediate_reason = f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {limit_a}A"
         elif preconditioning:
             immediate_wanted = True
             immediate_source = "precondition"
-            immediate_target_a = fuse_limit_a
+            immediate_target_a = limit_a
             immediate_code = "charging_precondition"
             immediate_params = {
-                "amps": fuse_limit_a,
+                "amps": limit_a,
                 "minutes": plan.precondition_min if plan else 0,
             }
-            immediate_reason = f"Preconditioning active before departure at {fuse_limit_a}A"
+            immediate_reason = f"Preconditioning active before departure at {limit_a}A"
         elif mode == ChargeMode.SMART and plan and (plan.departure_at or plan.is_current_slot_planned):
             # Unforecast solar between planned slots is free: let the PV logic below use it.
             # Its enable/disable delays keep a passing cloud from toggling the charger.
@@ -334,16 +295,6 @@ class ControlStateMachine:
             )
             if plan.is_current_slot_planned or solar_run:
                 pass
-            elif fuse_limit_a < min_a and plan.target_kwh_remaining > 0:
-                self.reset_timers()
-                return make_decision(
-                    ControlState.FUSE_PAUSED,
-                    0,
-                    "Insufficient fuse headroom",
-                    "fuse_paused",
-                    {"headroom_a": fuse_limit_a, "min_a": min_a},
-                    urgent=True,
-                )
             else:
                 self.reset_timers()
                 if plan.next_planned_start:
@@ -356,7 +307,7 @@ class ControlStateMachine:
                     )
                 if plan.deadline_warning:
                     return make_decision(
-                        ControlState.FUSE_PAUSED if fuse_limit_a < min_a else ControlState.FAULT,
+                        ControlState.FAULT,
                         0,
                         plan.message,
                         "plan_blocked",
@@ -368,7 +319,7 @@ class ControlStateMachine:
             if plan.is_current_slot_planned:
                 immediate_wanted = True
                 immediate_target_a = min(
-                    fuse_limit_a, plan.amps_by_slot.get(floor_to_slot(now), fuse_limit_a)
+                    limit_a, plan.amps_by_slot.get(floor_to_slot(now), limit_a)
                 )
                 immediate_source = "pv" if pv_surplus_a >= immediate_target_a else "price"
                 immediate_params = {"amps": immediate_target_a}
@@ -383,25 +334,25 @@ class ControlStateMachine:
         ):
             immediate_wanted = True
             immediate_source = "battery_boost"
-            immediate_target_a = fuse_limit_a
+            immediate_target_a = limit_a
             immediate_code = "charging_battery_boost"
             immediate_params = {
                 "battery_soc": round(telemetry.battery_soc_pct, 0),
-                "amps": fuse_limit_a,
+                "amps": limit_a,
             }
-            immediate_reason = f"Battery Boost active at {fuse_limit_a}A"
+            immediate_reason = f"Battery Boost active at {limit_a}A"
         elif mode == ChargeMode.NOW:
             immediate_wanted = True
             immediate_source = "now"
-            immediate_target_a = fuse_limit_a
+            immediate_target_a = limit_a
             immediate_code = "charging_now"
-            immediate_params = {"amps": fuse_limit_a}
-            immediate_reason = f"Fast mode (Now) at {fuse_limit_a}A"
+            immediate_params = {"amps": limit_a}
+            immediate_reason = f"Fast mode (Now) at {limit_a}A"
         elif mode == ChargeMode.MIN_PV:
             immediate_wanted = True
             immediate_source = "min_pv"
             desired_a = max(min_a, math.floor(pv_surplus_a))
-            immediate_target_a = min(desired_a, fuse_limit_a)
+            immediate_target_a = min(desired_a, limit_a)
             immediate_code = "charging_min_pv"
             immediate_params = {"amps": immediate_target_a, "pv_a": round(pv_surplus_a, 1)}
             immediate_reason = (
@@ -417,7 +368,7 @@ class ControlStateMachine:
             if neg_feedin_hit:
                 immediate_wanted = True
                 immediate_source = "price"
-                immediate_target_a = min(fuse_limit_a, math.floor(pv_surplus_a))
+                immediate_target_a = min(limit_a, math.floor(pv_surplus_a))
                 immediate_code = "charging_negative_feedin"
                 immediate_params = {
                     "amps": immediate_target_a,
@@ -427,7 +378,7 @@ class ControlStateMachine:
             elif self._buffer_start_active and telemetry.battery_soc_pct is not None:
                 immediate_wanted = True
                 immediate_source = "battery_boost"
-                immediate_target_a = min(fuse_limit_a, max(min_a, math.floor(pv_surplus_a)))
+                immediate_target_a = min(limit_a, max(min_a, math.floor(pv_surplus_a)))
                 immediate_code = "charging_battery_buffer"
                 immediate_params = {
                     "battery_soc": round(telemetry.battery_soc_pct, 0),
@@ -438,7 +389,7 @@ class ControlStateMachine:
         elif mode == ChargeMode.PV and self._buffer_start_active and telemetry.battery_soc_pct is not None:
             immediate_wanted = True
             immediate_source = "battery_boost"
-            immediate_target_a = min(fuse_limit_a, max(min_a, math.floor(pv_surplus_a)))
+            immediate_target_a = min(limit_a, max(min_a, math.floor(pv_surplus_a)))
             immediate_code = "charging_battery_buffer"
             immediate_params = {
                 "battery_soc": round(telemetry.battery_soc_pct, 0),
@@ -447,68 +398,11 @@ class ControlStateMachine:
             }
             immediate_reason = f"Home battery buffer start active at {immediate_target_a}A"
 
-        # 7. House Fuse Protection check (hard safety ceiling)
-        if fuse_limit_a < min_a:
-            self._enable_since = None
-            self._disable_since = None
-            self._fuse_ok_since = None
-            if (
-                prev_state
-                in (
-                    ControlState.CHARGING,
-                    ControlState.DISABLE_PENDING,
-                    ControlState.FUSE_PAUSED,
-                    ControlState.VEHICLE_FULL,
-                )
-                or immediate_wanted
-                or pv_surplus_a >= min_a
-            ):
-                return make_decision(
-                    ControlState.FUSE_PAUSED,
-                    0,
-                    f"House fuse protection: only {fuse_limit_a}A headroom (< {min_a}A min)",
-                    "fuse_paused",
-                    {"headroom_a": fuse_limit_a, "min_a": min_a},
-                    urgent=True,
-                )
-            return make_decision(
-                ControlState.CONNECTED_STANDBY,
-                0,
-                f"Standby (fuse headroom {fuse_limit_a}A)",
-                "standby_fuse_low",
-                {"headroom_a": fuse_limit_a},
-            )
-
-        # Fuse recovery delay after an emergency fuse pause
-        if prev_state == ControlState.FUSE_PAUSED:
-            if not immediate_wanted and pv_surplus_a < min_a:
-                self._fuse_ok_since = None
-                return make_decision(
-                    ControlState.CONNECTED_STANDBY,
-                    0,
-                    "Fuse headroom restored; no active charge demand",
-                    "standby",
-                )
-            if self._fuse_ok_since is None:
-                self._fuse_ok_since = now
-            recovery_elapsed = self._elapsed(self._fuse_ok_since, now)
-            if recovery_elapsed < settings.control.fuse_recovery_delay_s:
-                remaining = int(settings.control.fuse_recovery_delay_s - recovery_elapsed)
-                return make_decision(
-                    ControlState.FUSE_PAUSED,
-                    0,
-                    f"Fuse headroom restored ({fuse_limit_a}A); waiting {remaining}s before resume",
-                    "fuse_recovering",
-                    {"headroom_a": fuse_limit_a, "seconds": remaining},
-                    countdown_s=remaining,
-                )
-            self._fuse_ok_since = None
-
         # 8. Execute immediate modes
         if immediate_wanted:
             self._enable_since = None
             self._disable_since = None
-            target_a = max(min_a, min(immediate_target_a, fuse_limit_a))
+            target_a = max(min_a, min(immediate_target_a, limit_a))
             if charger.status == ChargerHardwareStatus.SUSPENDED_EV and prev_state in (
                 ControlState.CHARGING,
                 ControlState.VEHICLE_FULL,
@@ -551,7 +445,7 @@ class ControlStateMachine:
 
         if pv_amps >= min_a:
             self._disable_since = None
-            target_a = min(pv_amps, fuse_limit_a)
+            target_a = min(pv_amps, limit_a)
             if was_charging:
                 if charger.status == ChargerHardwareStatus.SUSPENDED_EV:
                     return make_decision(
@@ -561,7 +455,7 @@ class ControlStateMachine:
                         "vehicle_full",
                         source="pv",
                     )
-                urgent = target_a < charger.offered_current_a and target_a == fuse_limit_a
+                urgent = target_a < charger.offered_current_a and target_a == limit_a
                 return make_decision(
                     ControlState.CHARGING,
                     target_a,

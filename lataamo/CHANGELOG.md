@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+- **Home Assistant connection problems are now visible.** When Settings cannot load the Home Assistant entities, it shows why: missing address or token, a rejected token, an HTTP error or no connection. Before, the list stayed empty without a reason and **Refresh sensors** seemed to do nothing.
+- In the add-on, a Home Assistant address typed without a token now switches to the Supervisor connection on the next start. Before, the setup stayed without a token and no entities loaded.
+- **Removed the house fuse protection.** Lataamo no longer lowers the charging current because of house load, and it no longer pauses for a fuse limit. Use a load-management meter or similar device to protect the main fuse. The main fuse, safety margin, phase sensor, site phase and fuse recovery settings are gone, together with the Fuse Safe Headroom entity.
+- The grid power sensor is optional. The stale-sensor failsafe applies only when one is configured, so charging by plan or at full power no longer needs it.
+
 ## 0.9.3
 - Read the hourly and 15-minute prices of the spot-hinta.fi sensor (`data` attribute with `DateTime`, `PriceWithTax` and `PriceNoTax`). Before, Lataamo used the flat fallback price for every hour with this sensor. Choose the sensor itself as the price sensor, not a template that already adds transfer and tax, and set transfer and tax in the price settings.
 

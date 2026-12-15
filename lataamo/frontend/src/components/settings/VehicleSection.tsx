@@ -41,17 +41,27 @@ function CurrentSelect({ value, from, to, onChange }: {
   );
 }
 
-export function VehicleSensorList({ count, loading, refresh }: {
+export function VehicleSensorList({ count, loading, error, refresh }: {
   count: number;
   loading: boolean;
+  error?: string | null;
   refresh: () => void;
 }) {
   const { t } = useI18n();
+  const reason = error
+    ? error.startsWith("connect")
+      ? `${t.settings.entitiesError.connect} (${error.replace(/^connect:?\s*/, "")})`
+      : (t.settings.entitiesError as Record<string, string>)[error] ??
+        (error.startsWith("http_") ? `${t.settings.entitiesError.http} ${error.slice(5)}` : error)
+    : "";
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs">
       <span role="status" className="text-[var(--evcc-muted)]">
         {loading ? t.settings.loading : count ? `${count} ${t.settings.entitiesLoaded}` : t.settings.noSensors}
       </span>
+      {!loading && !count && reason && (
+        <span role="alert" className="font-medium text-amber-600 dark:text-amber-400">{reason}</span>
+      )}
       <button type="button" disabled={loading} onClick={refresh}
         className="rounded-xl border border-[var(--evcc-border)] px-3 py-1.5 font-semibold disabled:opacity-50">
         {t.settings.refreshSensors}

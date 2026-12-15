@@ -5,14 +5,14 @@ import { useI18n } from "../i18n/I18nContext";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 import { ChargerSection, driverChoice } from "./settings/ChargerSection";
 import { HaConnection } from "./settings/ConnectionsSection";
-import { FuseSection, meterStatus, realCharger } from "./settings/FuseSection";
+import { GridSection, meterStatus, realCharger } from "./settings/GridSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
 import { VehicleFields, VehicleSensorList, newVehicle } from "./settings/VehicleSection";
 import { SUGGESTION_FIELDS, useSettingsForm } from "./settings/useSettingsForm";
 
-export const STEPS = ["welcome", "charger", "fuse", "price", "solar", "vehicle", "done"] as const;
+export const STEPS = ["welcome", "charger", "grid", "price", "solar", "vehicle", "done"] as const;
 const STEP_KEY = "lataamo_setup_step";
 
 function readStep(): number {
@@ -33,7 +33,7 @@ function clearStep() {
 }
 
 export const STEP_SUGGESTIONS: Partial<Record<(typeof STEPS)[number], string[]>> = {
-  fuse: ["grid_power_entity", "phase_l1_current_entity", "phase_l2_current_entity", "phase_l3_current_entity"],
+  grid: ["grid_power_entity"],
   price: ["price_entity"],
   solar: ["solar_power_entity", "solar_forecast_entity", "solar_forecast_tomorrow_entity", "battery_soc_entity", "battery_power_entity"],
 };
@@ -181,14 +181,14 @@ export function SetupWizard({ snapshot, onDone }: {
       charger = choice === "shadow" ? ["ok", r.shadow] : ["warn", r.mock];
     }
     const meter = meterStatus(form);
-    const fuse: [Status, string] =
+    const grid: [Status, string] =
       meter === "noMeter"
         ? realCharger(form) ? ["warn", r.noMeter] : ["unused", r.noMeterUnused]
-        : meter === "noPhases" ? ["ok", r.noPhases] : ["ok", r.fuseOk];
+        : ["ok", r.gridOk];
     const h = form.home_assistant;
     return [
       { key: "charger", to: 1, status: charger[0], reason: charger[1] },
-      { key: "fuse", to: 2, status: fuse[0], reason: fuse[1] },
+      { key: "grid", to: 2, status: grid[0], reason: grid[1] },
       { key: "price", to: 3, status: h.price_entity ? "ok" : "warn", reason: h.price_entity ? r.priceOk : r.priceMissing },
       { key: "solar", to: 4, status: h.solar_power_entity ? "ok" : "unused", reason: h.solar_power_entity ? r.solarOk : r.solarNone },
       {
@@ -281,7 +281,7 @@ export function SetupWizard({ snapshot, onDone }: {
         {id === "charger" && choiceNow === "ocpp" && !snapshot?.ocpp_diagnostics?.connected && (
           <p className="text-xs text-[var(--evcc-muted)]">{s.ocppWaitingNote}</p>
         )}
-        {id === "fuse" && <FuseSection {...sp} />}
+        {id === "grid" && <GridSection {...sp} />}
         {id === "price" && <PriceSection {...sp} />}
         {id === "solar" && (
           <>
@@ -291,7 +291,7 @@ export function SetupWizard({ snapshot, onDone }: {
         )}
         {id === "vehicle" && (
           <>
-            <VehicleSensorList count={entities.length} loading={f.loadingEntities}
+            <VehicleSensorList count={entities.length} loading={f.loadingEntities} error={f.entitiesError}
               refresh={() => f.reloadEntities(form.home_assistant.url, form.home_assistant.token)} />
             {vehicle && (
               <VehicleFields

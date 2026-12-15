@@ -106,7 +106,7 @@ async def test_ocpp_wallbox_full_lifecycle_and_phase_detection() -> None:
                     )
                 )
 
-                # 3. Dynamic current control: 12A -> urgent fuse throttle 6A -> 0A pause
+                # 3. Dynamic current control: 12A -> urgent throttle 6A -> 0A pause
                 ok_12 = await driver.set_current_limit(12, urgent=True)
                 assert ok_12 is True
                 assert cp.received_profiles[-1]["charging_schedule"]["charging_schedule_period"][0]["limit"] == 12.0

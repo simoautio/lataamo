@@ -17,9 +17,6 @@ export const SUGGESTION_FIELDS: Record<string, [Section, string]> = {
   solar_forecast_entity: ["home_assistant", "solar_forecast_entity"],
   solar_forecast_tomorrow_entity: ["home_assistant", "solar_forecast_tomorrow_entity"],
   grid_power_entity: ["home_assistant", "grid_power_entity"],
-  phase_l1_current_entity: ["home_assistant", "phase_l1_current_entity"],
-  phase_l2_current_entity: ["home_assistant", "phase_l2_current_entity"],
-  phase_l3_current_entity: ["home_assistant", "phase_l3_current_entity"],
   solar_power_entity: ["home_assistant", "solar_power_entity"],
   co2_entity: ["home_assistant", "co2_entity"],
   battery_soc_entity: ["battery", "soc_entity"],
@@ -37,6 +34,7 @@ export function useSettingsForm() {
   const [error, setError] = useState<string | null>(null);
   const [entities, setEntities] = useState<HaEntityItem[]>([]);
   const [loadingEntities, setLoadingEntities] = useState(false);
+  const [entitiesError, setEntitiesError] = useState<string | null>(null);
   const entityRequest = useRef(0);
   const [hints, setHints] = useState<SetupHints>(NO_HINTS);
 
@@ -45,9 +43,15 @@ export function useSettingsForm() {
     setLoadingEntities(true);
     try {
       const res = await api.listHaEntities(url, token);
-      if (request === entityRequest.current) setEntities(res.entities || []);
-    } catch {
-      if (request === entityRequest.current) setEntities([]);
+      if (request === entityRequest.current) {
+        setEntities(res.entities || []);
+        setEntitiesError(res.error ?? null);
+      }
+    } catch (err) {
+      if (request === entityRequest.current) {
+        setEntities([]);
+        setEntitiesError(`connect: ${err instanceof Error ? err.message : "request failed"}`);
+      }
     } finally {
       if (request === entityRequest.current) setLoadingEntities(false);
     }
@@ -124,6 +128,6 @@ export function useSettingsForm() {
 
   return {
     form, saved, dirty, reset, loadError, patch, patchVehicle, setVehicles, save, saving, error, clearError: () => setError(null),
-    entities, loadingEntities, reloadEntities, applySuggestions, hints,
+    entities, loadingEntities, entitiesError, reloadEntities, applySuggestions, hints,
   };
 }

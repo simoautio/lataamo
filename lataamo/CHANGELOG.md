@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.1
+- **Charging windows when you plug in.** When a car is plugged in, the dashboard shows a timeline of the scheduled charging windows and the energy planned for each, together with the estimated cost. Without a plan it prompts you to set the charging times and see the price.
+- Hours plans show `h` instead of `kWh` in the price outlook.
+
 ## 0.10.0
 - **Home Assistant connection problems are now visible.** When Settings cannot load the Home Assistant entities, it shows why: missing address or token, a rejected token, an HTTP error or no connection. Before, the list stayed empty without a reason and **Refresh sensors** seemed to do nothing.
 - In the add-on, a Home Assistant address typed without a token now switches to the Supervisor connection on the next start. Before, the setup stayed without a token and no entities loaded.

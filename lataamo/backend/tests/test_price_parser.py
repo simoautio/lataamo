@@ -121,3 +121,27 @@ def test_explicit_eur_mwh_unit_override() -> None:
     attrs = {"raw_today": _hours(50, 120)}  # sensor reports no unit
     slots = parse_ha_price_entity({"state": "0", "attributes": attrs}, tariff, "Europe/Helsinki")
     assert [s.spot_price_c_kwh for s in slots[::4]] == [5.0, 12.0]
+
+
+def test_parse_spot_hinta_fi_data_attribute_with_capitalised_keys() -> None:
+    tariff = TariffSettings(ha_price_includes_vat=True, vat_percent=25.5)
+    entity = {
+        "state": "0.0788",
+        "attributes": {
+            "unit_of_measurement": "€/kWh",
+            "data": [
+                {"DateTime": "2026-12-15T00:00:00+02:00", "PriceNoTax": 0.15183, "PriceWithTax": 0.19055},
+                {"DateTime": "2026-12-15T00:15:00+02:00", "PriceNoTax": 0.15, "PriceWithTax": 0.18825},
+                {"DateTime": "2026-12-15T00:30:00+02:00", "PriceNoTax": 0.1, "PriceWithTax": 0.12550},
+            ],
+        },
+    }
+    slots = parse_ha_price_entity(entity, tariff, "Europe/Helsinki", datetime(2026, 12, 14, 22, 0, tzinfo=UTC))
+    assert len(slots) == 3
+    assert slots[0].slot_start == datetime(2026, 12, 14, 22, 0, tzinfo=UTC)
+    assert [round(s.spot_price_c_kwh, 3) for s in slots] == [19.055, 18.825, 12.55]
+
+    # Without VAT in the sensor price Lataamo adds the VAT itself from the no-tax field.
+    tariff.ha_price_includes_vat = False
+    slots = parse_ha_price_entity(entity, tariff, "Europe/Helsinki", datetime(2026, 12, 14, 22, 0, tzinfo=UTC))
+    assert round(slots[0].spot_price_c_kwh, 3) == round(15.183 * 1.255, 3)

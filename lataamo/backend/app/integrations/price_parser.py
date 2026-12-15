@@ -128,14 +128,19 @@ def _parse_dict_entries(
 ) -> list[PriceSlot]:
     tz = ZoneInfo(tz_name)
     parsed_points: list[tuple[datetime, datetime | None, float]] = []
-    for item in entries:
-        if not isinstance(item, dict):
+    for original in entries:
+        if not isinstance(original, dict):
             continue
+        # Keys differ in case between integrations (spot-hinta.fi uses DateTime, PriceWithTax).
+        item = {str(k).lower(): v for k, v in original.items()}
         start_raw = item.get("start") or item.get("time") or item.get("from") or item.get("datetime")
         end_raw = item.get("end") or item.get("to")
         val_raw = item.get("value")
         if val_raw is None:
             val_raw = item.get("price")
+        if val_raw is None and ("pricewithtax" in item or "pricenotax" in item):
+            # spot-hinta.fi: pick the field that matches the VAT setting so VAT is not added twice.
+            val_raw = item.get("pricewithtax" if tariff.ha_price_includes_vat else "pricenotax")
         if start_raw is None or val_raw is None:
             continue
         try:

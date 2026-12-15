@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.3
+- Read the hourly and 15-minute prices of the spot-hinta.fi sensor (`data` attribute with `DateTime`, `PriceWithTax` and `PriceNoTax`). Before, Lataamo used the flat fallback price for every hour with this sensor. Choose the sensor itself as the price sensor, not a template that already adds transfer and tax, and set transfer and tax in the price settings.
+
 ## 0.9.2
 - **Removed the Smart price and CO₂ limit.** Smart mode no longer starts grid charging just because the price is low. Set a departure plan instead: Lataamo charges in the cheapest hours that still reach the target by the departure time. Without a plan, Smart mode charges from solar surplus only.
 - **Cable detection is OCPP only.** The per-car cable sensor is gone, and Lataamo no longer tries to recognize the car or pauses an unknown car. The car you select stays selected between connections. You are responsible for selecting the right one.

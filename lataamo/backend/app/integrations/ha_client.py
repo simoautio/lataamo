@@ -127,7 +127,10 @@ def _categorize_entity(st: dict[str, Any]) -> list[str]:
         isinstance(attrs.get("data"), list)
         and bool(attrs["data"])
         and isinstance(attrs["data"][0], dict)
-        and any(k in attrs["data"][0] for k in ("price", "value", "start", "time"))
+        and any(
+            k in attrs["data"][0]
+            for k in ("price", "value", "start", "time", "PriceWithTax", "PriceNoTax", "DateTime")
+        )
     )
     has_price_unit = any(
         tok in unit for tok in ("/kwh", "/mwh", "snt", "cent", "¢", "öre", "ore")

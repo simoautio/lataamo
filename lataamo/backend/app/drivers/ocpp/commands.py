@@ -41,12 +41,15 @@ class Commands:
         self.generation = 0
         self.uncertain = False
 
-    def reset(self):
-        self.generation += 1
+    def on_attach(self):
         self.handler.state.acknowledged_current_a = None
         self.profile_status = None
         self.start_until = self.stop_until = 0.0
         self.start_ok_at = 0.0
+
+    def reset(self):
+        self.generation += 1
+        self.on_attach()
 
     def close(self):
         self.closed = True
@@ -76,7 +79,9 @@ class Commands:
             if not future.done():
                 future.set_result(ok)
 
-    async def send(self, capability, payload, valid=lambda: True):
+    async def send(
+        self, capability, payload, valid=lambda: True, update_capability=True
+    ):
         action = type(payload).__name__
         if self.capabilities[capability] is False and capability != "configure":
             return False
@@ -93,9 +98,11 @@ class Commands:
                         (
                             r["attribute_status"]
                             for r in results
-                            if r["attribute_status"] != "Accepted"
+                            if r["attribute_status"] not in ("Accepted", "RebootRequired")
                         ),
-                        "Accepted" if results else "Rejected",
+                        "RebootRequired"
+                        if any(r["attribute_status"] == "RebootRequired" for r in results)
+                        else ("Accepted" if results else "Rejected"),
                     )
                 else:
                     status = str(response.status)
@@ -106,12 +113,23 @@ class Commands:
             except Exception as exc:
                 status = type(exc).__name__
             elapsed = round((monotonic() - before) * 1000)
-            ok = status == "Accepted"
-            if ok or status in (
-                "NotSupported",
-                "NotImplemented",
-                "UnknownComponent",
-                "UnknownVariable",
+            ok = (
+                status == "Accepted"
+                or (
+                    action in ("ChangeConfiguration", "SetVariables")
+                    and status == "RebootRequired"
+                )
+                or (action == "ChangeAvailability" and status == "Scheduled")
+            )
+            if update_capability and (
+                ok
+                or status
+                in (
+                    "NotSupported",
+                    "NotImplemented",
+                    "UnknownComponent",
+                    "UnknownVariable",
+                )
             ):
                 self.capabilities[capability] = ok
             if not ok:
@@ -128,7 +146,7 @@ class Commands:
             self.last_result = dict(
                 action=action, status=status, latency_ms=elapsed, ok=ok
             )
-            self.handler.log.add("out", action, f"{status} · {elapsed} ms")
+            self.handler.log.add("out", action, f"{status} · {elapsed} ms", key=status)
             # A lost reply to a start/stop doesn't mean the station didn't act.
             if (
                 status != "Timeout"
@@ -155,10 +173,12 @@ class Commands:
         if target and not urgent and monotonic() < self.backoff_until:
             return False
         if not target and state.transaction_id is None and (
-            not state.status_known or state.status == Status.UNAVAILABLE
+            not state.status_known
+            or state.status in (Status.UNAVAILABLE, Status.AVAILABLE)
+            or config.ocpp_pause_strategy == OcppPauseStrategy.REMOTE_STOP
         ):
             # Nothing is running, so there is nothing to pause; a 0 A profile to a charger
-            # that is not ready only times out.
+            # that is unplugged, not ready, or configured for remote-stop only fails or times out.
             return True
         previous = state.requested_current_a
         if (
@@ -204,10 +224,13 @@ class Commands:
             )
             if start and now < self.start_until and ack is None:
                 return False
+            mismatch_unheeded = state.current_mismatch and (
+                h._last_meter_mono > self.ack_at or now - self.ack_at >= 5
+            )
             if (
                 ack == target
                 and not self.uncertain
-                and not state.current_mismatch
+                and not mismatch_unheeded
                 and not (start and now >= self.start_until)
             ):
                 return True
@@ -231,7 +254,9 @@ class Commands:
                     self.start_until = 0
                 if not valid():
                     return False
-            stop_instead = remote_pause or (ack == 0 and state.current_mismatch)
+                tx = state.transaction_id
+            stop_instead = remote_pause or (ack == 0 and mismatch_unheeded)
+            profile_tx = state.transaction_id
             if (
                 not target
                 and tx is not None
@@ -247,13 +272,13 @@ class Commands:
             if not ok:
                 self.uncertain = True
                 return False
-            if state.transaction_id == tx:
+            if state.transaction_id == profile_tx:
                 state.acknowledged_current_a = target
                 self.uncertain = False
                 self.ack_at = monotonic()
             if not valid():
                 return False
-            if start and not auto_start and monotonic() >= self.start_until:
+            if start and not auto_start and state.transaction_id is None and monotonic() >= self.start_until:
                 self.start_until = monotonic() + 60
                 if not await self.send("start", h.start_request(), valid):
                     state.acknowledged_current_a = None
@@ -264,12 +289,14 @@ class Commands:
 
         return await self.submit(f"limit-{generation}", apply, 0 if reduction else 1)
 
-    async def unlock(self):
+    async def unlock(self, whole_station=False):
         """Ask a charger that is out of service to come back into service."""
         h = self.handler
 
         async def operate():
-            ok = await self.send("availability", h.availability_request())
+            ok = await self.send(
+                "availability", h.availability_request(whole_station=whole_station)
+            )
             if not ok and self.last_result and self.last_result["status"] == "Rejected":
                 # Locked at the charger itself; asking again cannot help.
                 h.unlock_blocked = True
@@ -279,28 +306,42 @@ class Commands:
 
     async def send_profile(self, target, valid):
         h = self.handler
-        ok = await self.send("profile", h.profile(target), valid)
+        ok = await self.send(
+            "profile", h.profile(target), valid, update_capability=False
+        )
         if ok:
+            self.capabilities["profile"] = True
             h.profile_variants_failed = False
             return True
-        if (
-            not self.last_result
-            or self.last_result["status"] != "Rejected"
-            or h.profile_variants_failed
-        ):
+        initial_status = (self.last_result or {}).get("status")
+        if initial_status not in ("Rejected", "NotSupported") or h.profile_variants_failed:
+            if initial_status in ("NotSupported", "NotImplemented"):
+                self.capabilities["profile"] = False
             return False
         failures = self.failures
+        all_not_supported = initial_status == "NotSupported"
         for level, default in list(h.profile_fallbacks()):
             before = h.stack_level, h.force_default
             h.stack_level, h.force_default = level, default
-            if await self.send("profile", h.profile(target), valid):
+            if await self.send(
+                "profile", h.profile(target), valid, update_capability=False
+            ):
+                self.capabilities["profile"] = True
+                h.profile_variants_failed = False
                 h.log.add("sys", "Profile", f"Accepted at stack level {level}")
                 return True
+            status = (self.last_result or {}).get("status")
+            if status != "NotSupported":
+                all_not_supported = False
             h.stack_level, h.force_default = before
+            if status == "Timeout":
+                break
         # Every shape was refused: keep it at one failure and stop trying variants until
         # the charger accepts a profile again.
         self.failures = failures
         h.profile_variants_failed = True
+        if all_not_supported:
+            self.capabilities["profile"] = False
         return False
 
     async def stop(self, tx, valid):

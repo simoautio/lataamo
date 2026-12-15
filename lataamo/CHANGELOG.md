@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.5
+- **Disabled WebSocket compression (`permessage-deflate`) and relaxed WebSocket ping timeouts on the OCPP server.** Embedded OCPP clients such as the Wallbox Pulsar Plus can silently drop compressed server frames or disconnect with code 1006 on empty pong payloads while still sending heartbeats.
+- **Stopped startup command storms.** `ChangeAvailability` is no longer sent before the charger has reported its status, `TriggerMessage` is skipped when status is already known or unsupported, and configuration stops on timeout instead of chaining fallback timeouts that starve `RemoteStartTransaction` and `SetChargingProfile`.
+- **More reliable OCPP 1.6 and 2.x control and metering.** Merged same-timestamp `MeterValues` readings, fixed auto-start transaction attachment racing with in-flight limits, skipped 0 A profiles when unplugged or idle under remote-stop pausing, preserved remote-stop resume across `Finishing` and `SuspendedEV` across 2.x `Occupied` updates, waited for fresh telemetry before escalating current mismatches to `RemoteStopTransaction`, handled `RebootRequired`/`Scheduled`/`NotSupported` profile fallbacks, and added handlers for `DataTransfer`, `SecurityEventNotification`, and status notifications.
+- **Better wire diagnostics.** Late, mismatched, or error replies from the charger are now shown in the OCPP log, and repeated timeouts collapse even when latency varies by a few milliseconds.
+
 ## 0.11.4
 - **A charger that has not reported its status is no longer treated as faulty.** A reconnected charger often sends only heartbeats. Lataamo took the missing status for `Unavailable`, forced the current limit to 0 A and never reached the start and unlock commands. Now it waits for the status and asks the charger for it every 30 seconds, without waiting for a BootNotification.
 - **An Unavailable charger is put back into service without a charge target.** While charging is wanted, the availability command goes out every minute until the charger accepts or refuses it. Zero-amp profiles are no longer sent to a charger that has nothing running.

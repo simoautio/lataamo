@@ -76,7 +76,7 @@ class Transactions:
 
             if self.latest and stamp < max(
                 self.latest.updated, self.latest.meter_at or 0
-            ):
+            ) - 5:
                 return None
             if self.active:
                 self.latest.ended = True

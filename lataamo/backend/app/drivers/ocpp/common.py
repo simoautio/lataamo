@@ -32,14 +32,15 @@ class OcppLogBuffer:
         self.entries: deque[dict[str, str]] = deque(maxlen=300)
         self._repeats = 0
 
-    def add(self, direction: str, action: str, summary: str) -> None:
+    def add(self, direction: str, action: str, summary: str, key: str | None = None) -> None:
         # direction: "in" | "out" | "sys"
+        dedup_key = summary if key is None else key
         last = self.entries[0] if self.entries else None
         if (
             last
             and last["direction"] == direction
             and last["action"] == action
-            and last["_summary"] == summary
+            and last["_key"] == dedup_key
         ):
             # A failing command is retried every few seconds; show it once with a count.
             self._repeats += 1
@@ -53,12 +54,15 @@ class OcppLogBuffer:
                 "direction": direction,
                 "action": action,
                 "summary": summary,
-                "_summary": summary,
+                "_key": dedup_key,
             }
         )
 
     def to_list(self) -> list[dict[str, str]]:
-        return [{k: v for k, v in e.items() if k != "_summary"} for e in self.entries]
+        return [
+            {k: v for k, v in e.items() if not k.startswith("_")}
+            for e in self.entries
+        ]
 
 
 class Station:
@@ -87,8 +91,12 @@ class Station:
         self.force_default = False
         self.profile_variants_failed = False
         self.unlock_blocked = False
+        self.trigger_status_supported: bool | None = None
         self.status_event = None
-        self.status_poll_at = 0.0
+        self.status_poll_at = self.connected_at + 30
+        self._last_meter_mono = 0.0
+        self._remote_stopped_at = 0.0
+        self._last_call_id: str | None = None
         self.incoming = {}
         self.background = set()
         self.configuration = None
@@ -140,10 +148,24 @@ class Station:
             if not isinstance(raw_msg, str):
                 raise ValueError
             message = unpack(raw_msg)
-            if message.message_type_id != 2 and (
-                not self._call_lock.locked() or self._response_queue.qsize() >= 4
-            ):
-                return
+            if message.message_type_id != 2:
+                if not self._call_lock.locked() or self._response_queue.qsize() >= 4:
+                    if message.message_type_id == 4:
+                        code = getattr(message, "error_code", "")
+                        desc = getattr(message, "error_description", "")[:80]
+                        self.log.add("in", "CallError", f"Late {code} {desc}".strip())
+                    else:
+                        self.log.add("in", "LateReply", f"id {str(message.unique_id)[:12]}")
+                    return
+                if message.message_type_id == 4:
+                    code = getattr(message, "error_code", "")
+                    desc = getattr(message, "error_description", "")[:80]
+                    self.log.add("in", "CallError", f"{code} {desc}".strip())
+                elif (
+                    self._last_call_id is not None
+                    and message.unique_id != self._last_call_id
+                ):
+                    self.log.add("in", "MismatchReply", f"got {str(message.unique_id)[:12]}")
         except (OCPPError, ValueError, TypeError, IndexError):
             self.log.add("sys", "Reject", "Malformed OCPP frame")
             await self._connection.close(code=1002)
@@ -153,9 +175,15 @@ class Station:
         await super().route_message(raw_msg)
 
     async def _send(self, message):
-        if isinstance(message, str) and message.startswith("[4,"):
-            # The charger's message was refused; the library keeps this out of our log.
-            self.log.add("out", "CallError", message[:200])
+        if isinstance(message, str):
+            if message.startswith("[2,"):
+                try:
+                    self._last_call_id = unpack(message).unique_id
+                except Exception:
+                    pass
+            elif message.startswith("[4,"):
+                # The charger's message was refused; the library keeps this out of our log.
+                self.log.add("out", "CallError", message[:200])
         await super()._send(message)
 
     def touch(self, action, summary=""):
@@ -164,6 +192,20 @@ class Station:
         self.seen = monotonic()
         self.state.last_seen_at = datetime.now(UTC)
         self.log.add("in", action, summary)
+
+    def bounded_stamp(self, value: str | None) -> float | None:
+        stamp = timestamp(value)
+        if stamp is None:
+            return None
+        now = time()
+        if stamp > now + 5:
+            self.log.add("sys", "Clock", f"Timestamp {stamp - now:.0f} s in the future clamped")
+            return now
+        return stamp
+
+    def schedule_configure(self):
+        if self.configuration is None or self.configuration.done():
+            self.configuration = asyncio.create_task(self.configure())
 
     def boot(self, vendor, model, serial, firmware):
         self.touch("BootNotification", "Accepted")
@@ -175,10 +217,11 @@ class Station:
             firmware,
         )
         self.commands.reset()
+        self.profile_variants_failed = False
+        self.unlock_blocked = False
         if self.transactions.active:
             s.meter_stale = True
-        if self.configuration is None or self.configuration.done():
-            self.configuration = asyncio.create_task(self.configure())
+        self.schedule_configure()
         return self._call_result.BootNotification(
             current_time=now_iso(), interval=60, status="Accepted"
         )
@@ -186,14 +229,31 @@ class Station:
     async def configure(self):
         await asyncio.sleep(1)
 
-        async def ask_status():
-            return await self.commands.send("configure", self.trigger_status_request())
+        if not self.state.status_known and self.trigger_status_supported is not False:
+            async def ask_status():
+                ok = await self.commands.send("configure", self.trigger_status_request())
+                status = (self.commands.last_result or {}).get("status")
+                if ok:
+                    self.trigger_status_supported = True
+                elif status in ("NotSupported", "NotImplemented"):
+                    self.trigger_status_supported = False
+                return ok
 
-        # After a reconnect the charger does not repeat its state on its own.
-        await self.commands.submit("TriggerStatus", ask_status)
+            # After a reconnect the charger does not repeat its state on its own.
+            await self.commands.submit("TriggerStatus", ask_status)
+            if (
+                self.commands.last_result
+                and self.commands.last_result["action"] == "TriggerMessage"
+                and self.commands.last_result["status"] == "Timeout"
+            ):
+                # Avoid queuing a chain of 10 s config timeouts on an unresponsive charger.
+                return
         for alternatives in self.config_requests():
             # A charger rejects a whole setting if one value in it is unknown to it, so each
             # setting comes with shorter lists to fall back on.
+            failures_before = self.commands.failures
+            accepted = False
+            timed_out = False
             for payload in alternatives:
                 if self.settings.charger.driver != ChargerDriverType.OCPP:
                     return
@@ -202,7 +262,18 @@ class Station:
                     return await self.commands.send("configure", request)
 
                 if await self.commands.submit(type(payload).__name__, configure_key):
+                    accepted = True
                     break
+                if (
+                    self.commands.last_result
+                    and self.commands.last_result["status"] == "Timeout"
+                ):
+                    timed_out = True
+                    break
+            if accepted:
+                self.commands.failures = failures_before
+            if timed_out:
+                return
 
     @on("Heartbeat")
     async def heartbeat(self, **kwargs):
@@ -212,7 +283,9 @@ class Station:
 
     def attach(self):
         row = self.transactions.active
-        self.commands.reset()
+        self.commands.on_attach()
+        self.profile_variants_failed = False
+        self._remote_stopped_at = 0.0
         s = self.state
         s.transaction_id = row.numeric_id if row.numeric_id is not None else row.tx
         s.meter_start_wh = row.start_wh
@@ -281,6 +354,9 @@ class Station:
             await self.transactions.save()
         if status == Status.FINISHING and self.commands.stop_until > monotonic():
             status = Status.SUSPENDED_EVSE
+            self._remote_stopped_at = monotonic()
+        elif status == Status.AVAILABLE:
+            self._remote_stopped_at = 0.0
         self.state.transaction_id = None
         # Staleness describes the ended transaction's telemetry, not the next one.
         self.state.meter_stale = False
@@ -292,19 +368,22 @@ class Station:
         s = self.state
         row = self.transactions.active
         now = time()
-        for reading in sorted(readings, key=lambda x: timestamp(x["timestamp"]) or 0):
-            stamp = timestamp(reading["timestamp"])
+        grouped: dict[float, list[dict]] = {}
+        for reading in readings:
+            stamp = timestamp(reading.get("timestamp"))
             if stamp and stamp > now + 5:
                 self.log.add("sys", "Clock", f"Sample {stamp - now:.0f} s in the future ignored")
             if (
                 not stamp
                 or stamp <= self.last_sample
                 or stamp > now + 5
-                or (row and stamp < row.started)
+                or (row and stamp < row.started - 5)
             ):
                 continue
+            grouped.setdefault(stamp, []).extend(reading.get("sampled_value") or [])
+        for stamp in sorted(grouped):
             live, energy = normalize(
-                reading["sampled_value"], s, self.settings.site.nominal_voltage_v
+                grouped[stamp], s, self.settings.site.nominal_voltage_v
             )
             if energy is not None and (
                 not s.meter_available or energy >= s.meter_total_wh
@@ -324,6 +403,7 @@ class Station:
                 if row:
                     s.status_known = True
                 s.last_meter_at = datetime.fromtimestamp(stamp, UTC)
+                self._last_meter_mono = monotonic()
                 s.meter_stale = now - stamp > self.freshness
                 if row:
                     row.stale = s.meter_stale
@@ -376,20 +456,32 @@ class Station:
         if self.settings.charger.driver != ChargerDriverType.OCPP:
             return
         s, now = self.state, monotonic()
-        if not s.status_known and now >= self.status_poll_at:
+        if (
+            not s.status_known
+            and self.trigger_status_supported is not False
+            and now >= self.status_poll_at
+        ):
             self.status_poll_at = now + 30
 
             async def ask():
-                await self.commands.submit(
-                    "TriggerStatus",
-                    lambda: self.commands.send("configure", self.trigger_status_request()),
-                )
+                async def send_trigger():
+                    ok = await self.commands.send("configure", self.trigger_status_request())
+                    status = (self.commands.last_result or {}).get("status")
+                    if ok:
+                        self.trigger_status_supported = True
+                    elif status in ("NotSupported", "NotImplemented"):
+                        self.trigger_status_supported = False
+                    return ok
+
+                await self.commands.submit("TriggerStatus", send_trigger)
 
             self.spawn(ask())
+        station_unavailable = self.station_fault == Status.UNAVAILABLE
+        connector_unavailable = s.status_known and s.status == Status.UNAVAILABLE
         if (
             self.settings.charger.ocpp_auto_start
             and self.settings.smart.active_mode != ChargeMode.OFF
-            and s.status == Status.UNAVAILABLE
+            and (connector_unavailable or station_unavailable)
             and s.transaction_id is None
             and not self.unlock_blocked
             and now >= self.commands.unlock_until
@@ -397,7 +489,11 @@ class Station:
             # "Unavailable" means out of service, and the charger takes no start or current
             # commands in that state. Do not wait for a charge target: there is none yet.
             self.commands.unlock_until = now + 60
-            self.spawn(self.commands.unlock())
+            self.spawn(
+                self.commands.unlock(
+                    whole_station=station_unavailable and not connector_unavailable
+                )
+            )
 
     def spawn(self, coro):
         task = asyncio.create_task(coro)
@@ -461,7 +557,9 @@ class Station:
     def advice(self):
         """A short code the dashboard turns into a plain-language hint, or None."""
         s, c = self.state, self.commands
-        if s.status == Status.UNAVAILABLE and self.unlock_blocked:
+        if (
+            s.status == Status.UNAVAILABLE or self.station_fault == Status.UNAVAILABLE
+        ) and self.unlock_blocked:
             return "locked"
         if c.profile_timeouts >= 3:
             return "no_reply"

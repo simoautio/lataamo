@@ -5,7 +5,6 @@ from ocpp.routing import on
 
 from app.core.models import ChargerHardwareStatus as Status
 from app.drivers.ocpp.common import Station
-from app.drivers.ocpp.metering import timestamp
 
 
 class Station2(Station):
@@ -28,19 +27,34 @@ class Station2(Station):
         self, evse_id, connector_id, connector_status, **kwargs
     ):
         self.touch("StatusNotification", connector_status)
-        stamp = timestamp(kwargs["timestamp"])
+        stamp = self.bounded_stamp(kwargs["timestamp"])
         row = self.transactions.active
-        if (
+        tolerance = 5 if connector_status == "Available" else 0
+        if evse_id == 0 and stamp and stamp >= self.last_status - tolerance:
+            fault = (
+                Status(connector_status)
+                if connector_status in ("Faulted", "Unavailable")
+                else None
+            )
+            if fault != self.station_fault:
+                self.unlock_blocked = False
+            self.station_fault = fault
+        elif (
             evse_id == connector_id == 1
             and stamp
-            and stamp >= self.last_status
-            and (not row or stamp >= max(row.updated, row.meter_at or 0))
+            and stamp >= self.last_status - tolerance
+            and (not row or stamp >= max(row.updated, row.meter_at or 0) - tolerance)
         ):
-            self.last_status = stamp
+            self.last_status = max(self.last_status, stamp)
             if connector_status == "Available":
                 await self.end(Status.AVAILABLE, stamp)
             elif connector_status == "Occupied":
-                if self.state.status != Status.CHARGING:
+                if not self.state.status_known or self.state.status in (
+                    Status.AVAILABLE,
+                    Status.UNAVAILABLE,
+                    Status.FAULTED,
+                    Status.RESERVED,
+                ):
                     self.set_status(Status.PREPARING)
             else:
                 self.set_status(Status(connector_status))
@@ -50,7 +64,8 @@ class Station2(Station):
     async def meter_values(self, evse_id, meter_value, **kwargs):
         if evse_id == 1:
             self.meter(meter_value)
-            await self.transactions.save()
+            if self.transactions.active is not None:
+                await self.transactions.save()
         return self._call_result.MeterValues()
 
     @on("TransactionEvent")
@@ -60,8 +75,8 @@ class Station2(Station):
             id_token_info={"status": "Accepted"} if kwargs.get("id_token") else None
         )
         tx = transaction_info["transaction_id"]
-        stamp = timestamp(kwargs["timestamp"])
-        evse = kwargs.get("evse", {})
+        stamp = self.bounded_stamp(kwargs["timestamp"])
+        evse = kwargs.get("evse") or {}
         if (
             not stamp
             or seq_no < 0
@@ -80,11 +95,11 @@ class Station2(Station):
             self.attach()
         if (
             seq_no <= row.sequence
-            or stamp < row.updated
+            or stamp < row.updated - 5
             or (event_type == "Started" and row.sequence >= 0)
         ):
             return result
-        row.sequence, row.updated = seq_no, stamp
+        row.sequence, row.updated = seq_no, max(row.updated, stamp)
         self.state.status_known = True
         charging = transaction_info.get("charging_state")
         if charging:
@@ -107,40 +122,105 @@ class Station2(Station):
             await self.transactions.save()
         return result
 
+    @on("DataTransfer")
+    async def data_transfer(self, vendor_id="", **kwargs):
+        self.touch("DataTransfer", str(vendor_id)[:40])
+        return self._call_result.DataTransfer(status="UnknownVendorId")
+
+    @on("SecurityEventNotification")
+    async def security_event(self, type="", **kwargs):
+        self.touch("SecurityEventNotification", str(type)[:40])
+        return self._call_result.SecurityEventNotification()
+
+    @on("NotifyEvent")
+    async def notify_event(self, **kwargs):
+        self.touch("NotifyEvent")
+        return self._call_result.NotifyEvent()
+
+    @on("FirmwareStatusNotification")
+    async def firmware_status(self, status="", **kwargs):
+        self.touch("FirmwareStatusNotification", str(status)[:40])
+        return self._call_result.FirmwareStatusNotification()
+
+    @on("LogStatusNotification")
+    async def log_status(self, status="", **kwargs):
+        self.touch("LogStatusNotification", str(status)[:40])
+        return self._call_result.LogStatusNotification()
+
+    @on("NotifyChargingLimit")
+    async def notify_charging_limit(self, **kwargs):
+        self.touch("NotifyChargingLimit")
+        return self._call_result.NotifyChargingLimit()
+
+    @on("ClearedChargingLimit")
+    async def cleared_charging_limit(self, **kwargs):
+        self.touch("ClearedChargingLimit")
+        return self._call_result.ClearedChargingLimit()
+
     def trigger_status_request(self):
         return self._call.TriggerMessage(
             requested_message="StatusNotification", evse={"id": 1, "connector_id": 1}
         )
 
-    def config_requests(self):
-        yield [self._call.SetVariables(
+    def _set_var(self, component: str, key: str, value: str):
+        return self._call.SetVariables(
             set_variable_data=[
                 {
-                    "component": {"name": "SampledDataCtrlr"},
+                    "component": {"name": component},
                     "variable": {"name": key},
                     "attribute_value": value,
                 }
-                for key, value in (
-                    (
-                        "TxUpdatedInterval",
-                        str(self.settings.charger.ocpp_meter_interval_s),
-                    ),
-                    (
-                        "TxUpdatedMeasurands",
-                        "Energy.Active.Import.Register,Power.Active.Import,Current.Import,Voltage",
-                    ),
-                )
             ]
-        )]
+        )
+
+    def config_requests(self):
+        yield [
+            self._set_var(
+                "SampledDataCtrlr",
+                "TxUpdatedInterval",
+                str(self.settings.charger.ocpp_meter_interval_s),
+            )
+        ]
+        measurands = [
+            "Energy.Active.Import.Register",
+            "Power.Active.Import",
+            "Current.Import",
+            "Voltage",
+        ]
+        yield [
+            self._set_var(
+                "SampledDataCtrlr",
+                "TxUpdatedMeasurands",
+                ",".join(m for m in measurands if m not in dropped),
+            )
+            for dropped in ((), ("Voltage",), ("Voltage", "Current.Import"))
+        ]
+        yield [
+            self._set_var(
+                "SampledDataCtrlr",
+                "TxStartedMeasurands",
+                "Energy.Active.Import.Register",
+            )
+        ]
+        yield [
+            self._set_var(
+                "SampledDataCtrlr",
+                "TxEndedMeasurands",
+                "Energy.Active.Import.Register",
+            )
+        ]
+        yield [self._set_var("OCPPCommCtrlr", "HeartbeatInterval", "60")]
 
     def start_request(self):
         return self._call.RequestStartTransaction(
             evse_id=1,
-            remote_start_id=secrets.randbelow(2**31),
-            id_token={"id_token": self.settings.charger.ocpp_id_tag, "type": "Local"},
+            remote_start_id=secrets.randbelow(2**31 - 1) + 1,
+            id_token={"id_token": self.settings.charger.ocpp_id_tag, "type": "Central"},
         )
 
-    def availability_request(self):
+    def availability_request(self, whole_station=False):
+        if whole_station:
+            return self._call.ChangeAvailability(operational_status="Operative")
         return self._call.ChangeAvailability(
             operational_status="Operative", evse={"id": 1}
         )

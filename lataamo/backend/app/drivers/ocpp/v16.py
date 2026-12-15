@@ -1,9 +1,10 @@
+from time import monotonic
+
 from ocpp.routing import on
 from ocpp.v16 import ChargePoint, call, call_result
 
 from app.core.models import ChargerHardwareStatus as Status
 from app.drivers.ocpp.common import Station
-from app.drivers.ocpp.metering import timestamp
 
 
 class WallboxOcpp16Handler(Station, ChargePoint):
@@ -27,22 +28,33 @@ class WallboxOcpp16Handler(Station, ChargePoint):
     @on("StatusNotification")
     async def status_notification(self, connector_id, status, **kwargs):
         self.touch("StatusNotification", status)
-        stamp = timestamp(kwargs.get("timestamp"))
+        stamp = self.bounded_stamp(kwargs.get("timestamp"))
         if connector_id in (0, 1):
             row = self.transactions.active
+            tolerance = 5 if status == "Available" else 0
             if stamp and (
-                stamp < self.last_status
-                or (row and stamp < max(row.started, row.meter_at or 0))
+                stamp < self.last_status - tolerance
+                or (row and stamp < max(row.started, row.meter_at or 0) - tolerance)
             ):
                 return call_result.StatusNotification()
-            self.last_status = stamp or self.last_status
+            if stamp:
+                self.last_status = max(self.last_status, stamp)
             if connector_id == 0:
                 # A station-level fault overrides connector 1 until the station recovers.
-                self.station_fault = (
+                fault = (
                     Status(status) if status in ("Faulted", "Unavailable") else None
                 )
+                if fault != self.station_fault:
+                    self.unlock_blocked = False
+                self.station_fault = fault
             elif status == "Available":
                 await self.end(Status.AVAILABLE, stamp)
+            elif (
+                status == "Finishing"
+                and self.state.transaction_id is None
+                and monotonic() - self._remote_stopped_at < 60
+            ):
+                self.set_status(Status.SUSPENDED_EVSE)
             else:
                 self.set_status(Status(status))
         return call_result.StatusNotification()
@@ -50,7 +62,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
     @on("StartTransaction")
     async def start_transaction(self, connector_id, meter_start, **kwargs):
         self.touch("StartTransaction")
-        stamp = timestamp(kwargs["timestamp"])
+        stamp = self.bounded_stamp(kwargs["timestamp"])
         row = None
         if connector_id == 1 and stamp and meter_start >= 0:
             row = await self.transactions.begin(stamp, start_wh=meter_start)
@@ -65,13 +77,13 @@ class WallboxOcpp16Handler(Station, ChargePoint):
     @on("StopTransaction")
     async def stop_transaction(self, transaction_id, meter_stop, **kwargs):
         self.touch("StopTransaction")
-        stamp = timestamp(kwargs["timestamp"])
+        stamp = self.bounded_stamp(kwargs["timestamp"])
         row = self.transactions.active
         if (
             row
             and row.numeric_id == transaction_id
             and stamp
-            and stamp >= max(row.started, row.meter_at or 0)
+            and stamp >= max(row.started, row.meter_at or 0) - 5
         ):
             if meter_stop >= self.state.meter_total_wh:
                 row.total_wh = self.state.meter_total_wh = meter_stop
@@ -89,16 +101,38 @@ class WallboxOcpp16Handler(Station, ChargePoint):
         if transaction_id is not None:
             if not self.transactions.active:
                 stamp = min(
-                    (timestamp(m["timestamp"]) or 0 for m in meter_value), default=0
+                    (
+                        t
+                        for m in meter_value
+                        if (t := self.bounded_stamp(m.get("timestamp")))
+                    ),
+                    default=0,
                 )
                 if stamp and await self.transactions.begin(stamp, tx=transaction_id):
                     self.attach()
                     self.state.status_known = True
             if self.state.transaction_id != transaction_id:
+                self.seen = monotonic()
                 return call_result.MeterValues()
         self.meter(meter_value)
-        await self.transactions.save()
+        if self.transactions.active is not None:
+            await self.transactions.save()
         return call_result.MeterValues()
+
+    @on("DataTransfer")
+    async def data_transfer(self, vendor_id="", **kwargs):
+        self.touch("DataTransfer", str(vendor_id)[:40])
+        return call_result.DataTransfer(status="UnknownVendorId")
+
+    @on("DiagnosticsStatusNotification")
+    async def diagnostics_status(self, status="", **kwargs):
+        self.touch("DiagnosticsStatusNotification", str(status)[:40])
+        return call_result.DiagnosticsStatusNotification()
+
+    @on("FirmwareStatusNotification")
+    async def firmware_status(self, status="", **kwargs):
+        self.touch("FirmwareStatusNotification", str(status)[:40])
+        return call_result.FirmwareStatusNotification()
 
     def config_requests(self):
         yield [
@@ -128,12 +162,15 @@ class WallboxOcpp16Handler(Station, ChargePoint):
             )
         ]
         yield [call.ChangeConfiguration(key="ClockAlignedDataInterval", value="0")]
+        yield [call.ChangeConfiguration(key="HeartbeatInterval", value="60")]
 
     def trigger_status_request(self):
         return call.TriggerMessage(requested_message="StatusNotification", connector_id=1)
 
-    def availability_request(self):
-        return call.ChangeAvailability(connector_id=1, type="Operative")
+    def availability_request(self, whole_station=False):
+        return call.ChangeAvailability(
+            connector_id=0 if whole_station else 1, type="Operative"
+        )
 
     def start_request(self):
         return call.RemoteStartTransaction(

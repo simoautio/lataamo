@@ -348,6 +348,16 @@ class ChargingController:
             await self.ocpp_driver.stop()
             if not new_settings.smart.shadow_mode:
                 await self.ocpp_driver.start()
+        elif self.ocpp_driver is not None and (
+            (
+                old_charger.driver != new_settings.charger.driver
+                and new_settings.charger.driver == ChargerDriverType.OCPP
+            )
+            or old_charger.ocpp_meter_interval_s != new_settings.charger.ocpp_meter_interval_s
+        ):
+            reconfigure = getattr(self.ocpp_driver, "reconfigure", None)
+            if callable(reconfigure):
+                reconfigure()
         self._profile_day = None
 
         if (

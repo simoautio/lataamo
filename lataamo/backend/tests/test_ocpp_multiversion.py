@@ -50,6 +50,7 @@ class Simulator:
         # Quirks of a real charger: lowest refused stack level, a refused measurand and the
         # answer to ChangeAvailability.
         self.max_stack = 99
+        self.stack_reject = "Rejected"
         self.reject_measurand = None
         self.availability_reply = "Accepted"
         self.stack_levels = []
@@ -80,7 +81,9 @@ class Simulator:
                 await self.wait.wait()
                 if self.reply is None:
                     continue
-                reply = {"status": "Rejected" if level > self.max_stack else self.reply}
+                reply = {
+                    "status": self.stack_reject if level > self.max_stack else self.reply
+                }
             elif action == "SetVariables":
                 reply = {
                     "setVariableResult": [
@@ -949,4 +952,271 @@ def test_log_keeps_rare_events_when_a_command_repeats():
     assert len(entries) == 2
     assert entries[0]["summary"].endswith("×500")
     assert entries[1]["action"] == "StatusNotification"
-    assert all("_summary" not in e for e in entries)
+    assert all("_summary" not in e and "_key" not in e for e in entries)
+
+    log.add("out", "TriggerMessage", "Timeout · 10000 ms", key="Timeout")
+    log.add("out", "TriggerMessage", "Timeout · 10001 ms", key="Timeout")
+    entries = log.to_list()
+    assert len(entries) == 3
+    assert entries[0]["summary"] == "Timeout · 10001 ms ×2"
+
+
+async def test_silent_charger_does_not_unlock_or_flood_config_on_timeout(station, monkeypatch):
+    driver, _ = station
+    monkeypatch.setattr(Commands, "timeout", 0.05)
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.silent.add("TriggerMessage")
+        await cp.call("Heartbeat")
+        assert await wait_for(lambda: "TriggerMessage" in cp.requests, 3)
+        await asyncio.sleep(0.4)
+        # Never send ChangeAvailability before the charger has reported its status,
+        # and do not chain ChangeConfiguration timeouts after TriggerMessage times out.
+        assert "ChangeAvailability" not in cp.requests
+        assert "ChangeConfiguration" not in cp.requests
+        assert cp.socket.response.headers.get("Sec-WebSocket-Extensions") is None
+
+
+async def test_same_timestamp_meter_values_are_merged(station):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        tx = (
+            await cp.call(
+                "StartTransaction",
+                connectorId=1,
+                idTag="tag",
+                meterStart=1000,
+                timestamp=stamp(),
+            )
+        )["transactionId"]
+        ts = stamp()
+        await cp.call(
+            "MeterValues",
+            connectorId=1,
+            transactionId=tx,
+            meterValue=[
+                {
+                    "timestamp": ts,
+                    "sampledValue": [
+                        {
+                            "value": "1500",
+                            "measurand": "Energy.Active.Import.Register",
+                            "unit": "Wh",
+                        }
+                    ],
+                },
+                {
+                    "timestamp": ts,
+                    "sampledValue": [
+                        {
+                            "value": "2300",
+                            "measurand": "Power.Active.Import",
+                            "unit": "W",
+                        },
+                        {
+                            "value": "10",
+                            "measurand": "Current.Import",
+                            "phase": "L1",
+                            "unit": "A",
+                        },
+                    ],
+                },
+            ],
+        )
+        state = await driver.get_state()
+        assert state.meter_total_wh == 1500
+        assert state.power_w == 2300
+        assert state.measured_current_a == 10
+        assert state.last_meter_at is not None
+
+
+async def test_no_zero_amp_profile_when_available_or_remote_stop_idle(station):
+    driver, settings = station
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Available", errorCode="NoError"
+        )
+        before = cp.requests.count("SetChargingProfile")
+        assert await driver.set_current_limit(0)
+        assert cp.requests.count("SetChargingProfile") == before
+
+        settings.charger.ocpp_pause_strategy = OcppPauseStrategy.REMOTE_STOP
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Preparing", errorCode="NoError"
+        )
+        assert await driver.set_current_limit(0)
+        assert cp.requests.count("SetChargingProfile") == before
+
+        tx = (
+            await cp.call(
+                "StartTransaction",
+                connectorId=1,
+                idTag="tag",
+                meterStart=0,
+                timestamp=stamp(),
+            )
+        )["transactionId"]
+        assert await driver.set_current_limit(0)
+        assert cp.requests.count("RemoteStopTransaction") == 1
+        await cp.call(
+            "StopTransaction", transactionId=tx, meterStop=100, timestamp=stamp()
+        )
+        # Standard 1.6 chargers send StatusNotification(Finishing) right after StopTransaction;
+        # after our own remote stop this must stay resumable.
+        await cp.call(
+            "StatusNotification", connectorId=1, status="Finishing", errorCode="NoError"
+        )
+        assert (await driver.get_state()).status == ChargerHardwareStatus.SUSPENDED_EVSE
+        assert await driver.set_current_limit(10)
+        assert "RemoteStartTransaction" in cp.requests
+
+
+async def test_current_mismatch_waits_for_fresh_meter_before_remote_stop(station):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        tx = (
+            await cp.call(
+                "StartTransaction",
+                connectorId=1,
+                idTag="tag",
+                meterStart=0,
+                timestamp=stamp(),
+            )
+        )["transactionId"]
+        assert await driver.set_current_limit(6)
+        h = driver._station
+        h.commands.ack_at -= 10
+        await cp.call(
+            "MeterValues",
+            connectorId=1,
+            transactionId=tx,
+            meterValue=[
+                {
+                    "timestamp": stamp(),
+                    "sampledValue": [
+                        {"value": "11", "measurand": "Current.Import", "unit": "A"}
+                    ],
+                }
+            ],
+        )
+        assert (await driver.get_state()).current_mismatch
+        # First pause sends 0 A profile; an immediate retry before a new meter sample must not
+        # escalate to RemoteStopTransaction.
+        assert await driver.set_current_limit(0, urgent=True)
+        assert cp.profiles[-1] == 0
+        assert cp.requests.count("RemoteStopTransaction") == 0
+        assert await driver.set_current_limit(0, urgent=True)
+        assert cp.requests.count("RemoteStopTransaction") == 0
+        # After a fresh meter reading still showing draw past the 0 A limit, escalate to stop.
+        h.commands.ack_at -= 10
+        await cp.call(
+            "MeterValues",
+            connectorId=1,
+            transactionId=tx,
+            meterValue=[
+                {
+                    "timestamp": stamp(1),
+                    "sampledValue": [
+                        {"value": "10", "measurand": "Current.Import", "unit": "A"}
+                    ],
+                }
+            ],
+        )
+        assert await driver.set_current_limit(0, urgent=True)
+        assert cp.requests.count("RemoteStopTransaction") == 1
+
+
+async def test_ocpp2_occupied_preserves_suspended_ev_and_handles_common_messages(station):
+    driver, _ = station
+    async with connect(driver, "ocpp2.0.1") as cp:
+        await cp.event(0, "Started", state="SuspendedEV")
+        assert (await driver.get_state()).status == ChargerHardwareStatus.SUSPENDED_EV
+        await cp.call(
+            "StatusNotification",
+            timestamp=stamp(),
+            evseId=1,
+            connectorId=1,
+            connectorStatus="Occupied",
+        )
+        assert (await driver.get_state()).status == ChargerHardwareStatus.SUSPENDED_EV
+        assert (await cp.call("DataTransfer", vendorId="Wallbox"))["status"] == "UnknownVendorId"
+        await cp.call("SecurityEventNotification", type="StartupOfTheDevice", timestamp=stamp())
+        await cp.call("FirmwareStatusNotification", status="Idle")
+
+
+async def test_notsupported_profile_tries_fallbacks_and_subsecond_stop(station):
+    from app.core.models import ChargerState
+    from app.drivers.ocpp.metering import normalize
+
+    # Null phase/multiplier fields do not crash or drop valid samples; Outlet wins over EV.
+    st = ChargerState()
+    live, energy = normalize(
+        [
+            {"value": "5", "unit": "kWh", "phase": None, "unit_of_measure": {"unit": "kWh", "multiplier": None}},
+            {"value": "1000", "measurand": "Power.Active.Import", "unit": "W", "location": "EV"},
+            {"value": "2300", "measurand": "Power.Active.Import", "unit": "W", "location": "Outlet"},
+        ],
+        st,
+        230,
+    )
+    assert live is True and energy == 5000 and st.power_w == 2300
+
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.max_stack = 0
+        cp.stack_reject = "NotSupported"
+        tx = (
+            await cp.call(
+                "StartTransaction",
+                connectorId=1,
+                idTag="tag",
+                meterStart=100,
+                timestamp=stamp(),
+            )
+        )["transactionId"]
+        await cp.call(
+            "MeterValues",
+            connectorId=1,
+            transactionId=tx,
+            meterValue=[
+                {
+                    "timestamp": stamp(),
+                    "sampledValue": [
+                        {"value": "2300", "measurand": "Power.Active.Import", "unit": "W"}
+                    ],
+                }
+            ],
+        )
+        assert await driver.set_current_limit(10)
+        assert driver.get_diagnostics()["capabilities"]["profile"] is True
+        # StopTransaction stamped 1 s earlier than MeterValues (whole-second truncation) still ends tx.
+        await cp.call(
+            "StopTransaction",
+            transactionId=tx,
+            meterStop=200,
+            timestamp=stamp(-1),
+        )
+        assert (await driver.get_state()).transaction_id is None
+        # A future-skewed StartTransaction timestamp is clamped instead of poisoning future starts.
+        tx2 = (
+            await cp.call(
+                "StartTransaction",
+                connectorId=1,
+                idTag="tag",
+                meterStart=200,
+                timestamp=stamp(3600),
+            )
+        )["transactionId"]
+        assert tx2 > tx
+        await cp.call(
+            "StopTransaction", transactionId=tx2, meterStop=300, timestamp=stamp()
+        )
+        tx3 = (
+            await cp.call(
+                "StartTransaction",
+                connectorId=1,
+                idTag="tag",
+                meterStart=300,
+                timestamp=stamp(),
+            )
+        )["transactionId"]
+        assert tx3 > tx2

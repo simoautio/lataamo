@@ -32,8 +32,10 @@ def sample_value(sample: dict, name: str) -> float | None:
     factor = {base: 1, "k" + base: 1000, "m" + base: 0.001}.get(unit)
     if factor is None:
         return None
+    raw_multiplier = spec.get("multiplier")
+    multiplier = 0 if raw_multiplier is None else raw_multiplier
     try:
-        value = float(sample["value"]) * factor * 10.0 ** spec.get("multiplier", 0)
+        value = float(sample["value"]) * factor * 10.0 ** multiplier
     except (ValueError, TypeError, OverflowError, KeyError):
         return None
     return value if math.isfinite(value) and 0 <= value <= maximum else None
@@ -46,12 +48,17 @@ def normalize(
     watts = {}
     registers = {}
     amps = power = energy = None
-    for sample in samples:
-        name = sample.get("measurand", "Energy.Active.Import.Register")
+    # Process Outlet (or unset/default) readings last so they win over Inlet/EV readings.
+    ordered = sorted(
+        (s for s in samples if (s.get("location") or "Outlet") not in ("Body", "Cable")),
+        key=lambda s: 1 if (s.get("location") or "Outlet") == "Outlet" else 0,
+    )
+    for sample in ordered:
+        name = sample.get("measurand") or "Energy.Active.Import.Register"
         value = sample_value(sample, name)
         if value is None:
             continue
-        phase = sample.get("phase", "").removesuffix("-N")
+        phase = (sample.get("phase") or "").removesuffix("-N")
         if phase not in ("", "L1", "L2", "L3"):
             continue
         if name == "Current.Import":

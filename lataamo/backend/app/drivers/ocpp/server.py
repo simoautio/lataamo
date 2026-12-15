@@ -83,7 +83,8 @@ class OcppChargerDriver(ChargerDriver):
         for version in self.protocols():
             if version in offered:
                 return version
-        self._log.add("sys", "Reject", "Unsupported or missing protocol")
+        seen = ", ".join(str(v)[:24] for v in list(offered)[:5]) or "none"
+        self._log.add("sys", "Reject", f"Unsupported protocol ({seen})")
         raise NegotiationError("No compatible OCPP protocol")
 
     async def _authenticate(self, connection, request):
@@ -99,7 +100,8 @@ class OcppChargerDriver(ChargerDriver):
             or request.path != f"/{cp_id}"
             or cp_id in ("", ".", "..")
         ):
-            self._log.add("sys", "Reject", "Invalid station path")
+            shown = (request.path or "/")[:64]
+            self._log.add("sys", "Reject", f"Invalid station path ({shown})")
             return connection.respond(403, "Invalid station")
         if self._tls:
             if len(request.headers.get_all("Authorization")) > 1:
@@ -125,9 +127,13 @@ class OcppChargerDriver(ChargerDriver):
             select_subprotocol=self._select,
             process_request=self._authenticate,
             logger=wire_logger,
-            ping_interval=30,
-            ping_timeout=15,
+            # Embedded OCPP clients (e.g. Wallbox) often drop or misparse permessage-deflate
+            # frames and reply with empty PONG payloads; keep OCPP-layer liveness in Station.watch().
+            compression=None,
+            ping_interval=60,
+            ping_timeout=None,
             close_timeout=3,
+            max_size=131072,
         )
         self.port = self._server.sockets[0].getsockname()[1]
         self._log.add("sys", "ServerStart", f"Port {self.port}")
@@ -164,7 +170,8 @@ class OcppChargerDriver(ChargerDriver):
             self._socket = websocket
             self._station = handler
             self._connections += 1
-            self._log.add("sys", "Connect", version)
+            peer = (websocket.remote_address or ("",))[0]
+            self._log.add("sys", "Connect", f"{version} · {peer}" if peer else version)
         try:
             await handler.start()
         except ConnectionClosed:
@@ -173,7 +180,8 @@ class OcppChargerDriver(ChargerDriver):
             logger.exception("OCPP connection failed")
             self._log.add("sys", "Error", type(exc).__name__)
         finally:
-            code = getattr(websocket, "close_code", None)
+            raw_code = getattr(websocket, "close_code", None)
+            code = int(raw_code) if raw_code is not None else None
             reason = getattr(websocket, "close_reason", "") or ""
             detail = f"{version} · code {code}" if code else version
             self._last_disconnect = dict(
@@ -182,6 +190,11 @@ class OcppChargerDriver(ChargerDriver):
             self._log.add("sys", "Disconnect", f"{detail} {reason}".strip())
             if self._socket is websocket:
                 self._station = self._socket = None
+
+    def reconfigure(self) -> None:
+        handler = self._active_handler()
+        if handler is not None:
+            handler.schedule_configure()
 
     def _active_handler(self):
         h = self._station

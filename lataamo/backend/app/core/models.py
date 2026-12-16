@@ -493,5 +493,8 @@ class LiveSnapshot(BaseModel):
     plan: ChargePlan | None = None
     active_session: SessionSummary | None = None
     savings_summary: dict[str, Any] = Field(default_factory=dict)
+    learned_baseload_w: int | None = None
+    baseload_samples: int = 0
+    baseload_days: int = 0
     mqtt_connected: bool = False
     ocpp_diagnostics: dict[str, Any] = Field(default_factory=dict)

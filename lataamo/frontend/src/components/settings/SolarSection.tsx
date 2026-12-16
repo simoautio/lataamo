@@ -5,7 +5,7 @@ import { Advanced, Card, CheckField, Field, inputCls } from "./Field";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings } from "../../types/api";
 
-export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
+export function SolarSection({ form, patch, entities, wizard, snapshot }: SectionProps) {
   const { t, lang } = useI18n();
   const fi = lang === "fi";
   const ha = form.home_assistant;
@@ -86,6 +86,15 @@ export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
             <Field {...t.fields.baseload}>
               <NumberField step="50" min={0} max={15000} value={form.smart.expected_house_baseload_w}
                 onChange={(v) => patch("smart", { expected_house_baseload_w: v })} className={inputCls} />
+              <p className="mt-1 text-caption tabular-nums text-[var(--evcc-muted)]">
+                {snapshot?.learned_baseload_w != null
+                  ? fi
+                    ? `Opittu mittarista: ~${snapshot.learned_baseload_w} W (${snapshot.baseload_samples ?? 0} mittausta${snapshot.baseload_days ? ` · ${snapshot.baseload_days} pv` : ""}) — käytössä automaattisesti.`
+                    : `Learned from meter: ~${snapshot.learned_baseload_w} W (${snapshot.baseload_samples ?? 0} samples${snapshot.baseload_days ? ` · ${snapshot.baseload_days} d` : ""}) — used automatically.`
+                  : fi
+                    ? "Opii automaattisesti verkkomittarista ensimmäisen tunnin jälkeen."
+                    : "Learns automatically from your grid meter after the first hour."}
+              </p>
             </Field>
             <Field {...t.fields.enableDelay}>
               <NumberField min={0} max={600} value={form.control.enable_delay_s}

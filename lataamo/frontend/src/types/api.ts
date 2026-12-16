@@ -283,6 +283,9 @@ export interface LiveSnapshot {
   plan: ChargePlan | null;
   active_session: SessionSummary | null;
   savings_summary: Record<"today" | "30d" | "365d" | "total", PeriodStats>;
+  learned_baseload_w?: number | null;
+  baseload_samples?: number;
+  baseload_days?: number;
   mqtt_connected: boolean;
   ocpp_diagnostics: OcppDiagnostics;
 }

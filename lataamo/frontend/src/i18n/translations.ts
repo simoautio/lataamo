@@ -96,7 +96,7 @@ export const translations = {
       forecastToday: { label: "Solar forecast today", help: "Solcast or Forecast.Solar sensor; optional." },
       forecastTomorrow: { label: "Solar forecast tomorrow", help: "Optional, for example Solcast." },
       forecastConfidence: { label: "Forecast confidence (0.10–1.00)", help: "How much of the forecast Lataamo trusts." },
-      baseload: { label: "House baseload during the day (W)", help: "Typical consumption besides charging." },
+      baseload: { label: "Fallback house baseload (W)", help: "Used only until Lataamo has learned your real house load from the meter." },
       enableDelay: { label: "Solar start delay (s)", help: "Solar must cover charging this long before it starts." },
       disableDelay: { label: "Solar stop delay (s)", help: "Charging stops after solar falls short for this long." },
       minSolarShare: {
@@ -414,7 +414,7 @@ export const translations = {
       forecastToday: { label: "Aurinkoennuste tänään", help: "Solcast- tai Forecast.Solar-sensori; valinnainen." },
       forecastTomorrow: { label: "Aurinkoennuste huomenna", help: "Valinnainen, esim. Solcast." },
       forecastConfidence: { label: "Ennusteen varmuuskerroin (0.10–1.00)", help: "Kuinka suuren osan ennusteesta Lataamo uskoo." },
-      baseload: { label: "Talon peruskuorma päivällä (W)", help: "Tyypillinen kulutus latauksen lisäksi." },
+      baseload: { label: "Talon peruskuorman varaoletus (W)", help: "Käytössä vain ennen kuin Lataamo on oppinut todellisen kulutuksen mittarista." },
       enableDelay: { label: "Aurinkolatauksen aloitusviive (s)", help: "Auringon on riitettävä lataukseen näin kauan ennen aloitusta." },
       disableDelay: { label: "Aurinkolatauksen lopetusviive (s)", help: "Lataus pysähtyy, kun aurinko ei riitä näin kauan." },
       minSolarShare: {

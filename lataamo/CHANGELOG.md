@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.12
+- **Automatic tiered house baseload learning:** Lataamo now learns your real household consumption (excluding EV charging) progressively from the grid meter: exact `(weekday, hour)` median → clock-hour median across all days (after 1 day) → overall median (after just 1 hour / 4 samples), falling back to the manual setting only when no history exists yet.
+- **Hourly profile refresh & visibility in Settings:** Refreshes the learned profile hourly (and immediately during the first 24 hours), applies it to effective slot price calculations, and displays the learned baseload wattage (`~W`, samples, days) directly in **Settings → Solar**.
+
 ## 0.11.11
 - **Bundled Home Assistant Lovelace dashboard card (`custom:lataamo-card`):** Shipped directly inside the HACS integration (`custom_components/lataamo`) and auto-registered with Home Assistant's frontend—no manual Lovelace resource setup needed. Includes live charging status & power, battery SoC progress bar with charge limit marker, 1-tap mode switcher (`Off`, `Solar`, `Min+PV`, `Smart`, `Now`), session/price/solar metric tiles, departure planner toggle, expandable quick controls drawer (charge limit, max current, departure time, target, vehicle, phases), compact mode, visual card editor, and automatic FI/EN localization.
 

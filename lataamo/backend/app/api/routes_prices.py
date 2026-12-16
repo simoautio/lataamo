@@ -93,6 +93,7 @@ async def get_prices(request: Request) -> dict:
                 active_phases * settings.charger.max_current_a * settings.site.nominal_voltage_v / 1000,
                 settings,
                 s.feedin_price_c_kwh,
+                house_baseload_w=house_w,
             )
         slots_out.append(
             {

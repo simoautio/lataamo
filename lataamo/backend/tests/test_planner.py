@@ -109,3 +109,38 @@ def test_planner_soc_target_and_deadline_warning() -> None:
     assert plan.deadline_warning is True
     assert plan.is_current_slot_planned is True
     assert len(plan.selected_slot_starts) == 4
+
+
+def test_profiles_tiered_baseload_learning() -> None:
+    from app.core.prediction import Profiles
+
+    # Empty history falls back to manual baseload
+    empty = Profiles([], "UTC")
+    assert empty.expected_load(datetime(2026, 6, 15, 12, 0, tzinfo=UTC), 800.0) == 800.0
+    assert empty.summary() == {"learned_baseload_w": None, "baseload_samples": 0, "baseload_days": 0}
+
+    # 1 hour of samples (4 x 15 min) on Monday 10:00 -> uses overall median on every unseen weekday/hour
+    mon_10 = datetime(2026, 6, 15, 10, 0, tzinfo=UTC)  # Monday
+    rows = [(mon_10 + timedelta(minutes=15 * i), 450.0 + i * 20.0, None, None) for i in range(4)]
+    # Add 3 samples on Monday 18:00 (higher evening load: 1400W)
+    mon_18 = datetime(2026, 6, 15, 18, 0, tzinfo=UTC)
+    rows.extend((mon_18 + timedelta(minutes=15 * i), 1400.0, None, None) for i in range(3))
+    # Add 3 samples on Tuesday 18:00 (1600W) so Tuesday 18:00 has its own (weekday, hour) median
+    tue_18 = datetime(2026, 6, 16, 18, 0, tzinfo=UTC)
+    rows.extend((tue_18 + timedelta(minutes=15 * i), 1600.0, None, None) for i in range(3))
+
+    prof = Profiles(rows, "UTC")
+    # Tier 1: exact (weekday, hour) -> Tuesday 18:00 = 1600W
+    assert prof.expected_load(tue_18, 800.0) == 1600.0
+    # Tier 2: unseen weekday (Wednesday) at 18:00 -> hour median across Mon+Tue (1400,1400,1400,1600,1600,1600 -> 1500W)
+    wed_18 = datetime(2026, 6, 17, 18, 0, tzinfo=UTC)
+    assert prof.expected_load(wed_18, 800.0) == 1500.0
+    # Tier 3: unseen weekday & unseen hour (Wednesday 03:00) -> overall median (not manual 800W!)
+    wed_03 = datetime(2026, 6, 17, 3, 0, tzinfo=UTC)
+    assert prof.expected_load(wed_03, 800.0) == prof.demand_overall
+    assert prof.expected_load(wed_03, 800.0) != 800.0
+
+    summary = prof.summary()
+    assert summary["learned_baseload_w"] == round(prof.demand_overall)
+    assert summary["baseload_samples"] == 10
+    assert summary["baseload_days"] == 2

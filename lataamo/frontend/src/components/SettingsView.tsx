@@ -224,7 +224,7 @@ export function SettingsView({
       {tab === "price" && <PriceSection form={form} patch={patch} entities={haEntities} />}
       {tab === "solar" && (
         <div className="space-y-5">
-          <SolarSection form={form} patch={patch} entities={haEntities} />
+          <SolarSection form={form} patch={patch} entities={haEntities} snapshot={snapshot} />
           <BatterySection form={form} patch={patch} entities={haEntities} />
         </div>
       )}

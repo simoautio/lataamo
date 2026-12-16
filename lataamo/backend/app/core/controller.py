@@ -94,7 +94,7 @@ class ChargingController:
         )
 
         self.profiles = Profiles()
-        self._profile_day = None
+        self._profile_hour: datetime | None = None
         self._last_record = None
         self._schedule_change = ""
         self._measured_limit: int | None = None
@@ -389,7 +389,7 @@ class ChargingController:
             reconfigure = getattr(self.ocpp_driver, "reconfigure", None)
             if callable(reconfigure):
                 reconfigure()
-        self._profile_day = None
+        self._profile_hour = None
 
         if (
             new_settings.charger != old_charger
@@ -927,11 +927,12 @@ class ChargingController:
                 else 0.0
             )
 
-            if self._profile_day != now.date():
+            profile_hour = now.replace(minute=0, second=0, microsecond=0)
+            if self._profile_hour != profile_hour:
                 self.profiles = Profiles(
                     await self.repo.site_history(now - timedelta(days=28)), self.settings.site.timezone
                 )
-                self._profile_day = now.date()
+                self._profile_hour = profile_hour
             if (
                 not charger.vehicle_plugged
                 or self._last_snapshot
@@ -1024,6 +1025,11 @@ class ChargingController:
                     now, telemetry, charger, decision, current_price, session_kwh, plan
                 )
                 self._last_record = floor_to_slot(now)
+                if self.profiles.sample_count < 96:
+                    self.profiles = Profiles(
+                        await self.repo.site_history(now - timedelta(days=28)),
+                        self.settings.site.timezone,
+                    )
 
             if decision.state != decision.previous_state:
                 await self.repo.add_control_event(
@@ -1117,6 +1123,7 @@ class ChargingController:
                 plan=plan,
                 active_session=live_session,
                 savings_summary=self._savings_cache,
+                **self.profiles.summary(),
                 mqtt_connected=bool(self.mqtt_bridge and self.mqtt_bridge.connected),
                 ocpp_diagnostics=(
                     self.ocpp_driver.get_diagnostics()

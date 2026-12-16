@@ -144,12 +144,18 @@ def compute_effective_slot_price(
     charge_power_kw: float,
     settings: AppSettings,
     feedin_c: float = 0,
+    house_baseload_w: float | None = None,
 ) -> tuple[float, float]:
     if not settings.smart.solar_forecast_enabled or predicted_solar_w <= 0 or charge_power_kw <= 0:
         return round(grid_price_c_kwh, 3), 0.0
 
     adjusted_w = predicted_solar_w * settings.smart.solar_forecast_confidence
-    surplus_w = max(0.0, adjusted_w - settings.smart.expected_house_baseload_w)
+    baseload_w = (
+        settings.smart.expected_house_baseload_w
+        if house_baseload_w is None
+        else max(0.0, house_baseload_w)
+    )
+    surplus_w = max(0.0, adjusted_w - baseload_w)
     surplus_kw = min(surplus_w / 1000.0, charge_power_kw)
     if surplus_kw <= 0:
         return round(grid_price_c_kwh, 3), 0.0

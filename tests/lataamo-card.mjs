@@ -1,0 +1,145 @@
+import assert from "node:assert/strict";
+
+// Minimal DOM shim so the Lovelace card module can be exercised in Node without a browser.
+class FakeShadowRoot {
+  constructor() {
+    this.innerHTML = "";
+    this.activeElement = null;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  querySelector() {
+    return null;
+  }
+}
+
+globalThis.HTMLElement = class {
+  attachShadow() {
+    this.shadowRoot = new FakeShadowRoot();
+    return this.shadowRoot;
+  }
+};
+globalThis.window = {
+  customCards: [],
+  setTimeout,
+  clearTimeout,
+};
+globalThis.customElements = {
+  _map: new Map(),
+  get(name) {
+    return this._map.get(name);
+  },
+  define(name, ctor) {
+    this._map.set(name, ctor);
+  },
+};
+
+const { LataamoCard, resolveLataamoEntities, CARD_TAG } = await import(
+  "../custom_components/lataamo/frontend/lataamo-card.js"
+);
+
+// 1. Custom card registered in HA picker
+assert.equal(globalThis.customElements.get(CARD_TAG), LataamoCard);
+assert.equal(globalThis.window.customCards.length, 1);
+assert.equal(globalThis.window.customCards[0].type, "lataamo-card");
+
+// 2. Entity discovery via exact lataamo_key (even with custom renamed entity IDs)
+const hassTagged = {
+  locale: { language: "fi" },
+  calls: [],
+  callService(domain, service, data) {
+    this.calls.push({ domain, service, data });
+  },
+  states: {
+    "select.autotalli_tila": {
+      state: "smart",
+      attributes: { lataamo_key: "mode", options: ["off", "pv", "min_pv", "smart", "now"] },
+    },
+    "sensor.autotalli_state": { state: "charging", attributes: { lataamo_key: "control_state" } },
+    "binary_sensor.autotalli_plug": { state: "on", attributes: { lataamo_key: "vehicle_connected" } },
+    "binary_sensor.autotalli_chg": { state: "on", attributes: { lataamo_key: "charging" } },
+    "sensor.autotalli_power": { state: "11000", attributes: { lataamo_key: "ev_power_w" } },
+    "sensor.autotalli_amp": { state: "16", attributes: { lataamo_key: "offered_current_a" } },
+    "sensor.autotalli_soc": { state: "64", attributes: { lataamo_key: "vehicle_soc_pct" } },
+    "number.autotalli_limit": { state: "80", attributes: { lataamo_key: "limit_soc_pct" } },
+    "number.autotalli_maxa": { state: "16", attributes: { lataamo_key: "max_current_a", max: 16 } },
+    "sensor.autotalli_kwh": { state: "14.2", attributes: { lataamo_key: "session_energy_kwh" } },
+    "sensor.autotalli_sol_pct": { state: "38", attributes: { lataamo_key: "session_solar_share_pct" } },
+    "sensor.autotalli_cost": {
+      state: "0.68",
+      attributes: { lataamo_key: "session_cost_eur", unit_of_measurement: "EUR" },
+    },
+    "sensor.autotalli_price": { state: "4.8", attributes: { lataamo_key: "active_price_c_kwh" } },
+    "sensor.autotalli_solar": { state: "3400", attributes: { lataamo_key: "solar_power_w" } },
+    "switch.autotalli_plan": { state: "on", attributes: { lataamo_key: "planner_enabled" } },
+    "text.autotalli_dep": { state: "07:00", attributes: { lataamo_key: "planner_departure_time" } },
+    "number.autotalli_target": { state: "80", attributes: { lataamo_key: "planner_target_value" } },
+  },
+};
+
+const resolved = resolveLataamoEntities(hassTagged);
+assert.equal(resolved.mode, "select.autotalli_tila");
+assert.equal(resolved.ev_power_w, "sensor.autotalli_power");
+assert.equal(resolved.vehicle_soc_pct, "sensor.autotalli_soc");
+
+// 3. Suffix fallback discovery (MQTT / older integration without lataamo_key)
+const hassFallback = {
+  locale: { language: "en" },
+  states: {
+    "select.lataamo_charging_mode": {
+      state: "pv",
+      attributes: { options: ["off", "pv", "min_pv", "smart", "now"] },
+    },
+    "sensor.lataamo_controller_state": { state: "connected_standby", attributes: {} },
+    "sensor.lataamo_ev_charging_power": { state: "0", attributes: {} },
+    "sensor.lataamo_active_electricity_price": { state: "12.5", attributes: {} },
+    "sensor.lataamo_solar_power": { state: "2100", attributes: {} },
+  },
+};
+const fallbackIds = resolveLataamoEntities(hassFallback);
+assert.equal(fallbackIds.mode, "select.lataamo_charging_mode");
+assert.equal(fallbackIds.ev_power_w, "sensor.lataamo_ev_charging_power");
+assert.equal(fallbackIds.solar_power_w, "sensor.lataamo_solar_power");
+
+// 4. Render Mockup 1 in Finnish (active charging)
+const card = new LataamoCard();
+card.setConfig(LataamoCard.getStubConfig());
+card.hass = hassTagged;
+const htmlFi = card.shadowRoot.innerHTML;
+assert.match(htmlFi, /Ladataan/);
+assert.match(htmlFi, /11\.0 kW/);
+assert.match(htmlFi, /64%/);
+assert.match(htmlFi, /raja 80%/);
+assert.match(htmlFi, /14\.2 kWh/);
+assert.match(htmlFi, /0\.68 €/);
+assert.match(htmlFi, /4\.8 snt\/kWh/);
+assert.match(htmlFi, /38% osuus/);
+assert.match(htmlFi, /07:00/);
+assert.match(htmlFi, /data-mode="smart"[^>]*aria-pressed="true"/);
+
+// 5. Mode switch calls HA select.select_option
+card._selectMode("pv", resolved.mode);
+assert.equal(hassTagged.calls.length, 1);
+assert.deepEqual(hassTagged.calls[0], {
+  domain: "select",
+  service: "select_option",
+  data: { entity_id: "select.autotalli_tila", option: "pv" },
+});
+clearTimeout(card._pendingTimer);
+
+// 6. Compact mode hides metrics & footer
+card.setConfig({ title: "Lataamo", compact: true });
+assert.doesNotMatch(card.shadowRoot.innerHTML, /class="metrics"/);
+assert.doesNotMatch(card.shadowRoot.innerHTML, /class="footer"/);
+assert.equal(card.getCardSize(), 3);
+
+// 7. English rendering on fallback entities
+const cardEn = new LataamoCard();
+cardEn.setConfig({ title: "Lataamo" });
+cardEn.hass = hassFallback;
+assert.match(cardEn.shadowRoot.innerHTML, /Standby/);
+assert.match(cardEn.shadowRoot.innerHTML, /12\.5 c\/kWh/);
+assert.match(cardEn.shadowRoot.innerHTML, /Solar/);
+
+console.log("lataamo-card tests OK");

@@ -31,6 +31,10 @@ class LataamoEntity(CoordinatorEntity):
     def value(self):
         return self.coordinator.data["state"].get(self.key)
 
+    @property
+    def extra_state_attributes(self):
+        return {"lataamo_key": self.key}
+
 
 def setup(platform, entity_class):
     async def async_setup_entry(hass, entry, async_add_entities):

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.11
+- **Bundled Home Assistant Lovelace dashboard card (`custom:lataamo-card`):** Shipped directly inside the HACS integration (`custom_components/lataamo`) and auto-registered with Home Assistant's frontend—no manual Lovelace resource setup needed. Includes live charging status & power, battery SoC progress bar with charge limit marker, 1-tap mode switcher (`Off`, `Solar`, `Min+PV`, `Smart`, `Now`), session/price/solar metric tiles, departure planner toggle, expandable quick controls drawer (charge limit, max current, departure time, target, vehicle, phases), compact mode, visual card editor, and automatic FI/EN localization.
+
 ## 0.11.10
 - **Partial solar charging support (`min_solar_share_pct`):** Added a **Minimum solar share at start (%)** setting (25–100%, with 50/60/75/100% quick presets and live kW breakdown) under **Settings → Solar**. Lets 3-phase chargers (6 A / 4.1 kW minimum) start PV charging and negative-export absorption when a smaller PV array covers most of the minimum current, topping up only the gap from the grid and tracking pure solar once surplus exceeds 6 A.
 

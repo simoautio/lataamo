@@ -1,6 +1,7 @@
 {
   "domain": "lataamo",
   "name": "Lataamo",
+  "after_dependencies": ["frontend", "http"],
   "codeowners": ["@simoautio"],
   "config_flow": true,
   "documentation": "https://github.com/simoautio/lataamo#native-home-assistant-integration",
@@ -8,5 +9,5 @@
   "iot_class": "local_polling",
   "issue_tracker": "https://github.com/simoautio/lataamo/issues",
   "requirements": [],
-  "version": "0.11.10"
+  "version": "0.11.11"
 }

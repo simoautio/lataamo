@@ -3,6 +3,7 @@
 import base64
 import logging
 from datetime import timedelta
+from pathlib import Path
 
 from aiohttp import ClientError, ClientTimeout
 from homeassistant.const import Platform
@@ -11,6 +12,8 @@ from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
 
 DOMAIN = "lataamo"
+CARD_URL = "/lataamo/lataamo-card.js"
+CARD_PATH = Path(__file__).parent / "frontend" / "lataamo-card.js"
 PLATFORMS = [
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
@@ -69,6 +72,26 @@ class Coordinator(DataUpdateCoordinator):
         await self.async_refresh()
 
 
+async def _async_register_card(hass, version: str = "1") -> None:
+    """Serve and auto-register the bundled Lovelace dashboard card when HA frontend is active."""
+    store = hass.data.setdefault(DOMAIN, {})
+    if store.get("card_registered"):
+        return
+    if getattr(hass, "http", None) is None:
+        return
+    try:
+        from homeassistant.components.frontend import add_extra_js_url
+        from homeassistant.components.http import StaticPathConfig
+    except ImportError:
+        return
+
+    await hass.http.async_register_static_paths(
+        [StaticPathConfig(CARD_URL, str(CARD_PATH), False)]
+    )
+    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    store["card_registered"] = True
+
+
 async def async_setup_entry(hass, entry):
     coordinator = Coordinator(
         hass,
@@ -80,6 +103,7 @@ async def async_setup_entry(hass, entry):
     )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
+    await _async_register_card(hass, str(coordinator.data.get("version") or "1"))
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

@@ -54,6 +54,12 @@ try {
   const flat = render(slots(() => 6));
   assert.match(flat, /All known prices are identical/);
 
+  const fixedFlat = renderToStaticMarkup(createElement(PriceBars, {
+    prices: { timezone: "Europe/Helsinki", price_source: "fixed", slots: slots(() => 15), currency: "EUR", today_solar_kwh: 0, tomorrow_solar_kwh: 0 },
+    plan: null,
+  }));
+  assert.doesNotMatch(fixedFlat, /All known prices are identical/);
+
   const none = render(slots(() => 6, { knownHours: 0 }));
   assert.match(none, /No price data received/);
   assert.doesNotMatch(none, /Cheapest/);

@@ -8,8 +8,6 @@ import type { AppSettings } from "../../types/api";
 export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
   const { t } = useI18n();
   const ha = form.home_assistant;
-  const tf = form.tariff;
-  const spot = tf.feedin_mode === "spot";
 
   return (
     <Card title={t.settings.sections.solar.title} purpose={t.settings.sections.solar.purpose}>
@@ -24,23 +22,9 @@ export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
         <EntityPicker {...t.fields.forecastTomorrow} value={ha.solar_forecast_tomorrow_entity} entities={entities}
           categories={["solar_forecast"]} placeholder="sensor.solcast_pv_forecast_forecast_tomorrow"
           onChange={(v) => patch("home_assistant", { solar_forecast_tomorrow_entity: v })} />
-        <Field {...t.fields.feedinMode}>
-          <select value={tf.feedin_mode} className={inputCls}
-            onChange={(e) => patch("tariff", { feedin_mode: e.target.value as "fixed" | "spot" })}>
-            <option value="spot">{t.settings.solar.feedinSpot}</option>
-            <option value="fixed">{t.settings.solar.feedinFixed}</option>
-          </select>
-        </Field>
-        <Field {...(spot ? t.fields.feedinDeduction : t.fields.feedinFixed)}>
-          <NumberField step="0.05" min={spot ? 0 : -50} max={spot ? 20 : 100}
-            value={spot ? tf.feedin_deduction_c : tf.feedin_fixed_c} className={inputCls}
-            onChange={(v) => patch("tariff", spot ? { feedin_deduction_c: v } : { feedin_fixed_c: v })} />
-        </Field>
       </div>
       {!wizard && (
         <>
-          <CheckField {...t.fields.absorbNegative} checked={tf.smart_feedin_negative_price}
-            onChange={(v) => patch("tariff", { smart_feedin_negative_price: v })} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field {...t.fields.forecastConfidence}>
               <NumberField step="0.05" min={0.1} max={1} value={form.smart.solar_forecast_confidence}

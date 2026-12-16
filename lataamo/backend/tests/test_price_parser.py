@@ -220,3 +220,39 @@ def test_parse_porssisahko_and_unaligned_15min_timestamps() -> None:
     assert slots[0].slot_start == datetime(2026, 12, 15, 20, 0, tzinfo=UTC)
     assert slots[1].slot_start == datetime(2026, 12, 15, 20, 15, tzinfo=UTC)
     assert [s.spot_price_c_kwh for s in slots] == [5.2, 7.8]
+
+
+def test_generate_fixed_price_slots_day_night_vat_and_selling() -> None:
+    from app.integrations.price_parser import generate_fixed_price_slots
+
+    tariff = TariffSettings(
+        price_source="fixed",
+        fixed_price_day_c=10.0,
+        fixed_price_night_c=6.0,
+        fixed_price_includes_vat=False,
+        vat_percent=25.0,
+        supplier_margin_c=0.45,  # must NOT be added on fixed contracts
+        grid_transfer_day_c=4.0,
+        grid_transfer_night_c=2.0,
+        night_start_hour=22,
+        night_end_hour=7,
+        electricity_tax_c=2.5,
+        feedin_mode="fixed",
+        feedin_fixed_c=4.2,
+    )
+    now = datetime(2026, 12, 15, 10, 0, tzinfo=UTC)  # 12:00 EET (day)
+    slots = generate_fixed_price_slots(now, tariff, "Europe/Helsinki")
+    assert len(slots) >= 96 * 3
+    by_start = {s.slot_start: s for s in slots}
+
+    day_slot = by_start[datetime(2026, 12, 15, 10, 0, tzinfo=UTC)]  # 12:00 EET
+    assert day_slot.source == "fixed"
+    assert day_slot.spot_price_c_kwh == 12.5  # 10.0 * 1.25
+    assert day_slot.fees_c_kwh == 6.5  # 4.0 transfer + 2.5 tax (no 0.45 spot margin)
+    assert day_slot.total_price_c_kwh == 19.0
+    assert day_slot.feedin_price_c_kwh == 4.2
+
+    night_slot = by_start[datetime(2026, 12, 15, 21, 0, tzinfo=UTC)]  # 23:00 EET
+    assert night_slot.spot_price_c_kwh == 7.5  # 6.0 * 1.25
+    assert night_slot.fees_c_kwh == 4.5  # 2.0 transfer + 2.5 tax
+    assert night_slot.total_price_c_kwh == 12.0

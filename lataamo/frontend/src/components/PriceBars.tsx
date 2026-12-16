@@ -130,6 +130,7 @@ export function PriceBars({
     : null;
   const hasEstimates = allKnownSlots.length < prices.slots.length;
   const flat =
+    prices.price_source !== "fixed" &&
     allKnownSlots.length >= 24 &&
     Math.max(...allKnownSlots.map((s) => s.total_price_c_kwh)) -
       Math.min(...allKnownSlots.map((s) => s.total_price_c_kwh)) <

@@ -112,6 +112,7 @@ async def get_prices(request: Request) -> dict:
     return {
         "currency": settings.tariff.currency,
         "timezone": settings.site.timezone,
+        "price_source": settings.tariff.price_source,
         "solar_forecast_enabled": settings.smart.solar_forecast_enabled,
         "today_solar_kwh": round(today_solar_kwh, 1),
         "tomorrow_solar_kwh": round(tomorrow_solar_kwh, 1),

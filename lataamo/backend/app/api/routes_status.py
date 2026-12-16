@@ -242,6 +242,8 @@ async def diagnostics_report(request: Request) -> dict:
     price_desc = (
         f"nordpool ({settings.tariff.nordpool_area})"
         if settings.tariff.price_source == "nordpool"
+        else f"fixed ({settings.tariff.fixed_price_day_c}/{settings.tariff.fixed_price_night_c} c)"
+        if settings.tariff.price_source == "fixed"
         else f"ha ({settings.home_assistant.price_entity or 'none'})"
     )
     lines = [

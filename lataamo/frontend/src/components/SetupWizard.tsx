@@ -186,19 +186,24 @@ export function SetupWizard({ snapshot, onDone }: {
         ? realCharger(form) ? ["warn", r.noMeter] : ["unused", r.noMeterUnused]
         : ["ok", r.gridOk];
     const h = form.home_assistant;
-    const directNordpool = (form.tariff.price_source ?? "nordpool") === "nordpool";
+    const priceSource = form.tariff.price_source ?? "nordpool";
+    const priceConfigured = priceSource !== "home_assistant" || Boolean(h.price_entity);
+    const priceReason =
+      priceSource === "nordpool"
+        ? `Nord Pool · ${form.tariff.nordpool_area || "FI"}`
+        : priceSource === "fixed"
+          ? `${t.settings.price.sourceFixed} · ${(form.tariff.fixed_price_day_c ?? 8).toFixed(1)} ${t.energy.priceUnit}`
+          : h.price_entity
+            ? r.priceOk
+            : r.priceMissing;
     return [
       { key: "charger", to: 1, status: charger[0], reason: charger[1] },
       { key: "grid", to: 2, status: grid[0], reason: grid[1] },
       {
         key: "price",
         to: 3,
-        status: directNordpool || h.price_entity ? "ok" : "warn",
-        reason: directNordpool
-          ? `Nord Pool · ${form.tariff.nordpool_area || "FI"}`
-          : h.price_entity
-            ? r.priceOk
-            : r.priceMissing,
+        status: priceConfigured ? "ok" : "warn",
+        reason: priceReason,
       },
       { key: "solar", to: 4, status: h.solar_power_entity ? "ok" : "unused", reason: h.solar_power_entity ? r.solarOk : r.solarNone },
       {

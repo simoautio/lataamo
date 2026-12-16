@@ -44,7 +44,10 @@ from app.drivers.base import ChargerDriver
 from app.drivers.mock import MockChargerDriver
 from app.integrations.ha_client import HomeAssistantClient
 from app.integrations.nordpool_client import NordPoolClient
-from app.integrations.price_parser import generate_demo_price_slots
+from app.integrations.price_parser import (
+    generate_demo_price_slots,
+    generate_fixed_price_slots,
+)
 from app.integrations.supervisor import apply_supervisor_autoconfig
 
 logger = logging.getLogger(__name__)
@@ -97,6 +100,7 @@ class ChargingController:
         self._measured_limit: int | None = None
         self._underpowered_since: datetime | None = None
         self._price_slots: list[PriceSlot] = []
+        self._spot_feedin_by_slot: dict[datetime, float] = {}
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
         self._plugged_driver: ChargerDriver | None = None
@@ -155,27 +159,41 @@ class ChargingController:
         self.trigger_tick()
 
     async def _on_prices_updated(self, slots: list[PriceSlot]) -> None:
+        if self.settings.tariff.price_source == "fixed":
+            self._spot_feedin_by_slot = {s.slot_start: s.feedin_price_c_kwh for s in slots}
+            await self._reload_price_cache()
+            self.trigger_tick()
+            return
         await self.repo.upsert_price_slots(slots)
         await self._reload_price_cache()
         self.trigger_tick()
 
     async def _reload_price_cache(self) -> None:
         now = self.clock.now()
+        if self.demo:
+            demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
+            self._price_slots = demo
+            return
+        if self.settings.tariff.price_source == "fixed":
+            self._price_slots = generate_fixed_price_slots(
+                now,
+                self.settings.tariff,
+                self.settings.site.timezone,
+                self._spot_feedin_by_slot,
+            )
+            return
         start = floor_to_slot(now) - timedelta(hours=24)
         end = floor_to_slot(now) + timedelta(hours=48)
         cached = await self.repo.get_price_slots(start, end)
         use_live = (
             self.settings.tariff.price_source == "nordpool"
             or self.settings.home_assistant.enabled
-        ) and not self.demo
+        )
         self._price_slots = (
-            [s for s in cached if s.source != "demo_nordpool"]
+            [s for s in cached if s.source not in ("demo_nordpool", "fixed")]
             if use_live
             else []
         )
-        if self.demo:
-            demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
-            self._price_slots = demo
 
     async def start(self) -> None:
         self.settings = await self.repo.load_settings()
@@ -396,10 +414,17 @@ class ChargingController:
                 or old_zone != new_settings.site.timezone
                 or new_settings.home_assistant.price_entity != old_ha.price_entity
             ):
+                self._spot_feedin_by_slot = {}
                 await self.repo.clear_price_slots()
-            if self.demo:
+            if self.demo or new_settings.tariff.price_source == "fixed":
                 await self._reload_price_cache()
-            elif new_settings.tariff.price_source == "nordpool":
+            if not self.demo and (
+                new_settings.tariff.price_source == "nordpool"
+                or (
+                    new_settings.tariff.price_source == "fixed"
+                    and new_settings.tariff.feedin_mode == "spot"
+                )
+            ):
                 self.nordpool_client.trigger_refresh()
 
         self.trigger_tick()
@@ -886,6 +911,14 @@ class ChargingController:
             if current_price is None and self.demo:
                 demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
                 self._price_slots = demo
+                current_price = self._current_price_slot(now)
+            elif current_price is None and self.settings.tariff.price_source == "fixed":
+                self._price_slots = generate_fixed_price_slots(
+                    now,
+                    self.settings.tariff,
+                    self.settings.site.timezone,
+                    self._spot_feedin_by_slot,
+                )
                 current_price = self._current_price_slot(now)
 
             session_kwh = (

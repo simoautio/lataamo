@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.11.8
+- **Redesigned Settings → Electricity price into three clean sections:**
+  1. **Contract & buying price:** One-click switch between **Spot (Nord Pool 15 min)**, **Fixed price** (single rate or day/night, with optional VAT on top), and **Home Assistant sensor**, with VAT (ALV %) and buying margin right up front plus a live price breakdown preview.
+  2. **Grid transfer & electricity tax:** Day/night transfer rates, night hours, and electricity tax.
+  3. **Selling & solar export:** Moved export pricing out of Solar into its own dedicated card with spot selling margin (`spot ex-VAT − selling margin`), fixed export price, negative-price EV charging, and a live sell-price preview.
+- **Fixed-price contract support:** Fixed contracts generate 15-minute slots directly without adding the spot supplier margin, still support spot-linked solar export when desired, and no longer show a false "all prices are identical" warning on the dashboard price chart.
+
 ## 0.11.7
 - **Direct 15-minute Nord Pool integration.** Lataamo now fetches 15-minute day-ahead prices directly from Nord Pool (`FI`, `SE1`–`SE4`, `NO1`–`NO5`, `DK1`–`DK2`, `EE`, `LV`, `LT`, `DE-LU`, `NL`, `BE`, `FR`, `AT`, `PL`) with no Home Assistant price sensor or API key required. VAT, transfer, tax, and margin are applied automatically. Home Assistant price sensors remain available as an option in **Settings → Electricity price** and now also support `porssisahko.net` (`startDate`/`endDate`), `Tibber`, `energidataservice`, `spotprices2ha` (`raw`), and sub-second timestamp alignment.
 - **15-minute price chart on the dashboard.** The electricity price card now shows a **15 min (24 h, 96 bars)** view automatically whenever 15-minute prices are available, with a toggle to switch to the **48 h (hourly)** overview.

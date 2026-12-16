@@ -289,6 +289,7 @@ export interface LiveSnapshot {
 export interface PricesResponse {
   currency: string;
   timezone: string;
+  price_source?: "nordpool" | "home_assistant" | "fixed";
   solar_forecast_enabled?: boolean;
   today_solar_kwh: number;
   tomorrow_solar_kwh: number;
@@ -348,8 +349,11 @@ export interface AppSettings {
     poll_fallback_s: number;
   };
   tariff: {
-    price_source: "nordpool" | "home_assistant";
+    price_source: "nordpool" | "home_assistant" | "fixed";
     nordpool_area: string;
+    fixed_price_day_c: number;
+    fixed_price_night_c: number;
+    fixed_price_includes_vat: boolean;
     currency: string;
     vat_percent: number;
     ha_price_includes_vat: boolean;

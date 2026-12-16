@@ -126,9 +126,15 @@ class NordPoolClient:
         resp.raise_for_status()
         return parse_nordpool_day_ahead(resp.json(), area, tariff, tz_name)
 
+    def _needs_nordpool(self, settings: AppSettings) -> bool:
+        return settings.tariff.price_source == "nordpool" or (
+            settings.tariff.price_source == "fixed"
+            and settings.tariff.feedin_mode == "spot"
+        )
+
     async def fetch_now(self) -> list[PriceSlot]:
         settings = self._get_settings()
-        if settings.tariff.price_source != "nordpool" or self._is_demo():
+        if not self._needs_nordpool(settings) or self._is_demo():
             return []
         now = self._now()
         tz = ZoneInfo(settings.site.timezone)
@@ -194,7 +200,7 @@ class NordPoolClient:
         while not self._stop.is_set():
             self._wake.clear()
             settings = self._get_settings()
-            if settings.tariff.price_source == "nordpool" and not self._is_demo():
+            if self._needs_nordpool(settings) and not self._is_demo():
                 try:
                     await self.fetch_now()
                 except asyncio.CancelledError:

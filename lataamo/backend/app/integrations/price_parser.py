@@ -17,14 +17,21 @@ def _is_night_hour(local_hour: int, night_start: int, night_end: int) -> bool:
     return False
 
 
-def compute_fees_c_kwh(slot_start_utc: datetime, tariff: TariffSettings, tz_name: str) -> float:
+def compute_fees_c_kwh(
+    slot_start_utc: datetime,
+    tariff: TariffSettings,
+    tz_name: str,
+    *,
+    include_margin: bool = True,
+) -> float:
     local_dt = slot_start_utc.astimezone(ZoneInfo(tz_name))
     transfer = (
         tariff.grid_transfer_night_c
         if _is_night_hour(local_dt.hour, tariff.night_start_hour, tariff.night_end_hour)
         else tariff.grid_transfer_day_c
     )
-    return round(transfer + tariff.electricity_tax_c + tariff.supplier_margin_c, 4)
+    margin = tariff.supplier_margin_c if include_margin else 0.0
+    return round(transfer + tariff.electricity_tax_c + margin, 4)
 
 
 def _unit_scale(unit_hint: str, tariff: TariffSettings, attrs: dict[str, Any]) -> float:
@@ -323,6 +330,50 @@ def parse_ha_price_entity(
     for s in slots:
         by_start[s.slot_start] = s
     return [by_start[k] for k in sorted(by_start)]
+
+
+def generate_fixed_price_slots(
+    now_utc: datetime,
+    tariff: TariffSettings,
+    tz_name: str,
+    spot_feedin_by_slot: dict[datetime, float] | None = None,
+) -> list[PriceSlot]:
+    """Generate 15-minute PriceSlots for a fixed-price electricity contract (day/night supported)."""
+    tz = ZoneInfo(tz_name)
+    local_today = now_utc.astimezone(tz).date()
+    start_local = datetime.combine(local_today - timedelta(days=1), time(0, 0), tzinfo=tz)
+    end_local = datetime.combine(local_today + timedelta(days=3), time(0, 0), tzinfo=tz)
+    cursor = start_local.astimezone(UTC)
+    end_utc = end_local.astimezone(UTC)
+    step = timedelta(minutes=SLOT_MINUTES)
+    vat_factor = 1.0 if tariff.fixed_price_includes_vat else 1.0 + (tariff.vat_percent / 100.0)
+    slots: list[PriceSlot] = []
+    while cursor < end_utc:
+        local_dt = cursor.astimezone(tz)
+        night = _is_night_hour(local_dt.hour, tariff.night_start_hour, tariff.night_end_hour)
+        raw_energy = tariff.fixed_price_night_c if night else tariff.fixed_price_day_c
+        energy_c = round(raw_energy * vat_factor, 3)
+        # Fixed contracts bundle supplier margin into the fixed energy rate.
+        fees = compute_fees_c_kwh(cursor, tariff, tz_name, include_margin=False)
+        if tariff.feedin_mode == "fixed":
+            feedin_c = round(tariff.feedin_fixed_c, 3)
+        elif spot_feedin_by_slot and cursor in spot_feedin_by_slot:
+            feedin_c = spot_feedin_by_slot[cursor]
+        else:
+            feedin_c = compute_feedin_c_kwh(energy_c, tariff)
+        slots.append(
+            PriceSlot(
+                slot_start=cursor,
+                slot_end=cursor + step,
+                spot_price_c_kwh=energy_c,
+                fees_c_kwh=round(fees, 3),
+                total_price_c_kwh=round(energy_c + fees, 3),
+                feedin_price_c_kwh=feedin_c,
+                source="fixed",
+            )
+        )
+        cursor += step
+    return slots
 
 
 def generate_demo_price_slots(

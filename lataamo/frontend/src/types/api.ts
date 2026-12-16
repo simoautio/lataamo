@@ -68,7 +68,8 @@ export interface PriceSlot {
   effective_price_c_kwh?: number;
   known?: boolean;
   planned_w?: number;
-  house_w?: number;
+  planned_solar_w?: number;
+  house_w?: number | null;
   battery_soc?: number | null;
   vehicle_soc?: number | null;
   predicted_solar_w?: number;

@@ -5,7 +5,8 @@ import { createServer } from "vite";
 
 const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false } });
 try {
-  const { PriceBars } = await server.ssrLoadModule("/src/components/PriceBars.tsx");
+  const { PriceBars, PlanAheadChart, buildHourlyBuckets, buildQuarterBuckets } =
+    await server.ssrLoadModule("/src/components/PriceBars.tsx");
   const start = Date.parse("2026-12-15T00:00:00Z");
   const slots = (price, { knownHours = 48, planned = [] } = {}) =>
     Array.from({ length: 192 }, (_, k) => {
@@ -66,6 +67,93 @@ try {
 
   const withDeparture = render(slots((h) => 10 + h), { departure_at: new Date(start + 20 * 3_600_000).toISOString() });
   assert.match(withDeparture, /border-rose-500/);
+
+  // Basic price-only payload collapses Band 2 so simple setups stay uncluttered.
+  assert.doesNotMatch(real, /data-power-band="true"/);
+
+  // Unified Plan Ahead payload renders Band 2 with solar, planned EV power (solar + grid), house, and SoC.
+  const richSlots = Array.from({ length: 192 }, (_, k) => {
+    const hour = Math.floor(k / 4);
+    const solarW = hour >= 9 && hour <= 15 ? 4500 : 0;
+    const houseW = 800 + (hour % 4) * 150;
+    const isCharging = hour >= 10 && hour <= 12;
+    const plannedW = isCharging ? 7400 : 0;
+    const plannedSolarW = isCharging ? Math.min(plannedW, Math.max(0, solarW - houseW)) : 0;
+    const soc = hour < 10 ? 40 : hour <= 12 ? 40 + (hour - 9) * 12 : 76;
+    return {
+      slot_start: new Date(start + k * 900_000).toISOString(),
+      slot_end: new Date(start + (k + 1) * 900_000).toISOString(),
+      spot_price_c_kwh: 6 + (k % 8),
+      fees_c_kwh: 5,
+      total_price_c_kwh: 11 + (k % 8),
+      feedin_price_c_kwh: 5 + (k % 8),
+      known: true,
+      is_planned: isCharging,
+      is_current: k === 0,
+      predicted_solar_w: solarW,
+      house_w: houseW,
+      planned_w: plannedW,
+      planned_solar_w: plannedSolarW,
+      vehicle_soc: soc,
+      battery_soc: 55 + (hour % 6),
+    };
+  });
+
+  const hourly = buildHourlyBuckets(richSlots);
+  assert.equal(hourly.length, 48);
+  assert.equal(hourly[10].solarKw, 4.5);
+  assert.equal(hourly[10].plannedKw, 7.4);
+  assert.ok(hourly[10].plannedSolarKw > 3 && hourly[10].plannedGridKw > 3);
+  assert.equal(hourly[10].vehicleSoc, 52);
+
+  const quarter = buildQuarterBuckets(richSlots);
+  assert.equal(quarter.length, 96);
+  assert.equal(quarter[40].plannedKw, 7.4);
+
+  const richHtml = renderToStaticMarkup(createElement(PlanAheadChart, {
+    prices: {
+      timezone: "Europe/Helsinki",
+      slots: richSlots,
+      currency: "EUR",
+      solar_forecast_enabled: true,
+      today_solar_kwh: 24.5,
+      tomorrow_solar_kwh: 18.2,
+    },
+    plan: {
+      departure_at: new Date(start + 16 * 3_600_000).toISOString(),
+      target_type: "soc",
+      target_value: 80,
+    },
+    targetSocPct: 80,
+  }));
+  assert.match(richHtml, /data-power-band="true"/);
+  assert.match(richHtml, /data-series="solar"/);
+  assert.match(richHtml, /data-series="planned-power"/);
+  assert.match(richHtml, /data-series="house"/);
+  assert.match(richHtml, /data-series="vehicle-soc"/);
+  assert.match(richHtml, /data-series="battery-soc"/);
+  assert.match(richHtml, /Plan ahead, 24 h \(15 min\)/);
+  assert.match(richHtml, /Solar charging/);
+  assert.match(richHtml, /data-layer-toggle="solar"/);
+  assert.match(richHtml, /data-layer-toggle="soc"/);
+
+  // Embedded modal mode omits evcc-card chrome and respects defaultResolution="1h".
+  const embeddedHtml = renderToStaticMarkup(createElement(PlanAheadChart, {
+    prices: {
+      timezone: "Europe/Helsinki",
+      slots: richSlots,
+      currency: "EUR",
+      solar_forecast_enabled: true,
+      today_solar_kwh: 24.5,
+      tomorrow_solar_kwh: 18.2,
+    },
+    plan: null,
+    embedded: true,
+    defaultResolution: "1h",
+  }));
+  assert.doesNotMatch(embeddedHtml, /evcc-card/);
+  assert.equal(embeddedHtml.match(/data-bar="true"/g).length, 48);
+  assert.match(embeddedHtml, /Plan ahead, 48 h/);
 } finally {
   await server.close();
 }

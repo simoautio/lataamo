@@ -1,7 +1,7 @@
 import { Sun, TrendingDown, Zap } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
-import { PriceScheduleChart } from "../PriceScheduleChart";
+import { PlanAheadChart } from "../PlanAheadChart";
 import type { LiveSnapshot, PricesResponse } from "../../types/api";
 
 export function ForecastModal({
@@ -96,7 +96,24 @@ export function ForecastModal({
           </div>
         </div>
 
-        <PriceScheduleChart prices={prices} compact />
+        {prices && prices.slots.length > 0 ? (
+          <PlanAheadChart
+            prices={prices}
+            plan={snapshot.plan}
+            embedded
+            defaultResolution="1h"
+            targetSocPct={
+              snapshot.plan?.target_type === "soc"
+                ? snapshot.plan.target_value
+                : (snapshot.active_vehicle?.limit_soc_pct ??
+                  snapshot.telemetry.vehicle_target_soc_pct)
+            }
+          />
+        ) : (
+          <div className="evcc-inset flex h-44 items-center justify-center rounded-xl text-xs text-[var(--evcc-muted)]">
+            {fi ? "Hinta- tai ennustetietoja ei ole vielä saatavilla." : "No price or forecast data available yet."}
+          </div>
+        )}
       </div>
     </ModalShell>
   );

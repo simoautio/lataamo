@@ -70,15 +70,20 @@ async def get_prices(request: Request) -> dict:
                 else 0,
             )
         predicted_solar_w = solar.get(st, 0)
+        house_w = house.get(st)
         amps = plan.amps_by_slot.get(st, 0) if plan else 0
-        if plan and soc is not None:
+        planned_w = amps * active_phases * settings.site.nominal_voltage_v
+        solar_surplus_w = max(0.0, float(predicted_solar_w) - float(house_w or 0.0))
+        planned_solar_w = min(float(planned_w), solar_surplus_w)
+        vehicle_capacity = settings.get_active_vehicle().capacity_kwh
+        if plan and soc is not None and vehicle_capacity > 0:
             soc = min(
-                100,
+                100.0,
                 soc
                 + plan.energy_by_slot.get(st, 0)
                 * settings.smart.charging_efficiency
                 * 100
-                / settings.get_active_vehicle().capacity_kwh,
+                / vehicle_capacity,
             )
         eff_price_c = plan.effective_price_by_slot.get(st) if plan else None
         if eff_price_c is None:
@@ -101,10 +106,11 @@ async def get_prices(request: Request) -> dict:
                 "predicted_solar_w": round(predicted_solar_w, 1),
                 "is_planned": bool(amps),
                 "known": known,
-                "house_w": house.get(st),
+                "house_w": round(house_w, 1) if house_w is not None else None,
                 "battery_soc": battery.get(st),
-                "vehicle_soc": soc,
-                "planned_w": amps * active_phases * settings.site.nominal_voltage_v,
+                "vehicle_soc": round(soc, 1) if soc is not None else None,
+                "planned_w": round(planned_w, 1),
+                "planned_solar_w": round(planned_solar_w, 1),
                 "is_current": st == floor_to_slot(now),
             }
         )

@@ -16,7 +16,7 @@ import {
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
 import { PlanPanel } from "./components/PlanPanel";
-import { PriceBars } from "./components/PriceBars";
+import { PlanAheadChart } from "./components/PlanAheadChart";
 import { LoadpointCard } from "./components/LoadpointCard";
 import { SessionHistory } from "./components/SessionHistory";
 import { SetupWizard } from "./components/SetupWizard";
@@ -353,7 +353,16 @@ export default function App() {
               onOpenPlanModal={() => setModal("plan")}
             />
             {prices && prices.slots.length > 0 && (
-              <PriceBars prices={prices} plan={snapshot.plan} />
+              <PlanAheadChart
+                prices={prices}
+                plan={snapshot.plan}
+                targetSocPct={
+                  snapshot.plan?.target_type === "soc"
+                    ? snapshot.plan.target_value
+                    : (snapshot.active_vehicle?.limit_soc_pct ??
+                      snapshot.telemetry.vehicle_target_soc_pct)
+                }
+              />
             )}
           </div>
         )}

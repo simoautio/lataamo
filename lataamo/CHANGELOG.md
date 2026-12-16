@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.9
+- **Unified Plan Ahead chart on the dashboard and Forecast modal:** Combines electricity prices, planned EV charging windows & power (split into solar-covered vs grid-covered charging), solar production forecast, house load, and projected EV / home battery SoC trajectories into one synchronized two-band timeline.
+- **Interactive scrubbing & clean auto-collapsing layers:** Hovering or touch-dragging across either band updates a single slot readout strip (price breakdown, export rate, charging kW, solar kW, house kW, and SoC %), with layer chips (`Solar`, `House`, `SoC`, `Export`), `15 min` (24 h) / `48 h` toggle, departure deadline marker, and automatic collapse of the power band when no forward power/solar/SoC data is configured.
+
 ## 0.11.8
 - **Redesigned Settings → Electricity price into three clean sections:**
   1. **Contract & buying price:** One-click switch between **Spot (Nord Pool 15 min)**, **Fixed price** (single rate or day/night, with optional VAT on top), and **Home Assistant sensor**, with VAT (ALV %) and buying margin right up front plus a live price breakdown preview.

@@ -6,8 +6,15 @@ import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings } from "../../types/api";
 
 export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const fi = lang === "fi";
   const ha = form.home_assistant;
+  const sharePct = form.control.min_solar_share_pct ?? 100;
+  const phases = form.charger.phases_configured || form.charger.default_phases || 3;
+  const minA = form.charger.min_current_a || 6;
+  const minKw = (minA * phases * (form.site.nominal_voltage_v || 230)) / 1000;
+  const solarNeedKw = minKw * (sharePct / 100);
+  const maxGridKw = Math.max(0, minKw - solarNeedKw);
 
   return (
     <Card title={t.settings.sections.solar.title} purpose={t.settings.sections.solar.purpose}>
@@ -25,6 +32,52 @@ export function SolarSection({ form, patch, entities, wizard }: SectionProps) {
       </div>
       {!wizard && (
         <>
+          <div className="evcc-inset space-y-2.5 rounded-xl p-3.5">
+            <Field {...t.fields.minSolarShare}>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-24">
+                  <NumberField
+                    step="5"
+                    min={25}
+                    max={100}
+                    value={sharePct}
+                    onChange={(v) =>
+                      patch("control", {
+                        min_solar_share_pct: Math.round(Math.min(100, Math.max(25, v))),
+                      })
+                    }
+                    className={inputCls}
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {[50, 60, 75, 100].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => patch("control", { min_solar_share_pct: preset })}
+                      className={`rounded-lg border px-2.5 py-1 text-caption font-semibold tabular-nums transition ${
+                        sharePct === preset
+                          ? "border-emerald-500/60 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+                          : "border-[var(--evcc-border)] text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+                      }`}
+                    >
+                      {preset}%
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </Field>
+            <p className="text-caption text-[var(--evcc-muted)] tabular-nums">
+              {sharePct >= 100
+                ? fi
+                  ? `Käynnistyy ${minA} A:lla (${minKw.toFixed(1)} kW) vasta kun koko teho saadaan auringosta (≥ ${minKw.toFixed(1)} kW).`
+                  : `Starts at ${minA} A (${minKw.toFixed(1)} kW) only when 100% covered by solar (≥ ${minKw.toFixed(1)} kW).`
+                : fi
+                  ? `Käynnistyy ${minA} A:lla (${minKw.toFixed(1)} kW), kun aurinkoylijäämää on ≥ ${solarNeedKw.toFixed(1)} kW (enintään ${maxGridKw.toFixed(1)} kW verkosta). Yli ${minKw.toFixed(1)} kW teholla seuraa pelkkää aurinkoa.`
+                  : `Starts at ${minA} A (${minKw.toFixed(1)} kW) once solar surplus reaches ≥ ${solarNeedKw.toFixed(1)} kW (up to ${maxGridKw.toFixed(1)} kW from grid). Above ${minKw.toFixed(1)} kW follows pure solar.`}
+            </p>
+          </div>
+
           <div className="grid gap-4 sm:grid-cols-2">
             <Field {...t.fields.forecastConfidence}>
               <NumberField step="0.05" min={0.1} max={1} value={form.smart.solar_forecast_confidence}

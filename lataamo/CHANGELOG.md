@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.11.10
+- **Partial solar charging support (`min_solar_share_pct`):** Added a **Minimum solar share at start (%)** setting (25–100%, with 50/60/75/100% quick presets and live kW breakdown) under **Settings → Solar**. Lets 3-phase chargers (6 A / 4.1 kW minimum) start PV charging and negative-export absorption when a smaller PV array covers most of the minimum current, topping up only the gap from the grid and tracking pure solar once surplus exceeds 6 A.
+
 ## 0.11.9
 - **Unified Plan Ahead chart on the dashboard and Forecast modal:** Combines electricity prices, planned EV charging windows & power (split into solar-covered vs grid-covered charging), solar production forecast, house load, and projected EV / home battery SoC trajectories into one synchronized two-band timeline.
 - **Interactive scrubbing & clean auto-collapsing layers:** Hovering or touch-dragging across either band updates a single slot readout strip (price breakdown, export rate, charging kW, solar kW, house kW, and SoC %), with layer chips (`Solar`, `House`, `SoC`, `Export`), `15 min` (24 h) / `48 h` toggle, departure deadline marker, and automatic collapse of the power band when no forward power/solar/SoC data is configured.

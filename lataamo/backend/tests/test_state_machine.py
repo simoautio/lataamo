@@ -212,3 +212,94 @@ def test_smart_plan_uses_unplanned_solar_with_hysteresis() -> None:
     clock.advance(181)
     d = sm.evaluate(clock.now(), settings, cloudy, ev, plan=plan)
     assert d.state == ControlState.CONNECTED_STANDBY and d.target_current_a == 0
+
+
+def test_partial_solar_charging_with_min_solar_share() -> None:
+    """3-phase 6A (4.14 kW) starts at 6A when 4 kW array leaves 3.2 kW surplus and share=60%."""
+    clock = ManualClock(datetime(2026, 6, 15, 12, 0, tzinfo=UTC))
+    sm = ControlStateMachine()
+    settings = _base_settings(ChargeMode.PV)
+    settings.control.min_solar_share_pct = 60  # 6A * 60% = 3.6A (~2.48 kW)
+
+    # 3200 W export (~4.64 A): below 6A pure solar, but above 3.6A (60%)
+    tel_partial = SiteTelemetry(
+        timestamp=clock.now(), grid_power_w=-3200.0, solar_power_w=4000.0, house_power_w=800.0
+    )
+    d1 = sm.evaluate(clock.now(), settings, tel_partial, _charger())
+    assert d1.state == ControlState.ENABLE_PENDING
+    assert d1.target_current_a == 0
+
+    clock.advance(60)
+    d2 = sm.evaluate(clock.now(), settings, tel_partial, _charger())
+    assert d2.state == ControlState.CHARGING
+    assert d2.target_current_a == 6
+    assert d2.charge_source == "pv"
+
+    # Steady while charging at 6A (4140W): importing 940W from grid, net surplus still 3200W (4.64A)
+    ch_6a = _charger(status=ChargerHardwareStatus.CHARGING, power_w=4140.0, offered_a=6)
+    tel_steady = SiteTelemetry(
+        timestamp=clock.now(), grid_power_w=940.0, solar_power_w=4000.0, house_power_w=800.0
+    )
+    clock.advance(10)
+    d3 = sm.evaluate(clock.now(), settings, tel_steady, ch_6a)
+    assert d3.state == ControlState.CHARGING
+    assert d3.target_current_a == 6
+
+    # Above 4.14 kW (e.g. 5600 W surplus = 8.1A): ramps purely on solar (8A), no extra grid draw
+    tel_strong = SiteTelemetry(
+        timestamp=clock.now(), grid_power_w=-1460.0, solar_power_w=6400.0, house_power_w=800.0
+    )
+    clock.advance(10)
+    d4 = sm.evaluate(clock.now(), settings, tel_strong, ch_6a)
+    assert d4.state == ControlState.CHARGING
+    assert d4.target_current_a == 8
+
+    # Cloud drops surplus to 1700W (2.46A < 3.6A): enters DISABLE_PENDING then pauses
+    tel_cloud = SiteTelemetry(
+        timestamp=clock.now(), grid_power_w=2440.0, solar_power_w=2500.0, house_power_w=800.0
+    )
+    clock.advance(10)
+    d5 = sm.evaluate(clock.now(), settings, tel_cloud, ch_6a)
+    assert d5.state == ControlState.DISABLE_PENDING
+    assert d5.target_current_a == 6
+
+    clock.advance(185)
+    d6 = sm.evaluate(clock.now(), settings, tel_cloud, ch_6a)
+    assert d6.state == ControlState.CONNECTED_STANDBY
+    assert d6.target_current_a == 0
+    assert d6.reason_code == "pv_paused_deficit"
+
+    # Next tick in standby reports the effective 3.6A threshold; nighttime (0W solar) never starts
+    tel_night = SiteTelemetry(
+        timestamp=clock.now(), grid_power_w=800.0, solar_power_w=0.0, house_power_w=800.0
+    )
+    clock.advance(60)
+    d7 = sm.evaluate(clock.now(), settings, tel_night, _charger())
+    assert d7.state == ControlState.CONNECTED_STANDBY
+    assert d7.target_current_a == 0
+    assert d7.reason_code == "standby_pv"
+    assert d7.reason_params["min_a"] == 3.6
+
+
+def test_negative_feedin_uses_min_solar_share() -> None:
+    clock = ManualClock(datetime(2026, 6, 15, 13, 0, tzinfo=UTC))
+    sm = ControlStateMachine()
+    settings = _base_settings(ChargeMode.SMART)
+    settings.control.min_solar_share_pct = 60
+    settings.tariff.smart_feedin_negative_price = True
+
+    neg_slot = PriceSlot(
+        slot_start=clock.now(),
+        slot_end=clock.now() + timedelta(minutes=15),
+        spot_price_c_kwh=-2.0,
+        fees_c_kwh=6.0,
+        total_price_c_kwh=4.0,
+        feedin_price_c_kwh=-2.2,
+    )
+    tel_partial = SiteTelemetry(
+        timestamp=clock.now(), grid_power_w=-3200.0, solar_power_w=4000.0, house_power_w=800.0
+    )
+    d = sm.evaluate(clock.now(), settings, tel_partial, _charger(), current_price=neg_slot)
+    assert d.state == ControlState.CHARGING
+    assert d.target_current_a == 6
+    assert d.reason_code == "charging_negative_feedin"

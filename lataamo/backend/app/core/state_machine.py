@@ -113,6 +113,13 @@ class ControlStateMachine:
         vehicle = settings.get_active_vehicle()
         limit_a = self.charge_limit_a(settings)
         pv_surplus_a = self.compute_pv_surplus_a(settings, telemetry, charger)
+        pv_start_threshold_a = min_a * (settings.control.min_solar_share_pct / 100.0)
+        pv_enough = pv_surplus_a >= pv_start_threshold_a - 1e-6
+        threshold_display = (
+            int(pv_start_threshold_a)
+            if abs(pv_start_threshold_a - round(pv_start_threshold_a)) < 1e-6
+            else round(pv_start_threshold_a, 1)
+        )
 
         def make_decision(
             next_state: ControlState,
@@ -371,12 +378,12 @@ class ControlStateMachine:
                 settings.tariff.smart_feedin_negative_price
                 and current_price is not None
                 and current_price.feedin_price_c_kwh < 0.0
-                and pv_surplus_a >= min_a
+                and pv_enough
             )
             if neg_feedin_hit:
                 immediate_wanted = True
                 immediate_source = "price"
-                immediate_target_a = min(limit_a, math.floor(pv_surplus_a))
+                immediate_target_a = min(limit_a, max(min_a, math.floor(pv_surplus_a)))
                 immediate_code = "charging_negative_feedin"
                 immediate_params = {
                     "amps": immediate_target_a,
@@ -442,7 +449,7 @@ class ControlStateMachine:
         )
 
         # Exit price/CO2 slot immediately when it ends at night (avoid 180s peak grid draw)
-        if was_charging and self._last_charge_source in ("price", "co2", "precondition") and pv_amps < min_a:
+        if was_charging and self._last_charge_source in ("price", "co2", "precondition") and not pv_enough:
             self.reset_timers()
             return make_decision(
                 ControlState.CONNECTED_STANDBY,
@@ -451,9 +458,9 @@ class ControlStateMachine:
                 "price_slot_ended",
             )
 
-        if pv_amps >= min_a:
+        if pv_enough:
             self._disable_since = None
-            target_a = min(pv_amps, limit_a)
+            target_a = min(limit_a, max(min_a, pv_amps))
             if was_charging:
                 if charger.status == ChargerHardwareStatus.SUSPENDED_EV:
                     return make_decision(
@@ -550,7 +557,7 @@ class ControlStateMachine:
         return make_decision(
             ControlState.CONNECTED_STANDBY,
             0,
-            f"PV standby: surplus {pv_surplus_a:.1f}A (< {min_a}A)",
+            f"PV standby: surplus {pv_surplus_a:.1f}A (< {threshold_display}A)",
             "standby_pv",
-            {"pv_a": round(pv_surplus_a, 1), "min_a": min_a},
+            {"pv_a": round(pv_surplus_a, 1), "min_a": threshold_display},
         )

@@ -221,6 +221,7 @@ class ControlSettings(BaseModel):
     tick_interval_s: float = Field(default=5.0, ge=1.0, le=60.0)
     enable_delay_s: int = Field(default=60, ge=0, le=600)
     disable_delay_s: int = Field(default=180, ge=0, le=900)
+    min_solar_share_pct: int = Field(default=100, ge=25, le=100)
     residual_grid_w: float = Field(default=0.0, ge=-5000.0, le=5000.0)
     stale_sensor_timeout_s: int = Field(default=60, ge=10, le=600)
     min_profile_interval_s: int = Field(default=10, ge=1, le=120)

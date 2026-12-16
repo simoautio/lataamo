@@ -404,6 +404,7 @@ export interface AppSettings {
     tick_interval_s: number;
     enable_delay_s: number;
     disable_delay_s: number;
+    min_solar_share_pct: number;
     residual_grid_w: number;
     stale_sensor_timeout_s: number;
     min_profile_interval_s: number;

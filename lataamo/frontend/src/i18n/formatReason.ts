@@ -114,8 +114,14 @@ export function formatStatusReason(
         return `Lataa suunnitellulla halvalla jaksolla • ${p.amps ?? 0} A`;
       case "charging_negative_feedin":
         return `Negatiivinen myyntihinta (${p.feedin ?? 0} snt) • ladataan autoon`;
-      case "charging_pv":
-        return `Aurinkoylijäämälataus • ${p.amps ?? 0} A`;
+      case "charging_pv": {
+        const amps = Number(p.amps ?? 0);
+        const pvA = Number(p.pv_a ?? amps);
+        if (pvA > 0 && pvA + 0.2 < amps) {
+          return `Aurinkolataus • ${amps} A (aurinko ${pvA.toFixed(1)} A + verkko)`;
+        }
+        return `Aurinkoylijäämälataus • ${amps} A`;
+      }
       case "pv_enable_pending":
         return `Aurinkoa riittävästi (${p.pv_a ?? 0} A) — käynnistyy ${cd}`;
       case "pv_disable_pending":
@@ -172,8 +178,14 @@ export function formatStatusReason(
       return `Charging in planned cheap slot • ${p.amps ?? 0} A`;
     case "charging_negative_feedin":
       return `Negative export price (${p.feedin ?? 0} c) — absorbing into EV`;
-    case "charging_pv":
-      return `Solar surplus charging • ${p.amps ?? 0} A`;
+    case "charging_pv": {
+      const amps = Number(p.amps ?? 0);
+      const pvA = Number(p.pv_a ?? amps);
+      if (pvA > 0 && pvA + 0.2 < amps) {
+        return `Solar charging • ${amps} A (${pvA.toFixed(1)} A solar + grid)`;
+      }
+      return `Solar surplus charging • ${amps} A`;
+    }
     case "pv_enable_pending":
       return `Solar surplus ready (${p.pv_a ?? 0} A) — starting in ${cd}`;
     case "pv_disable_pending":

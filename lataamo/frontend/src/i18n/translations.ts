@@ -99,6 +99,10 @@ export const translations = {
       baseload: { label: "House baseload during the day (W)", help: "Typical consumption besides charging." },
       enableDelay: { label: "Solar start delay (s)", help: "Solar must cover charging this long before it starts." },
       disableDelay: { label: "Solar stop delay (s)", help: "Charging stops after solar falls short for this long." },
+      minSolarShare: {
+        label: "Minimum solar share at start (%)",
+        help: "How much of the charger's minimum power solar must cover to start PV charging. Lower than 100% tops up the rest from the grid — useful with 3-phase chargers (4.1 kW min) and smaller PV arrays.",
+      },
       residualGrid: { label: "Residual grid power (W)", help: "Grid power Lataamo accepts while charging from solar; usually 0." },
       batteryEnabled: { label: "I have a home battery", help: "Lets Lataamo coordinate charging with the battery." },
       batteryPower: { label: "Battery power sensor", help: "Positive is discharge, negative is charge." },
@@ -413,6 +417,10 @@ export const translations = {
       baseload: { label: "Talon peruskuorma päivällä (W)", help: "Tyypillinen kulutus latauksen lisäksi." },
       enableDelay: { label: "Aurinkolatauksen aloitusviive (s)", help: "Auringon on riitettävä lataukseen näin kauan ennen aloitusta." },
       disableDelay: { label: "Aurinkolatauksen lopetusviive (s)", help: "Lataus pysähtyy, kun aurinko ei riitä näin kauan." },
+      minSolarShare: {
+        label: "Vähimmäisaurinko-osuus käynnistykselle (%)",
+        help: "Kuinka suuren osan laturin minimitehosta auringon on katettava. Alle 100 % täydentää puuttuvan osuuden verkosta — tarpeen 3-vaihelaturilla (min 4,1 kW) ja pienemmällä paneelistolla.",
+      },
       residualGrid: { label: "Sallittu verkkoteho (W)", help: "Verkkoteho, jonka Lataamo sallii aurinkolatauksessa; yleensä 0." },
       batteryEnabled: { label: "Minulla on kotiakku", help: "Antaa Lataamon yhteensovittaa latauksen akun kanssa." },
       batteryPower: { label: "Akun tehosensori", help: "Positiivinen on purku, negatiivinen lataus." },

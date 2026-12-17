@@ -16,6 +16,9 @@ export function newVehicle(name: string): VehicleProfile {
     name,
     icon: "car",
     capacity_kwh: 64,
+    adaptive_charging: false,
+    predict_charging_power: false,
+    schedule_with_learned_power: false,
     soc_entity: "",
     target_soc_entity: "",
     range_entity: "",
@@ -149,6 +152,53 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
             <NumberField min={0} max={80} value={v.min_soc_pct}
               onChange={(n) => onChange({ min_soc_pct: n })} className={inputCls} />
           </Field>
+          {v.id !== "guest" && (
+            <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                checked={v.adaptive_charging ?? false}
+                onChange={(e) => onChange({ adaptive_charging: e.target.checked })} />
+              <span>
+                {fi ? "Opi latauksen hyötysuhde" : "Learn charging efficiency"}
+                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                  {fi
+                    ? "Lataussuunnitelma käyttää asetettua hyötysuhdetta, kunnes autolta on vähintään kolme latausta 90 päivän ajalta. Varaustason on noustava vähintään 10 prosenttiyksikköä."
+                    : "Plans use the configured efficiency until this car has three qualifying sessions in 90 days. Battery level must rise by at least 10 percentage points per session."}
+                </span>
+              </span>
+            </label>
+          )}
+          {v.id !== "guest" && (
+            <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                checked={v.predict_charging_power ?? false}
+                onChange={(e) => onChange({
+                  predict_charging_power: e.target.checked, schedule_with_learned_power: false,
+                })} />
+              <span>
+                {fi ? "Ennusta latausteho varaustason mukaan" : "Predict charging power by battery level"}
+                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                  {fi
+                    ? "Arvioi latausaikaa auton varaustason ja mitatun lataustehon perusteella."
+                    : "Estimate charging time from battery level and measured power."}
+                </span>
+              </span>
+            </label>
+          )}
+          {v.id !== "guest" && v.predict_charging_power && (
+            <label className="ml-4 flex cursor-pointer items-start gap-3 border-l-2 border-emerald-500/50 px-3 py-1 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                checked={v.schedule_with_learned_power ?? false}
+                onChange={(e) => onChange({ schedule_with_learned_power: e.target.checked })} />
+              <span>
+                {fi ? "Käytä opittua tehoa ajoituksessa" : "Use learned power for scheduling"}
+                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                  {fi
+                    ? "Älykäs-tila voi varata lisää aikaa prosenttitavoitteille. Jos mittauksia ei ole riittävästi, käytetään asetettuja tehorajoja."
+                    : "Smart mode can reserve more time for percentage targets. Ranges with too few readings use the configured power limits."}
+                </span>
+              </span>
+            </label>
+          )}
           <Advanced>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field {...t.fields.vehicleDefaultMode}>

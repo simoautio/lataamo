@@ -1,0 +1,49 @@
+import assert from "node:assert/strict";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { createServer } from "vite";
+
+const server = await createServer({
+  server: { middlewareMode: true, hmr: false, ws: false },
+  optimizeDeps: { noDiscovery: true },
+});
+try {
+  const { Diagnostics, AlertBanner } = await server.ssrLoadModule("/src/components/Diagnostics.tsx");
+  const { syncNotifications } = await server.ssrLoadModule("/src/api/useFaultNotifications.ts");
+  const since = "2026-12-17T06:00:00Z";
+  const fault = { code: "current_mismatch", severity: "error", since };
+  const snapshot = {
+    timestamp: since, alerts: [fault, { code: "solar_sensor", severity: "warning", since }],
+    charger: { connected: true, status: "Charging", power_w: 4000, requested_current_a: 0,
+      offered_current_a: 6, measured_current_a: 13.5, last_meter_at: since, active_phases: 1 },
+    telemetry: { grid_power_w: 0, solar_power_w: 0, sensor_health: [
+      { key: "grid", status: "fresh", age_s: 0, limit_s: 60 },
+      { key: "solar", status: "unavailable", age_s: null, limit_s: 60 },
+    ] },
+  };
+  const render = (component, props) => renderToStaticMarkup(createElement(component, { snapshot, fi: false, ...props }));
+  assert.match(render(AlertBanner), /role="alert".*Current exceeds limit.*View diagnostics/s);
+  assert.equal(render(AlertBanner, {snapshot: {...snapshot, alerts: []}}), "");
+  const content = render(Diagnostics, { timeZone: "UTC" });
+  assert.match(content, /Requested.*0 A.*Offered.*6 A.*Measured.*13.5 A/);
+  assert.match(content, /Grid power.*0 W.*Fresh.*Solar power.*Unavailable/);
+  assert.doesNotMatch(content.split("Solar power").pop(), /\b0 W|NaN|undefined/);
+  assert.match(render(Diagnostics, { fi: true }), /Mitattu.*Verkkoteho.*Aurinkoteho/);
+  assert.match(render(Diagnostics, { stale: true }), /Last known/);
+
+  const haCharger = { ...snapshot, charger: { ...snapshot.charger, protocol_version: "ha_entity", meter_available: false },
+    telemetry: { ...snapshot.telemetry, sensor_health: [{key: "charger_power", status: "fresh", age_s: 30, limit_s: 60}] } };
+  assert.match(render(Diagnostics, {snapshot: haCharger}), /Charging power<\/dt><dd[^>]*>4.0 kW/);
+  const active = new Map();
+  let shows = 0, closes = 0;
+  const show = () => { shows++; return { close() { closes++; } }; };
+  syncNotifications(active, snapshot.alerts, show);
+  syncNotifications(active, snapshot.alerts, show);
+  assert.equal(shows, 1);
+  syncNotifications(active, [], show);
+  assert.equal(closes, 1);
+  syncNotifications(active, [fault], show);
+  assert.equal(shows, 2);
+} finally {
+  await server.close();
+}

@@ -2,6 +2,7 @@ import { Sun, TrendingDown, Zap } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
 import { PlanAheadChart } from "../PlanAheadChart";
+import { SolarAccuracy } from "../Predictions";
 import type { LiveSnapshot, PricesResponse } from "../../types/api";
 
 export function ForecastModal({
@@ -95,6 +96,8 @@ export function ForecastModal({
             )}
           </div>
         </div>
+
+        <SolarAccuracy reports={prices?.solar_accuracy} fi={fi} />
 
         {prices && prices.slots.length > 0 ? (
           <PlanAheadChart

@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import {
   Activity,
   AlertTriangle,
   Bell,
   Eye,
   History,
+  Menu,
   Moon,
   Settings,
   Sun,
@@ -15,25 +16,28 @@ import {
 } from "lucide-react";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
-import { PlanPanel } from "./components/PlanPanel";
 import { PlanAheadChart } from "./components/PlanAheadChart";
 import { LoadpointCard } from "./components/LoadpointCard";
 import { SessionHistory } from "./components/SessionHistory";
-import { SetupWizard } from "./components/SetupWizard";
-import { SettingsView } from "./components/SettingsView";
+import { AlertBanner } from "./components/Diagnostics";
+import { useFaultNotifications } from "./api/useFaultNotifications";
 import { BatteryModal } from "./components/modals/BatteryModal";
 import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
 import { GuestPlanModal } from "./components/modals/GuestPlanModal";
 import { EnergyModal } from "./components/modals/EnergyModal";
 import { EventsModal } from "./components/modals/EventsModal";
 import { ForecastModal } from "./components/modals/ForecastModal";
+import { ModalShell } from "./components/modals/ModalShell";
 import { SavingsModal } from "./components/modals/SavingsModal";
 import { useI18n } from "./i18n/I18nContext";
 import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
+const SetupWizard = lazy(() => import("./components/SetupWizard").then(m => ({ default: m.SetupWizard })));
+const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
+
 type Page = "dashboard" | "sessions" | "settings";
-type ActiveModal = "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
+type ActiveModal = "more" | "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
 
 function applyTheme(mode: ThemeMode) {
   const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
@@ -119,7 +123,7 @@ export default function App() {
   };
 
   const toggleTheme = () => {
-    const next: ThemeMode = theme === "dark" ? "light" : "dark";
+    const next: ThemeMode = dark ? "light" : "dark";
     setTheme(next);
     try {
       window.localStorage.setItem("lataamo_theme", next);
@@ -143,29 +147,87 @@ export default function App() {
     }, 2000);
   };
 
+  const fi = lang === "fi";
+  const openEvents = useCallback(() => setModal("events"), []);
+  const live = !!settings?.site.setup_complete && settings.charger.driver !== "mock" && !snapshot?.shadow_mode;
+  const notifications = useFaultNotifications(snapshot, live, stale, fi, openEvents);
+  const hasAlerts = !stale && !!snapshot?.alerts.length;
+
   if (settings && (!settings.site.setup_complete || setupOpen)) {
     return (
-      <SetupWizard
-        snapshot={snapshot}
-        onDone={(s) => {
-          onSettingsSaved(s);
-          setSetupOpen(false);
-          setPage("dashboard");
-        }}
-      />
+      <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
+        <SetupWizard
+          snapshot={snapshot}
+          onDone={(s) => {
+            onSettingsSaved(s);
+            setSetupOpen(false);
+            setPage("dashboard");
+          }}
+        />
+      </Suspense>
     );
   }
+
+  const moreLabel = fi ? "Lisää" : "More";
+  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const shortcuts = [
+    { id: "events", label: fi ? "Tapahtumat ja ilmoitukset" : "Activity & Alerts", icon: Bell },
+    { id: "energy", label: fi ? "Energiavirta" : "Energy flow", icon: Zap },
+    { id: "forecast", label: fi ? "Ennuste" : "Forecast", icon: TrendingUp },
+  ] as const;
+  const themeLabel = dark ? (fi ? "Vaalea tila" : "Light mode") : (fi ? "Tumma tila" : "Dark mode");
+  const toolClass = "evcc-inset relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium hover:border-emerald-500/45 md:min-h-0 md:p-2 md:text-[var(--evcc-muted)]";
+  const actions = (
+    <>
+      {!wsConnected && (
+        <span title={t.app.wsReconnectingTitle} className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
+          <WifiOff className="size-4" />
+          <span className="md:sr-only">{t.app.wsReconnectingTitle}</span>
+        </span>
+      )}
+      {snapshot && shortcuts.map(({ id, label, icon: Icon }) => (
+        <button key={id} type="button" onClick={() => setModal(id)} title={label} className={toolClass}>
+          <Icon className="size-4" />
+          <span className="md:sr-only">{label}</span>
+          {id === "events" && hasAlerts && (
+            <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rose-500" />
+          )}
+        </button>
+      ))}
+      <button type="button" onClick={toggleTheme} title={themeLabel} className={toolClass}>
+        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
+        <span className="md:sr-only">{themeLabel}</span>
+      </button>
+      <div className="evcc-inset flex items-center rounded-xl p-0.5 text-caption font-semibold">
+        {(["fi", "en"] as const).map((code) => (
+          <button
+            key={code}
+            type="button"
+            aria-pressed={lang === code}
+            onClick={() => switchLang(code)}
+            className={`min-h-10 flex-1 rounded-lg px-2 py-1 uppercase transition md:min-h-0 ${
+              lang === code
+                ? "bg-[var(--evcc-surface)] text-emerald-700 shadow-xs ring-1 ring-[var(--evcc-border)] dark:text-emerald-400"
+                : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+            }`}
+          >
+            {code}
+          </button>
+        ))}
+      </div>
+    </>
+  );
 
   return (
     <div className="min-h-screen pb-10">
       <header className="evcc-glass sticky top-0 z-20 border-b border-[var(--evcc-border)]">
-        <div className="mx-auto flex max-w-4xl flex-wrap items-center justify-between gap-2 px-3 py-2.5 sm:px-5">
+        <div className="mx-auto flex max-w-4xl items-center justify-between gap-1.5 px-2 py-1.5 sm:px-5 md:gap-2 md:py-2.5">
           <button
             type="button"
             onClick={() => setPage("dashboard")}
-            className="group flex min-w-0 items-center gap-2.5 text-left"
+            className="group flex min-w-0 items-center gap-2.5 text-left max-md:shrink-0"
           >
-            <div className="relative">
+            <div className="relative shrink-0">
               <img
                 src="./favicon.png"
                 alt=""
@@ -178,7 +240,7 @@ export default function App() {
                 }`}
               />
             </div>
-            <div className="min-w-0">
+            <div className="min-w-0 max-md:sr-only">
               <h1 className="truncate text-base font-semibold tracking-tight sm:text-lg">
                 {settings?.site.title || "Lataamo"}
               </h1>
@@ -186,8 +248,8 @@ export default function App() {
           </button>
 
           <nav
-            aria-label="Main navigation"
-            className="evcc-inset order-last flex w-full gap-1 rounded-xl p-1 md:order-none md:w-auto"
+            aria-label={fi ? "Päänavigointi" : "Main navigation"}
+            className="evcc-inset flex flex-1 gap-0.5 rounded-xl p-0.5 md:flex-none md:gap-1 md:p-1"
           >
             {(
               [
@@ -204,105 +266,40 @@ export default function App() {
                   type="button"
                   onClick={() => setPage(item.id)}
                   aria-current={active ? "page" : undefined}
-                  className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition md:flex-none ${
+                  className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg px-1 text-caption font-medium transition max-[359px]:text-[11px] md:min-h-8 md:flex-none md:px-2 md:text-xs lg:px-3 ${
                     active
                       ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-sm ring-1 ring-[var(--evcc-border)]"
                       : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
                   }`}
                 >
                   <Icon
-                    className={`hidden size-3.5 min-[380px]:block ${
+                    className={`hidden size-3.5 sm:block ${
                       active ? "text-emerald-500" : "opacity-75"
                     }`}
                   />
-                  <span>{item.label}</span>
+                  {item.id === "dashboard" && <span aria-hidden="true" className="sm:hidden">{fi ? "Koti" : "Home"}</span>}
+                  <span className={item.id === "dashboard" ? "max-sm:sr-only" : ""}>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="flex items-center gap-1.5">
-            {!wsConnected && (
-              <span
-                title={t.app.wsReconnectingTitle}
-                className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2 py-1 text-caption font-medium text-amber-600 dark:text-amber-300"
-              >
-                <WifiOff className="size-3.5" />
-              </span>
-            )}
-
-            {/* Activity / Alerts button */}
-            {snapshot && (
-              <button
-                type="button"
-                onClick={() => setModal("events")}
-                title={lang === "fi" ? "Tapahtumat & ilmoitukset" : "Activity & Alerts"}
-                className="evcc-inset relative rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
-              >
-                <Bell className="size-4" />
-                {snapshot.control_state === "fault" && (
-                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-rose-500 ring-2 ring-[var(--evcc-surface)]" />
-                )}
-              </button>
-            )}
-
-            {/* Energy flow quick button */}
-            {snapshot && (
-              <button
-                type="button"
-                onClick={() => setModal("energy")}
-                title={lang === "fi" ? "Energiavirta" : "Energy flow"}
-                className="evcc-inset rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
-              >
-                <Zap className="size-4" />
-              </button>
-            )}
-
-            {/* Forecast quick button */}
-            {snapshot && (
-              <button
-                type="button"
-                onClick={() => setModal("forecast")}
-                title={lang === "fi" ? "Ennuste" : "Forecast"}
-                className="evcc-inset rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-emerald-500"
-              >
-                <TrendingUp className="size-4" />
-              </button>
-            )}
-
-            {/* Theme toggle */}
-            <button
-              type="button"
-              onClick={toggleTheme}
-              title={theme === "dark" ? "Light mode" : "Dark mode"}
-              className="evcc-inset rounded-xl p-2 text-[var(--evcc-muted)] transition hover:border-emerald-500/40 hover:text-[var(--evcc-text)]"
-            >
-              {theme === "dark" ? <Sun className="size-4" /> : <Moon className="size-4" />}
-            </button>
-
-            {/* Language Switcher (FI / EN) */}
-            <div className="evcc-inset flex items-center rounded-xl p-0.5 text-caption font-semibold">
-              {(["fi", "en"] as const).map((code) => (
-                <button
-                  key={code}
-                  type="button"
-                  onClick={() => switchLang(code)}
-                  className={`rounded-lg px-2 py-1 uppercase transition ${
-                    lang === code
-                      ? "bg-[var(--evcc-surface)] text-emerald-600 shadow-xs ring-1 ring-[var(--evcc-border)] dark:text-emerald-400"
-                      : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-                  }`}
-                >
-                  {code}
-                </button>
-              ))}
-            </div>
-          </div>
+          <div className="hidden shrink-0 items-center gap-1.5 md:flex">{actions}</div>
+          <button
+            type="button"
+            className="evcc-inset relative grid size-10 shrink-0 place-items-center rounded-xl md:hidden"
+            aria-label={moreLabel}
+            aria-haspopup="dialog"
+            onClick={() => setModal("more")}
+          >
+            <Menu className="size-5" />
+            {hasAlerts && <span className="absolute top-1 right-1 size-2 rounded-full bg-rose-500" />}
+          </button>
         </div>
       </header>
 
       {/* Main Content — Clean, airy evcc single-column focal design */}
-      <main className="mx-auto max-w-4xl px-3 py-4 sm:px-5 sm:py-6">
+      <main className="mx-auto max-w-4xl px-2.5 py-3 sm:px-5 sm:py-6">
         {error && (
           <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-600 dark:text-rose-300">
             <AlertTriangle className="size-4 shrink-0 text-rose-500" />
@@ -320,6 +317,10 @@ export default function App() {
             <AlertTriangle className="size-4 shrink-0 text-amber-500" />
             <span>{t.app.staleData}</span>
           </div>
+        )}
+
+        {hasAlerts && snapshot && (
+          <AlertBanner snapshot={snapshot} fi={fi} onOpen={openEvents} />
         )}
 
         {page === "dashboard" && snapshot && (
@@ -346,11 +347,6 @@ export default function App() {
               }}
               onOpenPlanModal={() => setModal("plan")}
               onOpenSavingsModal={() => setModal("savings")}
-            />
-            <PlanPanel
-              snapshot={snapshot}
-              timeZone={settings?.site.timezone}
-              onOpenPlanModal={() => setModal("plan")}
             />
             {prices && prices.slots.length > 0 && (
               <PlanAheadChart
@@ -379,19 +375,21 @@ export default function App() {
         )}
 
         {page === "settings" && (
-          <SettingsView
-            snapshot={snapshot}
-            timeZone={settings?.site.timezone}
-            onSettingsSaved={onSettingsSaved}
-            onRunSetup={() => {
-              try {
-                window.sessionStorage.removeItem("lataamo_setup_step");
-              } catch {
-                /* ignore */
-              }
-              setSetupOpen(true);
-            }}
-          />
+          <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
+            <SettingsView
+              snapshot={snapshot}
+              timeZone={settings?.site.timezone}
+              onSettingsSaved={onSettingsSaved}
+              onRunSetup={() => {
+                try {
+                  window.sessionStorage.removeItem("lataamo_setup_step");
+                } catch {
+                  /* ignore */
+                }
+                setSetupOpen(true);
+              }}
+            />
+          </Suspense>
         )}
       </main>
 
@@ -415,7 +413,11 @@ export default function App() {
         </div>
       )}
 
-      {/* Interactive evcc Modals */}
+      {modal === "more" && (
+        <ModalShell title={moreLabel} onClose={() => setModal(null)}>
+          <div className="grid gap-2">{actions}</div>
+        </ModalShell>
+      )}
       {modal === "plan" && settings && snapshot?.active_vehicle?.id === "guest" && (
         <GuestPlanModal
           settings={settings}
@@ -465,8 +467,14 @@ export default function App() {
           }}
         />
       )}
-      {modal === "events" && (
-        <EventsModal timeZone={settings?.site.timezone} onClose={() => setModal(null)} />
+      {modal === "events" && snapshot && (
+        <EventsModal
+          snapshot={snapshot}
+          settings={settings}
+          stale={stale}
+          notifications={live ? notifications : null}
+          onClose={() => setModal(null)}
+        />
       )}
     </div>
   );

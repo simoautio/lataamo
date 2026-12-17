@@ -13,7 +13,7 @@ export type ControlState =
 export type ChargerDriverType = "mock" | "ocpp" | "ha_entity";
 export type OcppPauseStrategy = "zero_amp" | "remote_stop";
 export type PlannerTargetType = "kwh" | "soc" | "hours";
-export type PlanStrategy = "cheapest" | "continuous" | "late";
+export type PlanStrategy = "cheapest" | "solar" | "immediate" | "continuous" | "late";
 export type ThemeMode = "system" | "dark" | "light";
 
 export interface VehicleProfile {
@@ -21,6 +21,9 @@ export interface VehicleProfile {
   name: string;
   icon: string;
   capacity_kwh: number;
+  adaptive_charging: boolean;
+  predict_charging_power: boolean;
+  schedule_with_learned_power: boolean;
   soc_entity: string;
   target_soc_entity: string;
   range_entity: string;
@@ -41,6 +44,7 @@ export interface RepeatingPlan {
   target_value: number;
   strategy: PlanStrategy;
   precondition_min?: number;
+  departure_margin_min?: number;
 }
 
 export interface HomeBatterySettings {
@@ -78,7 +82,21 @@ export interface PriceSlot {
   is_current?: boolean;
 }
 
+export interface SensorHealth {
+  key: "grid" | "solar" | "vehicle_soc" | "battery_power" | "battery_soc" | "charger_power";
+  status: "fresh" | "stale" | "unavailable" | "unknown" | "offline";
+  age_s: number | null;
+  limit_s: number;
+}
+
+export interface ActiveAlert {
+  code: string;
+  severity: "error" | "warning";
+  since: string;
+}
+
 export interface SiteTelemetry {
+  sensor_health: SensorHealth[];
   timestamp: string;
   grid_power_w: number;
   solar_power_w: number;
@@ -123,7 +141,29 @@ export interface ChargerState {
   last_seen_at: string | null;
 }
 
+export interface PowerEstimate {
+  target_soc_pct: number;
+  charge_minutes: number | null;
+  uses_rated_power: boolean;
+  schedule_risk: boolean;
+  bands: { start_pct: number; end_pct: number; samples: number; power_kw: number | null }[];
+}
+
+export interface PlanPreview extends ChargePlan {
+  power_estimate: PowerEstimate | null;
+  comparisons: Pick<ChargePlan,
+    "strategy" | "estimated_cost" | "estimated_finish_at" | "expected_solar_kwh" |
+    "grid_kwh" | "deadline_warning" | "shortfall_kwh"
+  >[];
+}
+
 export interface ChargePlan {
+  charge_by: string | null;
+  departure_margin_min: number;
+  margin_reduced: boolean;
+  learned_power_used: boolean;
+  estimated_grid_cost: number;
+  efficiency: { value: number; sample_count: number; learned: boolean } | null;
   generated_at: string;
   departure_at: string | null;
   source_plan_id: string | null;
@@ -134,6 +174,7 @@ export interface ChargePlan {
   target_kwh_remaining: number;
   expected_solar_kwh: number;
   energy_by_slot: Record<string, number>;
+  solar_energy_by_slot: Record<string, number>;
   amps_by_slot: Record<string, number>;
   grid_kwh: number;
   latest_start: string | null;
@@ -198,6 +239,8 @@ export interface SessionSummary {
   grid_kwh: number;
   solar_share_pct: number;
   total_cost: number;
+  planned_grid_cost: number | null;
+  planned_kwh: number | null;
   avg_price_c_kwh: number;
   baseline_immediate_cost: number;
   estimated_savings: number;
@@ -260,6 +303,8 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
 }
 
 export interface LiveSnapshot {
+  alerts: ActiveAlert[];
+  power_estimate: PowerEstimate | null;
   shadow_mode: boolean;
   schedule_change: string;
   timestamp: string;
@@ -290,7 +335,19 @@ export interface LiveSnapshot {
   ocpp_diagnostics: OcppDiagnostics;
 }
 
+interface SolarError {
+  samples: number;
+  mae_w: number | null;
+  bias_w: number | null;
+}
+
+export interface SolarReport extends SolarError {
+  days: number;
+  hours: (SolarError & { hour: number })[];
+}
+
 export interface PricesResponse {
+  solar_accuracy?: { current: SolarReport; ahead: SolarReport };
   currency: string;
   timezone: string;
   price_source?: "nordpool" | "home_assistant" | "fixed";
@@ -424,6 +481,7 @@ export interface AppSettings {
     planner_departure_time: string;
     planner_strategy: PlanStrategy;
     planner_precondition_min?: number;
+    planner_departure_margin_min?: number;
     repeating_plans: RepeatingPlan[];
     active_vehicle_id: string;
     limit_energy_kwh: number;

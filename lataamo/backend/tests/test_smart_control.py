@@ -1,6 +1,6 @@
 import asyncio
 from datetime import UTC, datetime, timedelta
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,11 +10,14 @@ from app.core.clock import ManualClock
 from app.core.controller import ChargingController
 from app.core.models import (
     AppSettings,
+    ChargeMode,
     ChargerDriverType,
     ChargerHardwareStatus,
     ChargerState,
     ControlState,
     PlannerTargetType,
+    PlanStrategy,
+    SessionSummary,
     SiteTelemetry,
 )
 from app.core.planner import compute_charge_plan
@@ -95,6 +98,209 @@ def test_partial_slots_and_forecast_miss():
     cfg.smart.planner_departure_time = "06:39"
     plan = compute_charge_plan(NOW, cfg, [], 0, None, 3)
     assert sum(plan.energy_by_slot.values()) == pytest.approx(11.04 * 9 / 60)
+
+
+@pytest.mark.parametrize("driver", [ChargerDriverType.OCPP, ChargerDriverType.HA_ENTITY])
+def test_unmetered_charger_stops_at_plan_target(driver):
+    cfg = planned()
+    cfg.charger.driver = driver
+    cfg.home_assistant.enabled = driver == ChargerDriverType.HA_ENTITY
+    prices = _make_slots(NOW, [2, 14])
+    sm = ControlStateMachine()
+    car = plugged()
+    tel = SiteTelemetry(timestamp=NOW, sensor_age_s=9999)
+    plan = compute_charge_plan(NOW, cfg, prices, 0, None, 3)
+    assert sm.evaluate(NOW, cfg, tel, car, plan=plan).target_current_a == 13
+    car.power_w = 8970
+    car.offered_current_a = 13
+    later = NOW + timedelta(minutes=15)
+    done = compute_charge_plan(later, cfg, prices, 2.4, None, 3)
+    decision = sm.evaluate(later, cfg, tel, car, plan=done, session_kwh=2.4)
+    assert decision.target_current_a == 0
+    assert decision.reason_code == "plan_complete"
+    assert decision.pv_surplus_a == 0
+
+
+@pytest.mark.parametrize("mode", [ChargeMode.NOW, ChargeMode.MIN_PV, ChargeMode.PV])
+def test_preview_does_not_raise_vehicle_limit(mode):
+    cfg = planned()
+    cfg.smart.active_mode = mode
+    cfg.smart.planner_target_type = PlannerTargetType.SOC
+    cfg.smart.planner_target_value = 90
+    cfg.control.enable_delay_s = 0
+    tel = SiteTelemetry(timestamp=NOW, vehicle_soc_pct=82, grid_power_w=-6000)
+    plan = compute_charge_plan(NOW, cfg, [], 0, 82, 3)
+    sm = ControlStateMachine()
+    decision = sm.evaluate(NOW, cfg, tel, plugged(), plan=plan)
+    assert decision.target_current_a == 0
+    assert decision.reason_code == "limit_soc_reached"
+    cfg.smart.active_mode = ChargeMode.SMART
+    assert sm.evaluate(NOW, cfg, tel, plugged(), plan=plan).target_current_a > 0
+
+
+async def test_now_remaining_time_uses_vehicle_limit_even_with_preview(controller):
+    cfg = controller.settings
+    cfg.smart.active_mode = ChargeMode.NOW
+    cfg.smart.planner_target_type = PlannerTargetType.SOC
+    cfg.smart.planner_target_value = 90
+    controller.mock_driver.set_soc(70)
+    snap = await controller.run_once()
+    assert snap.plan.target_value == 90
+    # 70% to 80% of 64 kWh, charging at 11.04 kW and 90% efficiency.
+    assert snap.estimated_remaining_s == 2318
+
+
+def test_plan_reports_allocated_solar_energy_for_partial_slots():
+    cfg = planned()
+    cfg.smart.planner_departure_time = "06:39"
+    plan = compute_charge_plan(NOW, cfg, [], 0, None, 3, actual_surplus_w=4000)
+    assert plan.solar_energy_by_slot == {NOW: pytest.approx(0.6)}
+
+
+def test_solar_first_and_immediate_respect_current_limits_and_export_cost():
+    cfg = planned()
+    cfg.smart.expected_house_baseload_w = 0
+    cfg.smart.solar_forecast_confidence = 1
+    cfg.smart.planner_target_value = 1
+    prices = _make_slots(NOW, [2, 15])
+    later = prices[1].slot_start
+    prices[1].feedin_price_c_kwh = 18
+
+    def schedule(strategy):
+        cfg.smart.planner_strategy = strategy
+        return compute_charge_plan(
+            NOW, cfg, prices, 0, None, 3, {later: 4830}, current_limit_a=9
+        )
+
+    cheap = schedule(PlanStrategy.CHEAPEST)
+    assert list(cheap.amps_by_slot) == [NOW]
+    solar = schedule(PlanStrategy.SOLAR)
+    assert solar.amps_by_slot == {later: 7}
+    assert solar.grid_kwh == 0
+    assert solar.estimated_cost == pytest.approx(0.2)
+    assert solar.estimated_grid_cost == 0
+    immediate = schedule(PlanStrategy.IMMEDIATE)
+    assert immediate.amps_by_slot == {NOW: 9}
+    assert immediate.estimated_finish_at < later
+    assert immediate.estimated_savings == 0
+    cfg.smart.planner_target_value = 2
+    mixed = schedule(PlanStrategy.SOLAR)
+    assert mixed.expected_solar_kwh == pytest.approx(1.208, abs=0.001)
+    assert mixed.grid_kwh > 0 and not mixed.deadline_warning
+
+
+async def test_preview_compares_same_goal_without_changing_live_plan(controller):
+    c = controller
+    before = await c.run_once()
+    settings = c.settings.model_copy(deep=True)
+    preview = c.preview_plan(PlannerTargetType.KWH, 3, "08:00", PlanStrategy.LATE)
+    rows = {r.strategy: r for r in preview.comparisons}
+    assert len(rows) == 5
+    assert not hasattr(rows[PlanStrategy.LATE], "amps_by_slot")
+    assert rows[PlanStrategy.LATE].estimated_cost == preview.estimated_cost
+    assert rows[PlanStrategy.IMMEDIATE].estimated_finish_at < preview.estimated_finish_at
+    assert all(r.grid_kwh + r.expected_solar_kwh == pytest.approx(3 / 0.9, abs=0.002)
+               for r in rows.values())
+    assert c.settings == settings and c.last_snapshot == before
+    assert not hasattr(before.plan, "comparisons")
+    guest = c.preview_plan(PlannerTargetType.HOURS, 1, "08:00", PlanStrategy.CHEAPEST)
+    assert not guest.comparisons
+
+
+async def test_missing_soc_preserves_strategy_without_misleading_comparisons(controller):
+    preview = controller.preview_plan(PlannerTargetType.SOC, 80, "08:00", PlanStrategy.SOLAR)
+    assert preview.strategy == PlanStrategy.SOLAR
+    assert preview.deadline_warning and not preview.comparisons
+
+
+async def test_switching_cars_does_not_mix_battery_readings(controller):
+    c = controller
+    first = await c.run_once()
+    assert first.active_session.start_soc_pct == 42
+    await c.set_active_vehicle("guest")
+    await c.set_active_vehicle("default-ev")
+    c.mock_driver.set_soc(65)
+    await c._close_session(NOW, telemetry=SiteTelemetry(timestamp=NOW, vehicle_soc_pct=65))
+    saved = (await c.repo.list_sessions())[0]
+    assert saved.start_soc_pct is None
+
+
+async def test_existing_sessions_upgrade_without_inventing_forecasts(controller):
+    repo = controller.repo
+    old = await repo.create_session(NOW, "ocpp", "smart", start_soc_pct=35)
+    await repo.close_session(old.id, NOW, end_soc_pct=65)
+    # Recreate the previous schema in the fixture's private in-memory database.
+    async with repo.db.engine.begin() as conn:
+        await conn.exec_driver_sql("ALTER TABLE charging_sessions DROP COLUMN planned_grid_cost")
+        await conn.exec_driver_sql("ALTER TABLE charging_sessions DROP COLUMN planned_kwh")
+    await repo.db.init()
+    await repo.db.init()
+    saved = (await repo.list_sessions())[0]
+    assert saved.start_soc_pct == 35 and saved.end_soc_pct == 65
+    assert saved.planned_grid_cost is None and saved.planned_kwh is None
+
+
+async def test_adaptive_efficiency_is_opt_in_and_isolated_by_vehicle_and_driver(controller):
+    c = controller
+    c.settings.smart.planner_departure_time = "09:00"
+    c.ocpp_driver = AsyncMock()
+    c.ocpp_driver.name = "ocpp"
+    c.ocpp_driver.get_diagnostics = lambda: {}
+    c.ocpp_driver.get_state.return_value = plugged()
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    vehicle = c.settings.get_active_vehicle()
+    sample = SessionSummary(
+        id=1, vehicle_id=vehicle.id, driver="ocpp", status="completed",
+        mode_at_start="smart", started_at=NOW - timedelta(days=1),
+        start_soc_pct=40, end_soc_pct=60, total_kwh=16,
+    )
+    history = [
+        sample,
+        sample.model_copy(update={"id": 2, "total_kwh": 14}),
+        sample.model_copy(update={"driver": "mock"}),
+        sample.model_copy(update={"vehicle_id": "other"}),
+        sample.model_copy(update={"status": "active"}),
+        sample.model_copy(update={"total_kwh": 50}),
+        sample.model_copy(update={"end_soc_pct": None}),
+        sample.model_copy(update={"end_soc_pct": 45, "total_kwh": 4}),
+    ]
+    c.repo.list_sessions = AsyncMock(return_value=history)
+    assert (await c.run_once()).plan.grid_kwh == pytest.approx(2.222)
+    vehicle.adaptive_charging = True
+    await c.update_settings(c.settings)
+    cold = (await c.run_once()).plan
+    assert cold.efficiency.sample_count == 2 and not cold.efficiency.learned
+    assert cold.grid_kwh == pytest.approx(2.222)
+    history.append(sample.model_copy(update={"id": 3, "total_kwh": 17}))
+    c.clock.advance(3600)
+    live = (await c.run_once()).plan
+    assert live.efficiency.learned and live.efficiency.value == 0.8
+    preview = c.preview_plan(PlannerTargetType.KWH, 2, "09:00", PlanStrategy.CHEAPEST)
+    assert preview.efficiency == live.efficiency
+    assert preview.grid_kwh == live.grid_kwh == 2.5
+    assert c.settings.smart.charging_efficiency == 0.9
+
+
+async def test_remember_first_feasible_smart_estimate_before_charging(controller):
+    c = controller
+    c.mock_driver.get_state = AsyncMock(return_value=plugged())
+    c.settings.smart.active_mode = ChargeMode.OFF
+    first = await c.run_once()
+    assert first.active_session.planned_grid_cost is None
+    c.settings.smart.active_mode = ChargeMode.SMART
+    c.settings.smart.planner_target_value = 100
+    short = await c.run_once()
+    assert short.plan.deadline_warning and short.active_session.planned_kwh is None
+    c.settings.smart.planner_target_value = 2
+    planned_session = await c.run_once()
+    quote = planned_session.plan.estimated_grid_cost
+    assert planned_session.active_session.planned_grid_cost == quote
+    c.settings.smart.planner_target_value = 1
+    await c.run_once()
+    await c._close_session(NOW)
+    saved = (await c.repo.list_sessions())[0]
+    assert saved.planned_grid_cost == quote
+    assert saved.planned_kwh == pytest.approx(2.222)
 
 
 def test_export_opportunity_and_negative_feed_in():
@@ -204,6 +410,92 @@ async def test_shadow_never_controls_and_history_replays(controller):
     assert result["simulated"]["cost"] == pytest.approx(0.04444, abs=0.001)
 
 
+async def test_predictions_without_grid_meter_are_advisory(controller):
+    c = controller
+    c.settings.smart.active_mode = ChargeMode.NOW
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    c.settings.home_assistant.enabled = True
+    c.settings.get_active_vehicle().predict_charging_power = True
+    c.settings.get_active_vehicle().capacity_kwh = 60
+    c.settings.get_active_vehicle().limit_soc_pct = 90
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_diagnostics = lambda: {}
+    driver.get_state.return_value = plugged().model_copy(update={
+        "status": ChargerHardwareStatus.CHARGING, "offered_current_a": 16, "power_w": 8000,
+    })
+    c.ha_client.build_telemetry = lambda t, p: SiteTelemetry(
+        timestamp=t, ha_connected=True, solar_valid=True, solar_power_w=1500, sensor_age_s=9999,
+        solar_forecast_w_by_slot={t: 1600, t + timedelta(hours=1): 1900},
+        vehicle_soc_pct=72, vehicle_soc_updated_at=t,
+    )
+    for _ in range(5):
+        snap = await c.run_once()
+        assert snap.target_current_a == 16
+        c.clock.advance(900)
+    assert snap.baseload_samples == 0
+    assert snap.power_estimate.charge_minutes == 90
+    assert c.profiles.solar_accuracy["ahead"]["mae_w"] == 400
+    preview = c.preview_plan(PlannerTargetType.SOC, 84, "08:35", PlanStrategy.IMMEDIATE)
+    assert preview.power_estimate.charge_minutes == 60
+    assert preview.power_estimate.schedule_risk
+    assert preview.estimated_finish_at < preview.departure_at
+    assert preview.amps_by_slot[NOW + timedelta(minutes=75)] == 16
+    c.settings.get_active_vehicle().schedule_with_learned_power = True
+    adapted = c.preview_plan(PlannerTargetType.SOC, 84, "08:35", PlanStrategy.IMMEDIATE)
+    assert adapted.learned_power_used
+    assert adapted.deadline_warning and adapted.shortfall_kwh == pytest.approx(1.333)
+    assert all(row.deadline_warning for row in adapted.comparisons)
+    assert c.settings.smart.active_mode == ChargeMode.NOW
+    assert not replay(await c.repo.site_history(NOW, replay=True), c.settings)
+
+
+async def test_live_chart_and_replay_use_plan_rates_and_margin(controller):
+    from types import SimpleNamespace
+
+    from app.api.routes_prices import get_prices
+
+    c = controller
+    c.settings.smart.planner_target_type = PlannerTargetType.SOC
+    c.settings.smart.planner_target_value = 80
+    c.settings.smart.planner_departure_time = "08:00"
+    c.settings.smart.planner_departure_margin_min = 30
+    c.settings.smart.planner_strategy = PlanStrategy.LATE
+    c.settings.smart.charging_efficiency = 1
+    vehicle = c.settings.get_active_vehicle()
+    vehicle.capacity_kwh = 60
+    vehicle.predict_charging_power = vehicle.schedule_with_learned_power = True
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    c.settings.home_assistant.enabled = True
+    c.settings.home_assistant.grid_power_entity = "sensor.grid"
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_diagnostics = lambda: {}
+    driver.get_state.return_value = plugged()
+    c.ha_client.build_telemetry = lambda t, p: SiteTelemetry(
+        timestamp=t, ha_connected=True, vehicle_soc_pct=70,
+    )
+    for i in range(1, 5):
+        stamp = NOW - timedelta(minutes=15 * i)
+        await c.repo.record_site(stamp, SiteTelemetry(timestamp=stamp), {
+            "prediction": {"power": {
+                "vehicle": vehicle.id, "driver": "ocpp", "phases": 3, "limit": 16,
+                "soc": 71, "watts": 6000,
+            }},
+        })
+    c._price_slots = _make_slots(NOW, [10] * 6)
+    snap = await c.run_once()
+    assert snap.plan.learned_power_used and snap.target_current_a == 16
+    assert snap.plan.estimated_finish_at == NOW + timedelta(hours=1)
+    prices = await get_prices(SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(controller=c))))
+    assert prices["slots"][0]["planned_w"] == 6000
+    assert prices["slots"][0]["vehicle_soc"] == 72.5
+    rows = await c.repo.site_history(NOW, replay=True)
+    c.settings.smart.planner_departure_margin_min = 0
+    result = replay(rows, c.settings)[0]
+    assert result["simulated"]["kwh"] == pytest.approx(1.5)
+
+
 async def test_rejected_command_no_demo_on_hardware(controller):
     c = controller
     c.settings.charger.driver = ChargerDriverType.OCPP
@@ -267,7 +559,22 @@ def test_settings_secrets_auth_and_validation(monkeypatch):
         assert client.app.state.controller.settings.home_assistant.token == "secret-ha"
         assert client.app.state.controller.settings.mqtt.password == "secret-mqtt"
         assert client.post("/api/planner/preview", json={"departure_time": "invalid"}).status_code == 422
-        assert len(client.get("/api/prices").json()["slots"]) == 192
+        preview = client.post("/api/planner/preview", json={
+            "target_type": "kwh", "target_value": 5, "strategy": "solar",
+        }).json()
+        assert preview["strategy"] == "solar" and len(preview["comparisons"]) == 5
+        response = client.post("/api/planner/preview", json={
+            "target_type": "kwh", "target_value": 1, "departure_margin_min": 30,
+        })
+        assert response.json()["departure_margin_min"] == 30
+        assert client.get("/api/settings").json()["smart"]["planner_departure_margin_min"] == 0
+        assert client.post("/api/planner", json={"planner_departure_margin_min": 30}).is_success
+        assert client.get("/api/settings").json()["smart"]["planner_departure_margin_min"] == 30
+        assert client.post("/api/planner", json={"planner_departure_margin_min": 121}).status_code == 422
+        assert client.post("/api/planner/preview", json={"departure_margin_min": -1}).status_code == 422
+        prices = client.get("/api/prices").json()
+        assert len(prices["slots"]) == 192
+        assert prices["solar_accuracy"]["current"]["samples"] == 0
 
 
 async def test_switching_meters_closes_simulated_session(controller):
@@ -276,6 +583,7 @@ async def test_switching_meters_closes_simulated_session(controller):
     assert before.active_session.driver == "mock"
     assert before.current_price.source == "demo_nordpool"
     c.ocpp_driver = AsyncMock()
+    c.ocpp_driver.reconfigure = Mock()
     c.ocpp_driver.name = "ocpp"
     c.ocpp_driver.get_diagnostics = lambda: {}
     c.ocpp_driver.get_state.return_value = plugged().model_copy(update={"meter_total_wh": 5000000})
@@ -385,8 +693,6 @@ async def test_vehicle_target_range_and_total_distance_are_read_only(controller)
 
 
 async def test_selected_vehicle_is_kept_between_connections(controller):
-    from app.core.models import ChargeMode
-
     c = controller
     cfg = c.settings
     cfg.smart.active_mode = ChargeMode.NOW
@@ -445,5 +751,160 @@ async def test_guest_hours_plan_uses_cheapest_slots_and_ends_with_connection(con
     driver.get_state.return_value = ChargerState(connected=True, status=ChargerHardwareStatus.AVAILABLE)
     await c.run_once()
     assert not c.settings.smart.guest_plan_enabled
+    assert not (await c.repo.load_settings()).smart.guest_plan_enabled
 
 
+async def test_guest_survives_link_loss_until_confirmed_unplug(controller):
+    c = controller
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_diagnostics = lambda: {}
+    driver.set_current_limit.return_value = True
+    driver.get_state.return_value = plugged()
+    await c.set_active_vehicle("guest")
+    await c.update_planner(guest_plan_enabled=True, guest_hours=1)
+    initial = await c.run_once()
+    for state in (
+        ChargerState(connected=False),
+        ChargerState(connected=True, status_known=False),
+        ChargerState(connected=True, status=ChargerHardwareStatus.UNAVAILABLE),
+        plugged(),
+    ):
+        driver.get_state.return_value = state
+        snap = await c.run_once()
+        assert snap.plan is not None
+        assert snap.active_session.id == initial.active_session.id
+    driver.get_state.return_value = ChargerState(connected=True, status=ChargerHardwareStatus.AVAILABLE)
+    assert (await c.run_once()).plan is None
+    assert not (await c.repo.load_settings()).smart.guest_plan_enabled
+
+
+async def test_guest_unplug_detected_from_recovered_session(controller):
+    c = controller
+    await c.set_active_vehicle("guest")
+    await c.update_planner(guest_plan_enabled=True, guest_hours=1)
+    await c.run_once()
+    restarted = ChargingController(c.repo, c.clock)
+    restarted.settings = await c.repo.load_settings()
+    restarted._active_session = await c.repo.get_active_session()
+    restarted.mock_driver.set_plugged(False)
+    assert (await restarted.run_once()).plan is None
+    assert not (await c.repo.load_settings()).smart.guest_plan_enabled
+
+
+
+
+async def test_sensor_health_distinguishes_zero_stale_invalid_and_disconnected(controller):
+    c = controller
+    ha = c.settings.home_assistant
+    ha.enabled = True
+    ha.grid_power_entity = "grid"
+    ha.solar_power_entity = "solar"
+    ha.vehicle_soc_entity = "soc"
+    c.settings.battery.enabled = True
+    c.settings.battery.soc_entity = "missing"
+    c.settings.battery.power_entity = "invalid"
+    client = c.ha_client
+    client._connected = True
+    old = (NOW - timedelta(minutes=10)).isoformat()
+    client._states.update({
+        "grid": {"state": "0", "last_updated": old, "last_reported": NOW.isoformat()},
+        "solar": {"state": "100", "last_updated": old},
+        "soc": {"state": "0%", "last_updated": old},
+        "invalid": {"state": "NaN", "last_updated": NOW.isoformat()},
+    })
+    readings = {s.key: s for s in client.build_telemetry(NOW, 0).sensor_health}
+    assert {k: v.status for k, v in readings.items()} == {
+        "grid": "fresh", "solar": "stale", "vehicle_soc": "fresh",
+        "battery_soc": "unavailable", "battery_power": "unavailable",
+    }
+    assert readings["grid"].age_s == 0 and readings["solar"].age_s == 600
+    assert readings["vehicle_soc"].limit_s == 1800
+    client._states["solar"]["last_updated"] = "bad timestamp"
+    assert next(s for s in client.build_telemetry(NOW, 0).sensor_health if s.key == "solar").status == "unknown"
+    client._connected = False
+    snap = await c.run_once()
+    assert {s.status for s in snap.telemetry.sensor_health} == {"offline"}
+    assert [a.code for a in snap.alerts if a.code != "price_missing"] == ["ha_offline"]
+
+
+async def test_alert_lifecycle_and_automation_sensors(controller):
+    from app.integrations.mqtt_bridge import build_state_payload
+
+    c = controller
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    c.settings.tariff.price_source = "fixed"
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_diagnostics = lambda: {}
+    driver.set_current_limit.return_value = True
+    car = driver.get_state.return_value = plugged()
+    car.meter_stale = True
+    snap = await c.run_once()
+    assert [a.code for a in snap.alerts] == ["meter_stale"]
+    assert build_state_payload(snap, c.settings)["charging_problem"] is True
+    c.clock.advance(10)
+    repeated = await c.run_once()
+    assert repeated.alerts[0].since == NOW
+    car.meter_stale = False
+    car.current_mismatch = True
+    c.clock.advance(10)
+    changed = await c.run_once()
+    assert changed.control_state == snap.control_state == ControlState.FAULT
+    assert build_state_payload(changed, c.settings)["primary_alert"] == "current_mismatch"
+    driver.get_state.return_value = ChargerState(connected=True, status=ChargerHardwareStatus.AVAILABLE)
+    c.clock.advance(10)
+    recovered = await c.run_once()
+    assert not recovered.alerts
+    payload = build_state_payload(recovered, c.settings)
+    assert payload["charging_problem"] is False and payload["primary_alert"] == "none"
+    events = await c.repo.list_control_events()
+    assert sorted((e.event_type, e.metadata["alert_code"]) for e in events if e.event_type.startswith("alert_")) == [
+        ("alert_opened", "current_mismatch"), ("alert_opened", "meter_stale"),
+        ("alert_resolved", "current_mismatch"), ("alert_resolved", "meter_stale"),
+    ]
+    driver.get_state.return_value = ChargerState(connected=False)
+    assert (await c.run_once()).alerts[0].code == "ocpp_offline"
+
+
+async def test_alert_priority_and_missing_grid_deduplication(controller):
+    c = controller
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    c.settings.home_assistant.enabled = True
+    c.settings.home_assistant.grid_power_entity = "grid"
+    c.ha_client._connected = True
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_diagnostics = lambda: {}
+    driver.get_state.return_value = plugged()
+    driver.set_current_limit.return_value = False
+    snap = await c.run_once()
+    assert [a.code for a in snap.alerts] == ["command_failed", "sensor_stale", "price_missing"]
+    driver.set_current_limit.return_value = True
+    snap = await c.run_once()
+    assert snap.reason_code == "sensor_stale"
+    assert [a.code for a in snap.alerts] == ["sensor_stale", "price_missing"]
+
+
+async def test_quiet_sensor_refresh_never_overwrites_a_newer_websocket_event(controller):
+    cfg = controller.settings
+    cfg.home_assistant.enabled = True
+    cfg.home_assistant.grid_power_entity = "grid"
+    cfg.home_assistant.solar_power_entity = "solar"
+    ha = controller.ha_client
+    ha._connected = True
+    old = (NOW - timedelta(minutes=10)).isoformat()
+    ha._states = {key: {"state": "0", "last_updated": old} for key in ("grid", "solar")}
+
+    async def fetch(url, token, entity):
+        if entity == "grid":
+            ha._states["grid"] = {"state": "4200", "last_updated": NOW.isoformat()}
+        return {"state": "0", "last_updated": old, "last_reported": NOW.isoformat()}
+
+    ha.fetch_entity_rest = fetch
+    await ha._refresh_sensor_reports(cfg, dict(ha._states))
+    telemetry = ha.build_telemetry(NOW, 0)
+    assert telemetry.grid_power_w == 4200
+    assert telemetry.solar_valid
+    assert all(sensor.status == "fresh" for sensor in telemetry.sensor_health)

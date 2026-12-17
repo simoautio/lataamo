@@ -11,6 +11,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.clock import Clock, SystemClock
+from app.core.diagnostics import active_alerts
 from app.core.energy_accounting import (
     attribute_energy_sample,
     compute_immediate_baseline_cost,
@@ -20,16 +21,20 @@ from app.core.models import (
     ChargeMode,
     ChargePlan,
     ChargerDriverType,
+    ChargerHardwareStatus,
     ChargerState,
     ControlDecision,
     ControlState,
+    EfficiencyEstimate,
     LiveSnapshot,
     PlannerTargetType,
+    PlanPreview,
     PlanStrategy,
     PriceSlot,
     RepeatingPlan,
     SessionSummary,
     SiteTelemetry,
+    StrategyEstimate,
 )
 from app.core.planner import (
     compute_charge_plan,
@@ -37,7 +42,7 @@ from app.core.planner import (
     resolve_active_goal,
     resolve_departure_time,
 )
-from app.core.prediction import Profiles
+from app.core.prediction import Profiles, estimate_efficiency, power_observation
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
@@ -95,6 +100,7 @@ class ChargingController:
 
         self.profiles = Profiles()
         self._profile_hour: datetime | None = None
+        self._efficiency: EfficiencyEstimate | None = None
         self._last_record = None
         self._schedule_change = ""
         self._measured_limit: int | None = None
@@ -103,7 +109,6 @@ class ChargingController:
         self._spot_feedin_by_slot: dict[datetime, float] = {}
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
-        self._plugged_driver: ChargerDriver | None = None
         self._savings_cache: dict[str, Any] = {}
         self._savings_cached_at: datetime | None = None
         self._last_meter_wh: float | None = None
@@ -390,6 +395,7 @@ class ChargingController:
             if callable(reconfigure):
                 reconfigure()
         self._profile_hour = None
+        self._efficiency = None
 
         if (
             new_settings.charger != old_charger
@@ -490,6 +496,7 @@ class ChargingController:
         guest_plan_enabled: bool | None = None,
         guest_hours: float | None = None,
         guest_departure_time: str | None = None,
+        departure_margin_min: int | None = None,
     ) -> AppSettings:
         updated = self.settings.model_copy(deep=True)
         if guest_plan_enabled is not None:
@@ -510,6 +517,8 @@ class ChargingController:
             updated.smart.planner_strategy = strategy
         if precondition_min is not None:
             updated.smart.planner_precondition_min = max(0, min(120, precondition_min))
+        if departure_margin_min is not None:
+            updated.smart.planner_departure_margin_min = departure_margin_min
         if repeating_plans is not None:
             updated.smart.repeating_plans = repeating_plans
         if solar_forecast_enabled is not None:
@@ -524,7 +533,8 @@ class ChargingController:
         strategy: PlanStrategy,
         solar_forecast_enabled: bool | None = None,
         precondition_min: int | None = None,
-    ) -> ChargePlan:
+        departure_margin_min: int | None = None,
+    ) -> PlanPreview:
         """Compute a live preview without persisting settings (for the Charging Plan modal)."""
         now = self.clock.now()
         temp = self.settings.model_copy(deep=True)
@@ -543,6 +553,8 @@ class ChargingController:
             temp.smart.planner_strategy = strategy
             if precondition_min is not None:
                 temp.smart.planner_precondition_min = max(0, min(120, precondition_min))
+            if departure_margin_min is not None:
+                temp.smart.planner_departure_margin_min = departure_margin_min
             temp.smart.repeating_plans = []
         if solar_forecast_enabled is not None:
             temp.smart.solar_forecast_enabled = solar_forecast_enabled
@@ -552,15 +564,16 @@ class ChargingController:
         else:
             self._validate_goal(temp)
         snap = self._last_snapshot
-        if snap:
-            return self._plan(
-                now,
-                temp,
-                snap.telemetry,
-                snap.charger,
-                snap.active_session.total_kwh if snap.active_session else 0,
-            )
-        return compute_charge_plan(now, temp, self._price_slots, 0, None, temp.charger.default_phases)
+        if target_type != PlannerTargetType.HOURS and temp.smart.active_vehicle_id == "guest":
+            raise HTTPException(422, "Choose an hours goal for a guest")
+        return self._plan(
+            now,
+            temp,
+            snap.telemetry if snap else SiteTelemetry(timestamp=now),
+            snap.charger if snap else ChargerState(active_phases=temp.charger.default_phases),
+            snap.active_session.total_kwh if snap and snap.active_session else 0,
+            preview=True,
+        )
 
     async def _control_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -592,6 +605,7 @@ class ChargingController:
         telemetry: SiteTelemetry,
         current_price: PriceSlot | None,
         decision: ControlDecision,
+        plan: ChargePlan | None = None,
     ) -> None:
         dt_s = max(0.0, (now - self._last_tick_at).total_seconds()) if self._last_tick_at else 0.0
         self._last_tick_at = now
@@ -664,6 +678,24 @@ class ChargingController:
             self._pending_cost += attrib.cost
             self._pending_interval_s += dt_s
 
+            # Keep the first feasible Smart forecast, even if a later replan changes it.
+            if (
+                plan
+                and not plan.deadline_warning
+                and plan.energy_by_slot
+                and self.settings.smart.active_mode == ChargeMode.SMART
+                and not self.settings.smart.shadow_mode
+                and charger.vehicle_plugged
+                and self._active_session.planned_grid_cost is None
+                and self._active_session.total_kwh == 0
+                and self._pending_sample_kwh == 0
+            ):
+                self._active_session = await self.repo.record_session_forecast(
+                    self._active_session.id,
+                    plan.estimated_grid_cost,
+                    round(sum(plan.energy_by_slot.values()), 3),
+                )
+
             should_flush = (
                 self._last_flush_at is None
                 or (now - self._last_flush_at).total_seconds() >= 30.0
@@ -671,7 +703,18 @@ class ChargingController:
             )
             if should_flush and self._pending_sample_kwh > 0:
                 await self._flush_pending_sample(now, charger, telemetry, current_price)
-        if charger.connected and not charger.vehicle_plugged:
+        # A lost link, fault or unavailable connector can't confirm cable removal.
+        # The persisted session also covers an unplug during a controller restart.
+        if (
+            self._active_session is not None
+            and charger.connected
+            and not charger.vehicle_plugged
+            and charger.status == ChargerHardwareStatus.AVAILABLE
+        ):
+            if self.settings.smart.guest_plan_enabled:
+                updated = self.settings.model_copy(deep=True)
+                updated.smart.guest_plan_enabled = False
+                self.settings = await self.repo.save_settings(updated)
             await self._close_session(now, charger, telemetry, current_price)
 
     async def _close_session(self, now, charger=None, telemetry=None, current_price=None):
@@ -701,6 +744,7 @@ class ChargingController:
         self._active_session = None
         self._last_meter_wh = None
         self._savings_cached_at = None
+        self._profile_hour = None
 
     async def _flush_pending_sample(
         self,
@@ -755,9 +799,19 @@ class ChargingController:
         self._last_flush_at = now
         self._savings_cached_at = None
 
-    async def _record_site(self, now, telemetry, charger, decision, price, session_kwh, plan):
+    async def _refresh_profiles(self, now):
+        rows = await self.repo.site_history(now - timedelta(days=28), predictions=True)
+        self.profiles = Profiles(rows, self.settings.site.timezone)
+
+    async def _record_site(self, now, telemetry, charger, decision, price, session_kwh, plan, power):
         slot = floor_to_slot(now)
+        grid_valid = telemetry.sensor_age_s <= self.settings.control.stale_sensor_timeout_s
         data = dict(
+            prediction=dict(
+                grid_valid=grid_valid,
+                ahead_w=telemetry.solar_forecast_w_by_slot.get(slot + timedelta(hours=1)),
+                power=power,
+            ),
             forecast=telemetry.solar_forecast_w_by_slot.get(slot),
             shadow=self.settings.smart.shadow_mode,
             observed_w=charger.power_w,
@@ -768,25 +822,29 @@ class ChargingController:
             connected=charger.vehicle_plugged,
             soc=telemetry.vehicle_soc_pct,
             limit=self.state_machine.charge_limit_a(self.settings),
-            phases=charger.active_phases,
+            phases=self.settings.charger.phases_configured or charger.active_phases,
             kwh=session_kwh,
             buy=price.total_price_c_kwh if price else None,
             sell=price.feedin_price_c_kwh if price else None,
         )
         if (
-            plan
+            grid_valid
+            and plan
             and plan.departure_at
             and charger.vehicle_plugged
             and self.settings.smart.active_mode == ChargeMode.SMART
         ):
             solar, house, _ = self.profiles.predict(now, self.settings, telemetry)
+            bands = self.profiles.power_bands(self.settings, data["phases"]) if plan.learned_power_used else []
             data.update(
                 departure=plan.departure_at.isoformat(),
+                departure_margin_min=plan.departure_margin_min,
+                power_bands=[band.model_dump() for band in bands],
                 target=plan.target_value,
                 kind=plan.target_type.value,
                 strategy=plan.strategy.value,
                 capacity=self.settings.get_active_vehicle().capacity_kwh,
-                efficiency=self.settings.smart.charging_efficiency,
+                efficiency=self.effective_efficiency,
                 voltage=self.settings.site.nominal_voltage_v,
                 prices=[
                     (
@@ -827,40 +885,83 @@ class ChargingController:
             await self.repo.save_settings(self.settings)
         return True
 
-    def _plan(self, now, settings, telemetry, charger, session_kwh):
+    @property
+    def effective_efficiency(self) -> float:
+        return self._efficiency.value if self._efficiency else self.settings.smart.charging_efficiency
+
+    def _power_estimate(self, settings, telemetry, charger, plan):
+        if plan and plan.target_type != PlannerTargetType.SOC:
+            return None
+        target = plan.target_value if plan else settings.get_active_vehicle().limit_soc_pct
+        estimate = self.profiles.power_estimate(
+            settings,
+            settings.charger.phases_configured or charger.active_phases,
+            telemetry.vehicle_soc_pct,
+            target,
+            self.effective_efficiency,
+        )
+        if estimate and estimate.charge_minutes and plan and plan.departure_at:
+            available = sum(
+                (min(ts + timedelta(minutes=15), plan.charge_by or plan.departure_at)
+                 - max(ts, plan.generated_at)).total_seconds()
+                for ts in plan.amps_by_slot
+            )
+            estimate.schedule_risk = (
+                plan.deadline_warning if plan.learned_power_used else estimate.charge_minutes * 60 > available
+            )
+        return estimate
+
+    def _plan(self, now, settings, telemetry, charger, session_kwh, *, preview=False):
         solar, house, _ = self.profiles.predict(now, settings, telemetry)
         limit = self.state_machine.charge_limit_a(settings)
         surplus = self.state_machine.compute_pv_surplus_a(settings, telemetry, charger)
         phases = settings.charger.phases_configured or charger.active_phases
-        return compute_charge_plan(
-            now,
-            settings,
-            self._price_slots,
-            session_kwh,
-            telemetry.vehicle_soc_pct,
-            phases,
-            solar,
-            house_by_slot=house,
-            measured_limit_a=self._measured_limit,
-            current_limit_a=limit,
-            actual_surplus_w=surplus * settings.site.nominal_voltage_v * phases,
-            calibrated=True,
+        guest = settings.smart.active_vehicle_id == "guest"
+        estimate = None if guest else self._efficiency
+        vehicle = settings.get_active_vehicle()
+        bands = self.profiles.power_bands(settings, phases) if vehicle.schedule_with_learned_power else None
+
+        def build(strategy):
+            smart = settings.smart.model_copy()
+            smart.planner_strategy = strategy
+            if estimate:
+                smart.charging_efficiency = estimate.value
+            return compute_charge_plan(
+                now,
+                settings.model_copy(update={"smart": smart}),
+                self._price_slots,
+                session_kwh,
+                telemetry.vehicle_soc_pct,
+                phases,
+                solar,
+                house_by_slot=house,
+                measured_limit_a=self._measured_limit,
+                power_bands=bands,
+                current_limit_a=limit,
+                actual_surplus_w=surplus * settings.site.nominal_voltage_v * phases,
+                calibrated=True,
+            )
+
+        plan = build(settings.smart.planner_strategy)
+        plan.efficiency = estimate
+        if not preview:
+            return plan
+        comparisons = []
+        if not guest and plan.target_kwh_remaining > 0:
+            for strategy in PlanStrategy:
+                alternative = plan if strategy == plan.strategy else build(strategy)
+                summary = alternative.model_dump(include=set(StrategyEstimate.model_fields))
+                comparisons.append(StrategyEstimate(**summary))
+        return PlanPreview(
+            **plan.model_dump(), comparisons=comparisons,
+            power_estimate=self._power_estimate(settings, telemetry, charger, plan),
         )
 
-    def _track_connection(self, driver: ChargerDriver, charger: ChargerState) -> None:
-        """Plug state comes from the charger (OCPP). The user picks the vehicle.
-
-        The selected vehicle stays selected between connections. A guest plan
-        belongs to one connection, so it is cleared when the cable is removed.
-        """
+    def _ensure_vehicle_selected(self, charger: ChargerState) -> None:
         smart = self.settings.smart
         plugged = charger.connected and charger.status_known and charger.vehicle_plugged
         if not plugged or smart.shadow_mode:
-            if self._plugged_driver is not None:
-                smart.guest_plan_enabled = False
-            self._plugged_driver = None
             return
-        self._plugged_driver = driver
         if not any(v.id == smart.active_vehicle_id for v in self.settings.vehicles):
             smart.active_vehicle_id = self.settings.vehicles[0].id if self.settings.vehicles else "guest"
 
@@ -896,7 +997,7 @@ class ChargingController:
             driver = self.active_driver
             charger = await driver.get_state()
 
-            self._track_connection(driver, charger)
+            self._ensure_vehicle_selected(charger)
 
             if self.settings.home_assistant.enabled:
                 telemetry = self.ha_client.build_telemetry(now, charger.power_w)
@@ -929,9 +1030,14 @@ class ChargingController:
 
             profile_hour = now.replace(minute=0, second=0, microsecond=0)
             if self._profile_hour != profile_hour:
-                self.profiles = Profiles(
-                    await self.repo.site_history(now - timedelta(days=28)), self.settings.site.timezone
-                )
+                await self._refresh_profiles(now)
+                vehicle = self.settings.get_active_vehicle()
+                self._efficiency = None
+                if vehicle.adaptive_charging and vehicle.id != "guest":
+                    history = await self.repo.list_sessions(
+                        since_utc=now - timedelta(days=90), vehicle_id=vehicle.id,
+                    )
+                    self._efficiency = estimate_efficiency(self.settings, history)
                 self._profile_hour = profile_hour
             if (
                 not charger.vehicle_plugged
@@ -975,6 +1081,8 @@ class ChargingController:
                 session_kwh=session_kwh,
             )
 
+            # Match measured power to the current already offered before this tick's command.
+            power_sample = power_observation(self.settings, telemetry, charger, decision.target_current_a)
             battery = self.settings.battery
             shadow = smart.shadow_mode
             if not shadow:
@@ -1018,18 +1126,20 @@ class ChargingController:
             if (
                 self.settings.charger.driver != ChargerDriverType.MOCK
                 and telemetry.ha_connected
-                and telemetry.sensor_age_s <= self.settings.control.stale_sensor_timeout_s
+                and (
+                    telemetry.sensor_age_s <= self.settings.control.stale_sensor_timeout_s
+                    or power_sample
+                    or telemetry.solar_valid
+                    or telemetry.solar_forecast_w_by_slot
+                )
                 and self._last_record != floor_to_slot(now)
             ):
                 await self._record_site(
-                    now, telemetry, charger, decision, current_price, session_kwh, plan
+                    now, telemetry, charger, decision, current_price, session_kwh, plan, power_sample
                 )
                 self._last_record = floor_to_slot(now)
-                if self.profiles.sample_count < 96:
-                    self.profiles = Profiles(
-                        await self.repo.site_history(now - timedelta(days=28)),
-                        self.settings.site.timezone,
-                    )
+                if self.profiles.sample_count < 96 or power_sample:
+                    await self._refresh_profiles(now)
 
             if decision.state != decision.previous_state:
                 await self.repo.add_control_event(
@@ -1045,7 +1155,10 @@ class ChargingController:
                     },
                 )
 
-            await self._sync_session(now, charger, telemetry, current_price, decision)
+            await self._sync_session(now, charger, telemetry, current_price, decision, plan)
+            smart = self.settings.smart
+            if smart.active_vehicle_id == "guest" and not smart.guest_plan_enabled:
+                plan = None
 
             # Refresh savings period summary every 60s
             if (
@@ -1086,13 +1199,18 @@ class ChargingController:
                 rem_kwh: float | None = None
                 if telemetry.vehicle_soc_pct is not None:
                     target_soc = vehicle.limit_soc_pct
-                    if plan and plan.target_type == PlannerTargetType.SOC and plan.departure_at:
+                    if (
+                        smart.active_mode == ChargeMode.SMART
+                        and plan
+                        and plan.target_type == PlannerTargetType.SOC
+                        and plan.departure_at
+                    ):
                         target_soc = plan.target_value
                     delta_soc = max(0.0, target_soc - telemetry.vehicle_soc_pct)
                     rem_kwh = (
                         (delta_soc / 100.0)
                         * vehicle.capacity_kwh
-                        / self.settings.smart.charging_efficiency
+                        / self.effective_efficiency
                     )
                 elif self.settings.smart.limit_energy_kwh > 0:
                     rem_kwh = max(0.0, self.settings.smart.limit_energy_kwh - session_kwh)
@@ -1100,6 +1218,10 @@ class ChargingController:
                     est_remaining_s = int((rem_kwh / (charger.power_w / 1000.0)) * 3600)
 
             snapshot = LiveSnapshot(
+                power_estimate=self._power_estimate(
+                    self.settings, telemetry, charger,
+                    plan if smart.active_mode == ChargeMode.SMART else None,
+                ),
                 shadow_mode=shadow,
                 schedule_change=self._schedule_change if plan else "",
                 timestamp=now,
@@ -1131,6 +1253,20 @@ class ChargingController:
                     else driver.get_diagnostics()
                 ),
             )
+            previous = self._last_snapshot
+            snapshot.alerts = active_alerts(snapshot, self.settings, previous)
+            before = {a.code: a for a in previous.alerts} if previous else {}
+            after = {a.code: a for a in snapshot.alerts}
+            for code in sorted(before.keys() ^ after.keys()):
+                alert = after.get(code) or before[code]
+                await self.repo.add_control_event(
+                    timestamp=now,
+                    event_type="alert_opened" if code in after else "alert_resolved",
+                    from_state=decision.previous_state.value,
+                    to_state=decision.state.value,
+                    reason=code,
+                    metadata={"alert_code": code, "severity": alert.severity, "since": alert.since.isoformat()},
+                )
             self._last_snapshot = snapshot
 
             for cb in list(self._ws_subscribers):

@@ -10,6 +10,7 @@ from app.core.models import (
     ChargePlan,
     PlannerTargetType,
     PlanStrategy,
+    PowerBand,
     PriceSlot,
     RepeatingPlan,
 )
@@ -24,6 +25,8 @@ class _GridCandidate:
     effective_price_c_kwh: float
     capacity_kwh: float
     is_known: bool
+    solar_share: float
+    amps: int
 
 
 @dataclass(frozen=True)
@@ -34,6 +37,7 @@ class _ResolvedGoal:
     strategy: PlanStrategy
     source_plan_id: str | None
     precondition_min: int = 0
+    departure_margin_min: int = 0
 
 
 def floor_to_slot(dt: datetime) -> datetime:
@@ -115,6 +119,7 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
                     strategy=smart.planner_strategy,
                     source_plan_id=None,
                     precondition_min=smart.planner_precondition_min,
+                    departure_margin_min=smart.planner_departure_margin_min,
                 )
             )
 
@@ -129,6 +134,7 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
                     strategy=rp.strategy,
                     source_plan_id=rp.id,
                     precondition_min=rp.precondition_min,
+                    departure_margin_min=rp.departure_margin_min,
                 )
             )
 
@@ -173,6 +179,132 @@ def estimate_price(prices: list[PriceSlot], fallback: float) -> float:
     return (known[len(known) // 4] + fallback) / 2
 
 
+@dataclass(frozen=True)
+class _ChargeCurve:
+    # Each step holds AC energy in kWh and the corresponding acceptance rate in kW.
+    steps: tuple[tuple[float, float], ...]
+
+    def time_needed(self, charged: float, offered_kw: float) -> float:
+        hours = 0.0
+        for energy, rate in self.steps:
+            hours += max(0, energy - charged) / min(rate, offered_kw)
+            charged = max(0, charged - energy)
+        return hours
+
+    def deliver(self, charged: float, hours: float, offered_kw: float, solar_kw: float = 0):
+        """Integrate across battery ranges without changing the offered current."""
+        energy = solar = elapsed = 0.0
+        if offered_kw > 0:
+            for size, rate in self.steps:
+                available = max(0, size - charged)
+                charged = max(0, charged - size)
+                power = min(rate, offered_kw)
+                duration = min(available / power, hours - elapsed)
+                energy += duration * power
+                solar += duration * min(power, solar_kw)
+                elapsed += duration
+                if elapsed >= hours:
+                    break
+        return energy, solar, elapsed
+
+
+def _battery_curve(bands, soc, target, kwh_per_pct, peak_kw):
+    """Fill unlearned ranges at rated power. Never increase a measured or configured limit."""
+    steps = []
+    cursor = soc
+    for band in bands:
+        if band.power_kw is None or band.power_kw <= 0 or band.samples < 4:
+            continue
+        low, high = max(cursor, band.start_pct), min(target, band.end_pct)
+        if high <= low:
+            continue
+        if low > cursor:
+            steps.append(((low - cursor) * kwh_per_pct, peak_kw))
+        steps.append(((high - low) * kwh_per_pct, min(peak_kw, band.power_kw)))
+        cursor = high
+    if not steps:
+        return None
+    if cursor < target:
+        steps.append(((target - cursor) * kwh_per_pct, peak_kw))
+    return _ChargeCurve(tuple(steps))
+
+
+def _adaptive_allocation(curve, ranked, strategy, durations, rates, surplus, kw_per_a, needed, min_a):
+    """Rank by the selected strategy, then simulate the chosen intervals in time order."""
+
+    def simulate(offers):
+        charged = cost = 0.0
+        allocation = {}
+        for ts, amps in offers:
+            if charged >= needed - 1e-8:
+                break
+            energy, solar, elapsed = curve.deliver(charged, durations[ts], amps * kw_per_a, surplus[ts])
+            buy, sell = rates[ts]
+            cost += (energy - solar) * buy + solar * sell
+            allocation[ts] = (energy, solar, amps, elapsed)
+            charged += energy
+        return max(0.0, needed - charged), cost, allocation
+
+    if strategy == PlanStrategy.IMMEDIATE:
+        return simulate((row.slot_start, row.amps) for row in ranked)
+    if strategy == PlanStrategy.CONTINUOUS:
+        best = simulate((row.slot_start, row.amps) for row in ranked)
+        if best[0] > 1e-8:
+            return best
+        for i in range(1, len(ranked)):
+            trial = simulate((row.slot_start, row.amps) for row in ranked[i:])
+            if trial[0] > 1e-8:
+                # All later starts have even less time left.
+                break
+            if trial[1] < best[1]:
+                best = trial
+        return best
+
+    def prefix(count, last_amps=None):
+        offers = {}
+        for i, row in enumerate(ranked[:count]):
+            ts = row.slot_start
+            amps = last_amps if i == count - 1 and last_amps else row.amps
+            offers[ts] = max(offers.get(ts, 0), amps)
+        return simulate(sorted(offers.items()))
+
+    # Adding a candidate can only increase the energy achievable by the deadline.
+    # Find the smallest feasible set, including marginal solar current blocks.
+    low, high = 0, len(ranked)
+    while low < high:
+        mid = (low + high) // 2
+        if prefix(mid)[0] > 1e-8:
+            low = mid + 1
+        else:
+            high = mid
+    best = prefix(high)
+    if not high or best[0] > 1e-8:
+        return best
+    # An expensive early interval may only be needed in part. Preserve the full
+    # offer when lowering it makes no difference to the car's accepted energy.
+    marginal = ranked[high - 1]
+    if marginal.slot_start == max(best[2]):
+        return best
+    for amps in range(min_a, marginal.amps):
+        trial = prefix(high, amps)
+        if trial[0] > 1e-8:
+            continue
+        if strategy == PlanStrategy.SOLAR:
+
+            def score(result):
+                return (-sum(row[1] for row in result[2].values()), result[1])
+
+            if score(trial) < score(best):
+                best = trial
+        elif strategy == PlanStrategy.LATE:
+            if trial[2][marginal.slot_start][0] < best[2][marginal.slot_start][0] - 1e-8:
+                best = trial
+        elif trial[1] < best[1] - 1e-8:
+            best = trial
+        break
+    return best
+
+
 def compute_charge_plan(
     now_utc: datetime,
     settings: AppSettings,
@@ -187,6 +319,7 @@ def compute_charge_plan(
     actual_surplus_w: float | None = None,
     calibrated: bool = False,
     measured_limit_a: int | None = None,
+    power_bands: list[PowerBand] | None = None,
 ) -> ChargePlan:
     goal = resolve_active_goal(now_utc, settings)
     if goal is not None and goal.departure_utc > now_utc + timedelta(days=8):
@@ -204,6 +337,7 @@ def compute_charge_plan(
     max_a = min(max_a, measured_limit_a or max_a)
     min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
     kw_per_a = settings.site.nominal_voltage_v * max(1, min(3, active_phases)) / 1000
+    requested_finish = goal.departure_utc - timedelta(minutes=goal.departure_margin_min)
 
     if goal.target_type == PlannerTargetType.SOC:
         if vehicle_soc_pct is not None:
@@ -214,6 +348,10 @@ def compute_charge_plan(
             return ChargePlan(
                 generated_at=now_utc,
                 departure_at=goal.departure_utc,
+                charge_by=requested_finish,
+                departure_margin_min=goal.departure_margin_min,
+                strategy=goal.strategy,
+                target_type=goal.target_type,
                 target_value=goal.target_value,
                 deadline_warning=True,
                 message="Vehicle SoC unavailable. Select a kWh goal.",
@@ -240,6 +378,8 @@ def compute_charge_plan(
         return ChargePlan(
             generated_at=now_utc,
             departure_at=goal.departure_utc,
+            charge_by=requested_finish,
+            departure_margin_min=goal.departure_margin_min,
             source_plan_id=goal.source_plan_id,
             strategy=goal.strategy,
             target_type=goal.target_type,
@@ -256,6 +396,29 @@ def compute_charge_plan(
 
     start = floor_to_slot(now_utc)
     step = timedelta(minutes=SLOT_MINUTES)
+    peak_kw = max_a * kw_per_a
+    learned = None
+    if goal.target_type == PlannerTargetType.SOC and power_bands:
+        learned = _battery_curve(
+            power_bands,
+            vehicle_soc_pct,
+            goal.target_value,
+            battery_capacity_kwh / 100 / smart.charging_efficiency,
+            peak_kw,
+        )
+    curve = learned or _ChargeCurve(((total_kwh_needed, peak_kw),))
+    acceptance_kw = max(rate for _, rate in curve.steps)
+    first_limit = max_a if current_limit_a is None else min(max_a, current_limit_a)
+    first_limit = first_limit if first_limit >= min_a else 0
+    charge_by = goal.departure_utc
+    if goal.departure_margin_min:
+        # A margin is spare time. Use as much as necessary to avoid missing the actual goal.
+        first_hours = (start + step - now_utc).total_seconds() / 3600
+        gained, _, elapsed = curve.deliver(0, first_hours, first_limit * kw_per_a)
+        if gained < total_kwh_needed - 1e-8:
+            elapsed = first_hours + curve.time_needed(gained, peak_kw)
+        earliest = now_utc + timedelta(hours=min(8 * 24, elapsed))
+        charge_by = min(goal.departure_utc, max(requested_finish, earliest))
     prices = {floor_to_slot(p.slot_start): p for p in price_slots if p.slot_end > now_utc}
     estimate = estimate_price(list(prices.values()), settings.tariff.fallback_night_price_c)
     forecast = solar_forecast_w_by_slot or {}
@@ -267,8 +430,8 @@ def compute_charge_plan(
     effective = {}
     candidates = []
     cursor = start
-    while cursor < goal.departure_utc:
-        hours = (min(cursor + step, goal.departure_utc) - max(cursor, now_utc)).total_seconds() / 3600
+    while cursor < charge_by:
+        hours = (min(cursor + step, charge_by) - max(cursor, now_utc)).total_seconds() / 3600
         durations[cursor] = hours
         price = prices.get(cursor)
         buy = price.total_price_c_kwh if price else estimate
@@ -288,27 +451,37 @@ def compute_charge_plan(
         extra = (pv - house.get(cursor, smart.expected_house_baseload_w)) / 1000
         if cursor == start and actual_surplus_w is not None:
             extra = actual_surplus_w / 1000
-        limit = max_a
-        if cursor == start and current_limit_a is not None:
-            limit = min(max_a, current_limit_a)
+        limit = first_limit if cursor == start else max_a
         limit = limit if limit >= min_a else 0
         limits[cursor] = limit
-        peak = limit * kw_per_a
+        peak = min(limit * kw_per_a, acceptance_kw)
         solar = surplus[cursor] = max(0, min(peak, extra))
         effective[cursor] = round(buy - (buy - sell) * solar / peak, 3) if peak else buy
         # The first block includes the minimum legal current. Rank subsequent amps by marginal cost.
         if limit:
             base = min(limit, max(min_a, math.floor(solar / kw_per_a + 1e-8)))
-            if goal.strategy != PlanStrategy.CHEAPEST or sell >= buy or not solar:
+            split = goal.strategy == PlanStrategy.SOLAR or (
+                goal.strategy == PlanStrategy.CHEAPEST and sell < buy
+            )
+            if not split or not solar:
                 base = limit
             for low, high in ((0, base), (base, min(limit, base + 1)), (min(limit, base + 1), limit)):
                 if high <= low:
                     continue
-                power = (high - low) * kw_per_a
+                power = min(peak, high * kw_per_a) - low * kw_per_a
+                if power < 1e-8:
+                    continue
                 solar_kw = min(power, max(0, solar - low * kw_per_a))
                 cost = buy + (sell - buy) * solar_kw / power
                 candidates.append(
-                    _GridCandidate(cursor, round(cost, 6), power * hours, price is not None)
+                    _GridCandidate(
+                        cursor,
+                        round(cost, 6),
+                        power * hours,
+                        price is not None,
+                        round(solar_kw / power, 6),
+                        limit if high * kw_per_a >= peak else high,
+                    )
                 )
         cursor += step
 
@@ -326,58 +499,102 @@ def compute_charge_plan(
         return left, cost, allocation
 
     if goal.strategy == PlanStrategy.LATE:
-        remaining, _, allocation = fill(reversed(candidates))
+        candidates.reverse()
+    elif goal.strategy in (PlanStrategy.CHEAPEST, PlanStrategy.SOLAR):
+        candidates.sort(
+            key=lambda c: (
+                -c.solar_share if goal.strategy == PlanStrategy.SOLAR else 0,
+                c.effective_price_c_kwh,
+                not c.is_known,
+                c.slot_start,
+            )
+        )
+
+    if learned:
+        remaining, _, simulated = _adaptive_allocation(
+            curve,
+            candidates,
+            goal.strategy,
+            durations,
+            rates,
+            surplus,
+            kw_per_a,
+            total_kwh_needed,
+            min_a,
+        )
+        allocation = {ts: result[0] for ts, result in simulated.items()}
     elif goal.strategy == PlanStrategy.CONTINUOUS:
         remaining, _, allocation = min(
             (fill(candidates[i:]) for i in range(len(candidates) or 1)),
             key=lambda result: (round(result[0], 6), result[1]),
         )
     else:
-        remaining, _, allocation = fill(
-            sorted(candidates, key=lambda c: (c.effective_price_c_kwh, not c.is_known, c.slot_start))
-        )
+        remaining, _, allocation = fill(candidates)
 
     amps = {}
-    solar_kwh = cost_c = 0.0
+    solar_energy_by_slot = {}
+    cost_c = 0.0
+    grid_cost_c = 0.0
     grid_slots = []
     for ts, energy in sorted(allocation.items()):
-        amps[ts] = min(limits[ts], max(min_a, math.ceil(energy / (durations[ts] * kw_per_a) - 1e-8)))
-        solar_energy = energy * min(1, surplus[ts] / (amps[ts] * kw_per_a))
+        if learned:
+            _, solar_energy, amps[ts], _ = simulated[ts]
+        else:
+            required = max(min_a, math.ceil(energy / (durations[ts] * kw_per_a) - 1e-8))
+            amps[ts] = (
+                limits[ts] if goal.strategy == PlanStrategy.IMMEDIATE else min(limits[ts], required)
+            )
+            solar_energy = energy * min(1, surplus[ts] / (amps[ts] * kw_per_a))
         if energy - solar_energy > 1e-6:
             grid_slots.append(ts)
-        solar_kwh += solar_energy
+        if solar_energy > 0:
+            solar_energy_by_slot[ts] = solar_energy
         buy, sell = rates[ts]
-        cost_c += solar_energy * sell + (energy - solar_energy) * buy
-    latest = goal.departure_utc
-    outstanding = total_kwh_needed
+        grid_cost_c += (energy - solar_energy) * buy
+        cost_c += solar_energy * sell
+    solar_kwh = sum(solar_energy_by_slot.values())
+    cost_c += grid_cost_c
+    # Walk the acceptance curve backwards to find the last feasible start.
+    backwards = _ChargeCurve(tuple(reversed(curve.steps)))
+    latest = charge_by
+    charged = 0.0
     for ts in reversed(durations):
-        peak = kw_per_a * limits[ts]
-        if peak and outstanding <= durations[ts] * peak:
-            latest -= timedelta(hours=outstanding / peak)
+        take, _, elapsed = backwards.deliver(charged, durations[ts], limits[ts] * kw_per_a)
+        charged += take
+        if charged >= total_kwh_needed - 1e-8:
+            latest -= timedelta(hours=elapsed)
             break
-        outstanding -= durations[ts] * peak
         latest -= timedelta(hours=durations[ts])
     else:
-        latest = now_utc - timedelta(hours=outstanding / (kw_per_a * max_a))
+        latest = now_utc - timedelta(hours=min(192, backwards.time_needed(charged, peak_kw)))
     unknown = any(ts not in prices for ts in durations)
     warning = remaining > 0.01
     message = f"Short by {remaining:.2f} kWh" if warning else f"{len(amps)} charging intervals"
     if unknown:
         message += " · provisional prices"
-    immediate = total_kwh_needed
-    baseline = 0
+    immediate = 0.0
+    baseline = 0.0
     for ts, hours in durations.items():
-        take = min(immediate, hours * kw_per_a * limits[ts])
+        take, solar_now, _ = curve.deliver(immediate, hours, limits[ts] * kw_per_a, surplus[ts])
         buy, sell = rates[ts]
-        peak = kw_per_a * limits[ts]
-        solar_now = take * surplus[ts] / peak if peak else 0
         baseline += (take - solar_now) * buy + solar_now * sell
-        immediate -= take
-        if immediate <= 0:
+        immediate += take
+        if immediate >= total_kwh_needed - 1e-8:
             break
+    finish = None
+    if amps:
+        last = max(amps)
+        finish = min(charge_by, last + step)
+        if learned or goal.strategy == PlanStrategy.IMMEDIATE:
+            hours = simulated[last][3] if learned else allocation[last] / (amps[last] * kw_per_a)
+            finish = max(now_utc, last) + timedelta(hours=hours)
     return ChargePlan(
         generated_at=now_utc,
         departure_at=goal.departure_utc,
+        charge_by=charge_by,
+        departure_margin_min=goal.departure_margin_min,
+        margin_reduced=charge_by > requested_finish,
+        learned_power_used=learned is not None,
         source_plan_id=goal.source_plan_id,
         strategy=goal.strategy,
         target_type=goal.target_type,
@@ -388,6 +605,7 @@ def compute_charge_plan(
         grid_kwh=round(sum(allocation.values()) - solar_kwh, 3),
         amps_by_slot=amps,
         energy_by_slot=allocation,
+        solar_energy_by_slot=solar_energy_by_slot,
         latest_start=latest,
         shortfall_kwh=round(remaining, 3),
         slots_required=len(grid_slots),
@@ -395,8 +613,9 @@ def compute_charge_plan(
         effective_price_by_slot=effective,
         is_current_slot_planned=start in amps,
         next_planned_start=max(now_utc, min(amps)) if amps else None,
-        estimated_finish_at=min(goal.departure_utc, max(amps) + step) if amps else None,
+        estimated_finish_at=finish,
         estimated_cost=round(cost_c / 100, 3),
+        estimated_grid_cost=round(grid_cost_c / 100, 3),
         estimated_savings=round((baseline - cost_c) / 100, 3),
         deadline_warning=warning,
         awaiting_tomorrow_prices=unknown,

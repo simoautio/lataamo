@@ -12,12 +12,80 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
    - MQTT is optional. Existing configurations continue to work. Enabling both integrations can create duplicate entities.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
 
+## Dashboard
+
+The status at the top explains what the charger is doing. **Simulation mode** means the mock charger is selected. In **Shadow mode**, Lataamo observes your equipment and calculates what it would do without sending commands.
+
+Use **Set schedule** to choose a target and departure. Select **Smart** to follow the plan. Other modes show a preview and keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
+
+On phones, open **More** for alerts, energy flow, forecast, theme and language. Use the expand button on **Plan ahead** for a full-screen chart. Tap or drag across the chart to inspect a time, or focus the price bars and use the arrow keys. Press Escape or the collapse button to return.
+
+## Charging diagnostics and alerts
+
+Open **Activity & Alerts** from the bell or the phone's **More** menu. When an alert appears on the dashboard, choose **View diagnostics** to see all active issues, suggested checks and start times. **Alerts** in the history shows when issues appeared and cleared, including changes between two faults. Each active issue keeps its start time while the controller runs. Restarting the controller starts a new observation period.
+
+Compare the requested current, the command acknowledged by the charger, the current offered to the car and the measured draw. A dash means the reading is unavailable. A failed command leaves the actual charger response uncertain. Check the latest measurement and charger log. **Copy all** copies the diagnostic report, including application logs and OCPP messages. Review it before sharing.
+
+**Sensor health** lists configured power and battery level sensors. Each row gives the age of its last report and the time limit. Power readings use the configured sensor timeout. Vehicle and home battery percentages use 30 minutes. Lataamo checks for updated report times even when a value stays constant. A fresh zero is a valid reading. A missing timestamp, unavailable value or disconnected Home Assistant link is shown separately. These checks do not change the configured grid fallback current.
+
+**Browser fault notifications** are off by default. In a supported browser on HTTPS or localhost, open **Activity & Alerts**, select **Enable** and grant permission. Keep the tab open. Browser notifications cover errors during live operation. Warnings, simulation and shadow mode remain visible in the app.
+
+For alerts when the browser is closed, create a Home Assistant automation using the **Charging Problem** binary sensor or the **Primary Alert** sensor. Charging Problem turns on for any active warning or error. Primary Alert reports the highest-priority code, such as `command_failed`, `meter_stale`, `current_mismatch` or `sensor_stale`, and returns to `none` when all alerts clear. Trigger on changes to Primary Alert to catch a new fault while another is still open. MQTT publishes the same fields as `charging_problem` and `primary_alert`. These sensors reflect the selected driver, including simulation and shadow mode.
+
 ## Choosing the car
 
 Lataamo learns that a cable is connected only from the charger (OCPP). It cannot tell which car is plugged in, so you choose the car on the dashboard. The choice stays in place between connections. Change it whenever a different car is plugged in. Charging follows that car's rules, so select the right one.
 
-- **A saved car** uses its own limits and the departure plan. Lataamo charges in the cheapest quarter-hours that still reach the target by the departure time and shows the estimated cost.
+- **A saved car** uses its own limits and your chosen departure strategy. The default is **Cheapest**.
 - **Guest** is for a car Lataamo knows nothing about. Choose how many hours to charge and when charging must be done. Lataamo places those hours in the cheapest quarter-hours before that time and shows the estimated cost. One hour means one hour at full power, with solar taken into account. The guest plan ends when the cable is unplugged.
+
+## Comparing departure plans
+
+Select a saved car, open **Set schedule** or **Edit plan** and choose a target and departure. **Compare plans** uses the same prices, solar forecast, battery level and available power for every row. Select a row to preview its charging windows. To use it, enable the one-time plan, save and select **Smart**. Weekly plans offer the same strategies.
+
+| Strategy | How it schedules charging |
+| --- | --- |
+| Cheapest | Favors the lowest estimated cost, including the value of solar exports you give up. |
+| Solar first | Prioritizes intervals with the highest share of surplus solar, then fills the gap from the grid. It can cost more than Cheapest. |
+| Immediate | Starts at the first opportunity at the allowed current limit and follows the plan target. |
+| Continuous | Chooses the lowest-cost uninterrupted block. |
+| Just-in-time | Uses the latest available intervals before departure. |
+
+If the target cannot be reached, the last column shows the missing energy. Prices for unpublished intervals are estimates. Solar first works best with a production forecast. Without a forecast, Lataamo can still use measured surplus now.
+
+Use **Departure buffer** to aim for an earlier finish. For example, a 30-minute buffer on a 07:00 departure asks the planner to finish by 06:30. If charging needs until 06:50, the planner uses 20 minutes of the buffer and shows 10 minutes left. If the target is still out of reach at 07:00, the plan shows the expected shortfall. Preheating and plan expiry stay tied to 07:00.
+
+The buffer defaults to **Off**. Choose up to 120 minutes separately for a one-time plan and each repeating plan. Both percentage and kWh goals support a buffer. Guest plans keep their original hours-based schedule.
+
+In **Sessions**, open a completed session to compare the initial estimate with the recorded cost. Lataamo saves the first feasible Smart estimate before energy starts flowing, excluding shadow mode. Both costs cover grid purchases only. Check the planned and delivered kWh alongside them, especially if you changed the goal or unplugged early. Older sessions have no estimate.
+
+## Learning charging efficiency
+
+Enable **Settings → Vehicles → Learn charging efficiency** separately for each car. Check the usable battery capacity and battery level sensor first. Lataamo checks up to 100 recent sessions from the last 90 days. Each qualifying session must be completed with the same vehicle and charger driver, show a battery rise of at least 10 percentage points, and imply an efficiency between 70% and 100%. Guest and simulator sessions are excluded.
+
+After three qualifying sessions, the median estimate applies to departure plans, projected battery levels and remaining time. **Plan details** shows the value and sample count. The profile refreshes hourly and after session closure. With less history or when you turn learning off, Lataamo uses the configured efficiency. Changing cars during an active session invalidates its starting battery reading so different cars' readings cannot be combined.
+
+## Charging power by battery level
+
+In **Settings → Vehicles**, enable **Predict charging power by battery level** for a saved car. Open **Power by battery level** below the dashboard battery gauge or in a percentage-based plan preview. This option works independently of efficiency learning.
+
+Lataamo records at most one qualifying reading per 15-minute interval. It needs a connected Home Assistant instance, a vehicle battery reading updated within 30 minutes and a real charger reporting power while offering the full current limit. Simulation, shadow mode and guest vehicles do not contribute. A grid meter is optional.
+
+The display shows the median power for three battery ranges, below 70%, 70% to below 90%, and 90% to full. Each range needs four qualifying readings from the last 28 days for the same vehicle, charger driver, phase count and current limit. Collection starts when you enable the option. The counts show how much data each estimate uses.
+
+Once a range between the current battery level and the target has sufficient history, Lataamo estimates uninterrupted charging time across those ranges. The estimate uses the configured battery capacity, effective charging efficiency and rated power for any range still missing data. Predictions are advisory by default. If the estimate exceeds the time reserved for charging, review the target, strategy or departure.
+
+To let Smart mode schedule around slower charging, enable **Use learned power for scheduling** under the prediction setting. All five strategies use the learned rates for percentage targets. If the car crosses into a slower range during a charging interval, the planner applies each rate for the corresponding part of the interval. The charger can still offer its full allowed current while the chart shows the lower expected draw. Vehicle and charger limits continue to apply.
+
+Look for **Uses learned charging power** in the preview and dashboard. With no relevant history the planner uses its usual limits. Turning off scheduling keeps the prediction visible. Turning off power prediction also disables learned scheduling. Replay uses the buffer and learned rates saved at the time of each new reading. Older recordings use no buffer or learned rates.
+
+## Solar forecast accuracy
+
+Open **Forecast** on the dashboard or **More → Forecast** on a phone. Choose **Same interval** to compare raw forecasts saved during each quarter-hour with matching production readings. Choose **1 hour ahead** for forecasts saved four quarter-hours earlier. The second view starts collecting data with version 0.14.0. It needs an earlier forecast and a later measurement for the matching interval.
+
+**Mean absolute error** shows the average size of the miss in watts. **Forecast bias** shows how far forecasts ran high or low on average. Open **By local hour** to see whether errors concentrate at particular times. The report uses the site's timezone and up to 28 days of readings. It excludes missing readings and intervals where both forecast and production were below 200 W. A measured zero still counts if the forecast reached 200 W, and vice versa.
+
+The report compares the original forecast with a point measurement of production. It can reflect short cloud changes within the interval. The planner applies its own calibration separately. Configure a production sensor and solar forecast in **Settings → Solar & battery** to collect pairs.
 
 ## Vehicle battery level from Home Assistant
 
@@ -61,7 +129,7 @@ Back up the database before upgrading. Existing settings and session totals are 
 - Open the add-on through Home Assistant Ingress. The direct HTTP port mapping has been removed. Standalone deployments require `LATAAMO_PASSWORD` and the username `lataamo`.
 - Credentials come back blank in Settings. Leave them blank to keep saved credentials for an unchanged destination. Re-enter them when changing the HA URL or MQTT broker identity.
 - Existing enabled clock-only departures become a single dated departure at their next occurrence. Use repeating plans for regular commutes. New one-time plans use the site timezone and can be set up to eight days ahead.
-- In Smart mode an active departure plan controls charging until departure. Minimum SoC and site limits still apply. Charging is scheduled into the cheapest available quarter-hours that still reach the target by the departure time, and the dashboard shows the estimated cost. Without a plan, Smart mode charges only from solar surplus. A percentage goal requires vehicle SoC. With no SoC sensor, choose a kWh goal, which represents energy added to the battery after charging losses.
+- In Smart mode an active departure plan controls charging until departure. Minimum SoC and site limits still apply. The selected strategy schedules charging in quarter-hour intervals, and the dashboard shows the estimated cost. Without a plan, Smart mode charges only from solar surplus. A percentage goal requires vehicle SoC. With no SoC sensor, choose a kWh goal, which represents energy added to the battery after charging losses.
 - Select the exact OCPP charge point identity. A hardware driver requires real metering. If a grid power sensor is configured and its reading becomes old or invalid, Lataamo uses the configured fallback current, which defaults to zero.
 - Lataamo has no house fuse protection. It never lowers the current because of the house load, so use a load-management meter or similar device that limits the charger when the house draws too much. Lataamo offers up to the charger and vehicle maximum current you set.
 - For optional home battery control, choose a Home Assistant switch whose **on** state blocks discharge on **Settings → Solar & battery**, then enable the grid charging lock in the battery dialog on the dashboard. Lataamo verifies the switch state and releases only a lock it took. Without that switch the battery settings inform calculations only. The inverter remains responsible for its own charge limits, reserve and grid charging.

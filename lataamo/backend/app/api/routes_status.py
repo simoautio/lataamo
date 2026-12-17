@@ -11,9 +11,9 @@ from pydantic import BaseModel, Field
 from app.core.log_buffer import memory_log_handler
 from app.core.models import (
     ChargeMode,
-    ChargePlan,
     LiveSnapshot,
     PlannerTargetType,
+    PlanPreview,
     PlanStrategy,
     RepeatingPlan,
 )
@@ -57,6 +57,7 @@ class PlannerUpdateRequest(BaseModel):
     planner_departure_time: str | None = None
     planner_strategy: PlanStrategy | None = None
     planner_precondition_min: int | None = None
+    planner_departure_margin_min: int | None = Field(default=None, ge=0, le=120)
     repeating_plans: list[RepeatingPlan] | None = None
     solar_forecast_enabled: bool | None = None
     guest_plan_enabled: bool | None = None
@@ -70,6 +71,7 @@ class PlannerPreviewRequest(BaseModel):
     departure_time: str = "07:00"
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
     precondition_min: int | None = None
+    departure_margin_min: int | None = Field(default=None, ge=0, le=120)
     solar_forecast_enabled: bool | None = None
 
 
@@ -182,6 +184,7 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
         departure_time=body.planner_departure_time,
         strategy=body.planner_strategy,
         precondition_min=body.planner_precondition_min,
+        departure_margin_min=body.planner_departure_margin_min,
         repeating_plans=body.repeating_plans,
         solar_forecast_enabled=body.solar_forecast_enabled,
         guest_plan_enabled=body.guest_plan_enabled,
@@ -191,8 +194,8 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
     return await controller.run_once()
 
 
-@router.post("/planner/preview", response_model=ChargePlan)
-async def preview_planner(body: PlannerPreviewRequest, request: Request) -> ChargePlan:
+@router.post("/planner/preview", response_model=PlanPreview)
+async def preview_planner(body: PlannerPreviewRequest, request: Request) -> PlanPreview:
     controller = request.app.state.controller
     return controller.preview_plan(
         target_type=body.target_type,
@@ -201,6 +204,7 @@ async def preview_planner(body: PlannerPreviewRequest, request: Request) -> Char
         strategy=body.strategy,
         solar_forecast_enabled=body.solar_forecast_enabled,
         precondition_min=body.precondition_min,
+        departure_margin_min=body.departure_margin_min,
     )
 
 
@@ -260,6 +264,21 @@ async def diagnostics_report(request: Request) -> dict:
             f"Mode: {snap.mode.value} · control: {snap.control_state.value} · reason: {snap.reason_code}"
             f" · target {snap.target_current_a} A · plugged: {snap.charger.vehicle_plugged}"
             f" · charger status: {snap.charger.status}"
+        )
+        charger = snap.charger
+        lines += [
+            "", "== Charging diagnostics ==",
+            f"Connected: {charger.connected} · last heartbeat: {charger.last_heartbeat_at}"
+            f" · last meter: {charger.last_meter_at}",
+            f"Current (A): requested {charger.requested_current_a} · acknowledged {charger.acknowledged_current_a}"
+            f" · offered {charger.offered_current_a} · measured {charger.measured_current_a}",
+            f"Power: {charger.power_w} W · phases: {charger.active_phases}",
+            f"Active alerts: {len(snap.alerts)}",
+        ]
+        lines.extend(f"{a.severity} {a.code} since {a.since.isoformat()}" for a in snap.alerts)
+        lines.extend(
+            f"{s.key}: {s.status} · age (s): {s.age_s} · limit (s): {s.limit_s}"
+            for s in snap.telemetry.sensor_health
         )
     ocpp_log = diag.pop("logs", [])
     lines += ["", "== OCPP state =="]

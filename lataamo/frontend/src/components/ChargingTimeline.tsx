@@ -2,36 +2,12 @@ import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { ChargePlan } from "../types/api";
 
-export function ChargingTimeline({ plan, timeZone, smart, shadow }: {
-  plan: ChargePlan;
-  timeZone?: string;
-  smart: boolean;
-  shadow: boolean;
-}) {
-  const { lang, locale } = useI18n();
-  const fi = lang === "fi";
-  const now = Date.parse(plan.generated_at);
-  const departure = Date.parse(plan.departure_at ?? "");
-  const stamp = (ms: number) => formatTime(ms, locale, timeZone, {
-    weekday: "short", hour: "2-digit", minute: "2-digit",
-  });
-  const windows: { start: number; end: number; kwh: number }[] = [];
-  const slots = Object.entries(plan.energy_by_slot).sort(([a], [b]) => Date.parse(a) - Date.parse(b));
-  for (const [timestamp, kwh] of slots) {
-    const start = Date.parse(timestamp);
-    const end = Math.min(start + 15 * 60_000, departure);
-    const last = windows.at(-1);
-    if (last?.end === start) {
-      last.end = end;
-      last.kwh += kwh;
-    } else {
-      windows.push({ start: Math.max(now, start), end, kwh });
-    }
-  }
+type NoticeProps = { plan: ChargePlan; smart: boolean; shadow: boolean };
 
+export function PlanNotices({ plan, smart, shadow }: NoticeProps) {
+  const fi = useI18n().lang === "fi";
   return (
-    <section className="evcc-inset space-y-3 rounded-xl p-3.5 text-xs tabular-nums">
-      <h3 className="text-sm font-semibold">{fi ? "Latausajat" : "Charging schedule"}</h3>
+    <>
       {(shadow || !smart) && (
         <p className="text-sky-700 dark:text-sky-300">
           {shadow
@@ -46,6 +22,40 @@ export function ChargingTimeline({ plan, timeZone, smart, shadow }: {
             : fi && plan.departure_at ? "Varaustieto puuttuu. Valitse kWh." : plan.message}
         </p>
       )}
+    </>
+  );
+}
+
+export function ChargingTimeline({ plan, timeZone, smart, shadow, showNotices = true }: NoticeProps & {
+  timeZone?: string;
+  showNotices?: boolean;
+}) {
+  const { lang, locale } = useI18n();
+  const fi = lang === "fi";
+  const now = Date.parse(plan.generated_at);
+  const departure = Date.parse(plan.departure_at ?? "");
+  const finish = plan.estimated_finish_at ? Date.parse(plan.estimated_finish_at) : departure;
+  const stamp = (ms: number) => formatTime(ms, locale, timeZone, {
+    weekday: "short", hour: "2-digit", minute: "2-digit",
+  });
+  const windows: { start: number; end: number; kwh: number }[] = [];
+  const slots = Object.entries(plan.energy_by_slot).sort(([a], [b]) => Date.parse(a) - Date.parse(b));
+  for (const [timestamp, kwh] of slots) {
+    const start = Date.parse(timestamp);
+    const end = Math.min(start + 15 * 60_000, departure, finish);
+    const last = windows.at(-1);
+    if (last?.end === start) {
+      last.end = end;
+      last.kwh += kwh;
+    } else {
+      windows.push({ start: Math.max(now, start), end, kwh });
+    }
+  }
+
+  return (
+    <section className="space-y-3 text-xs tabular-nums">
+      <h3 className="text-sm font-semibold">{fi ? "Latausajat" : "Charging schedule"}</h3>
+      {showNotices && <PlanNotices plan={plan} smart={smart} shadow={shadow} />}
       {windows.length > 0 ? (
         <>
           <div>

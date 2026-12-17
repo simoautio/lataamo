@@ -1,5 +1,41 @@
 # Changelog
 
+## 0.16.0
+This release includes all changes since 0.11.12. The mobile dashboard now shows charging windows and estimated costs. Compare five charging strategies, set a departure buffer, and optionally let Lataamo learn each car's efficiency and charging power. The forecast view now tracks solar prediction accuracy.
+
+- Smart charging respects planned windows without a grid meter. Guest plans survive temporary outages and clear on confirmed unplugging.
+- **Activity & Alerts** shows live charger diagnostics, current readings, sensor freshness, and the time each alert started or cleared. The dashboard suggests a next step in English or Finnish.
+- Enable browser fault notifications on supported devices, or use **Charging Problem** and **Primary Alert** in Home Assistant or MQTT automations.
+- Lataamo rechecks quiet Home Assistant sensors for updated report times. The entity charger driver ignores non-finite readings.
+- Setup and settings now load on demand to reduce the dashboard download.
+
+## 0.15.0
+- **Departure buffer** lets a saved car aim to finish up to two hours early. One-time and weekly schedules have separate settings. The planner uses the buffer if needed to reach the target by departure. Preheating still follows the departure time.
+- **Use learned power for scheduling** is an optional vehicle setting for percentage targets. The planner accounts for charging speed changes as the battery fills, including changes within a quarter-hour. Existing predictions remain advisory until you enable scheduling.
+- The dashboard and plan preview show when a buffer has been reduced or learned power is in use. The power chart shows the expected draw, and replay uses the recorded buffer and learned rates.
+
+## 0.14.0
+- Enable **Predict charging power by battery level** for a saved vehicle to see typical power across three battery ranges. The dashboard and percentage-based plan preview flag schedules that may leave too little charging time. These estimates are advisory.
+- **Forecast → Solar forecast accuracy** shows average absolute error and whether the forecast was high or low. Compare same-interval and one-hour-ahead forecasts over 28 days, with a breakdown by local hour.
+- Both features work without a grid meter. Lataamo excludes those readings from household demand learning and charging replay.
+
+## 0.13.0
+- **Compare plans** shows estimated cost, solar share and finish time for five strategies. Solar first and Immediate join Cheapest, Continuous and Just-in-time for one-time and weekly plans. Guest charging keeps its hours-based schedule.
+- **Learn charging efficiency** is an opt-in vehicle setting. Plans, projected battery levels and remaining time use the configured value until three qualifying sessions are available. Plan details show the efficiency and sample count.
+- Completed sessions show the initial Smart estimate for grid purchases alongside recorded cost and energy when a feasible plan was available before charging. Existing sessions keep their history and have no retroactive estimate.
+
+## 0.12.0
+- The dashboard brings charging status, target, planned start, finish, departure and estimated cost together. Open **Plan details** for individual charging windows and the grid and solar breakdown. Preview and shortfall warnings stay visible.
+- A **Simulation mode** badge identifies the mock charger. While a Smart plan is active, the dashboard shows the scheduled finish instead of a competing countdown based on current power.
+- Phones get a single navigation row, larger touch controls and a **More** menu for energy flow, alerts, forecast, theme and language.
+- **Plan ahead** expands to fill the screen. Tap, drag or use the arrow keys to inspect prices. Closing the chart keeps the selected time, resolution and layers.
+
+## 0.11.13
+- Smart charging now stops at the end of a planned charging window when no grid meter is configured. The charger’s own power draw no longer counts as solar surplus.
+- Only Smart mode lets a departure plan raise the vehicle charge limit. Now, PV and Min+PV use the saved vehicle limit for charging and remaining time.
+- Guest plans and sessions survive temporary charger outages. Confirmed cable removal clears the guest plan in storage so restarting the controller cannot restore it.
+- Plan Ahead uses the planner’s allocated energy and solar contribution for the visible 24 or 48 hours, including partially used charging slots.
+
 ## 0.11.12
 - **Automatic tiered house baseload learning:** Lataamo now learns your real household consumption (excluding EV charging) progressively from the grid meter: exact `(weekday, hour)` median → clock-hour median across all days (after 1 day) → overall median (after just 1 hour / 4 samples), falling back to the manual setting only when no history exists yet.
 - **Hourly profile refresh & visibility in Settings:** Refreshes the learned profile hourly (and immediately during the first 24 hours), applies it to effective slot price calculations, and displays the learned baseload wattage (`~W`, samples, days) directly in **Settings → Solar**.

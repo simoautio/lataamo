@@ -8,7 +8,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import delete, desc, func, select
+from sqlalchemy import case, delete, desc, func, select
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.core.models import (
@@ -84,6 +84,8 @@ def _row_to_session_summary(row: ChargingSessionRow) -> SessionSummary:
         grid_kwh=round(row.grid_kwh, 3),
         solar_share_pct=round(solar_share, 1),
         total_cost=round(row.total_cost, 3),
+        planned_grid_cost=row.planned_grid_cost,
+        planned_kwh=row.planned_kwh,
         avg_price_c_kwh=round(avg_price, 2),
         baseline_immediate_cost=round(row.baseline_immediate_cost, 3),
         estimated_savings=round(savings, 3),
@@ -163,7 +165,7 @@ class Repository:
             )
             await session.commit()
 
-    async def site_history(self, start, replay=False):
+    async def site_history(self, start, replay=False, *, predictions=False):
         async with self.db.session_factory() as session:
             columns = [
                 SiteSampleRow.timestamp,
@@ -173,11 +175,20 @@ class Repository:
             ]
             if replay:
                 columns.append(SiteSampleRow.payload)
+            elif predictions:
+                # Leave the large replay arrays in SQLite during hourly profile refreshes.
+                payload = SiteSampleRow.payload
+                columns.append(case((func.json_valid(payload), func.json_extract(payload, "$.prediction"))))
             rows = await session.execute(
                 select(*columns)
                 .where(SiteSampleRow.timestamp >= start)
                 .order_by(SiteSampleRow.timestamp)
             )
+            if predictions and not replay:
+                return [
+                    (_ensure_utc(t), house, solar, forecast, json.loads(data) if data else {})
+                    for t, house, solar, forecast, data in rows
+                ]
             return [
                 (_ensure_utc(t), house, solar, forecast, *payload)
                 for t, house, solar, forecast, *payload in rows
@@ -332,6 +343,13 @@ class Repository:
             if row is None:
                 return None
             if vehicle_id is not None:
+                if row.status == "active" and row.vehicle_id != vehicle_id:
+                    # The initial reading came from a different vehicle's sensor.
+                    row.start_soc_pct = None
+                    row.end_soc_pct = None
+                    if row.total_kwh == 0:
+                        row.planned_grid_cost = None
+                        row.planned_kwh = None
                 row.vehicle_id = vehicle_id
             if vehicle_name is not None:
                 row.vehicle_name = vehicle_name
@@ -341,6 +359,17 @@ class Repository:
                 row.notes = notes
             await session.commit()
             await session.refresh(row)
+            return _row_to_session_summary(row)
+
+    async def record_session_forecast(
+        self, session_id: int, grid_cost: float, kwh: float
+    ) -> SessionSummary:
+        async with self.db.session_factory() as session:
+            row = await session.get_one(ChargingSessionRow, session_id)
+            if row.planned_grid_cost is None and row.total_kwh == 0 and row.status == "active":
+                row.planned_grid_cost = grid_cost
+                row.planned_kwh = kwh
+                await session.commit()
             return _row_to_session_summary(row)
 
     async def record_session_sample(

@@ -3,7 +3,7 @@
 import json
 from datetime import datetime, timedelta
 
-from app.core.models import PlannerTargetType, PlanStrategy, PriceSlot
+from app.core.models import PlannerTargetType, PlanStrategy, PowerBand, PriceSlot
 from app.core.planner import compute_charge_plan, floor_to_slot
 
 
@@ -49,6 +49,7 @@ def replay(rows, settings):
         smart = settings.smart
         smart.planner_enabled = True
         smart.planner_departure_time = d["departure"]
+        smart.planner_departure_margin_min = d.get("departure_margin_min", 0)
         smart.repeating_plans = []
         smart.planner_target_type = PlannerTargetType(d["kind"])
         smart.planner_target_value = d["target"]
@@ -80,6 +81,7 @@ def replay(rows, settings):
             house_by_slot={slot + i * step: v for i, v in enumerate(d["load"])},
             current_limit_a=d["limit"],
             actual_surplus_w=surplus,
+            power_bands=[PowerBand(**band) for band in d.get("power_bands", [])],
         )
         hours = (min(departure, slot + step) - now).total_seconds() / 3600
         delta = plan.energy_by_slot.get(slot, 0)

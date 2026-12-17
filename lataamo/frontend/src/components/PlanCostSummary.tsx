@@ -54,6 +54,14 @@ export function PlanCostSummary({
           </div>
         ))}
       </dl>
+      {Math.abs(plan.estimated_grid_cost - plan.estimated_cost) >= 0.005 && (
+        <p className="mt-2 text-caption text-[var(--evcc-muted)]">
+          {fi ? "Verkko-ostot" : "Grid purchases"} €{plan.estimated_grid_cost.toFixed(2)}.{" "}
+          {fi
+            ? "Kokonaishinta huomioi myös myymättä jäävän aurinkosähkön arvon."
+            : "Total cost also includes the value of solar energy you could have exported."}
+        </p>
+      )}
       {plan.awaiting_tomorrow_prices && (
         <p className="mt-2 text-caption text-amber-600 dark:text-amber-400">
           {fi

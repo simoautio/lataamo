@@ -75,6 +75,8 @@ async def exercise(hass, url, token):
         == 1
     )
     assert hass.states.get(ids["ev_power_w"]).attributes["unit_of_measurement"] == "W"
+    assert hass.states.get(ids["charging_problem"]).state == "off"
+    assert hass.states.get(ids["primary_alert"]).state == "none"
     controls = {
         "mode": "off",
         "active_vehicle": "guest",
@@ -124,7 +126,7 @@ async def main():
         options = path / "options.json"
         options.write_text('{"auto_configure_ha":false,"auto_configure_mqtt":false}')
         server = await asyncio.create_subprocess_exec(
-            backend / ".venv/bin/python",
+            os.getenv("LATAAMO_TEST_PYTHON", backend / ".venv/bin/python"),
             "-c",
             """import httpx, os, socket, sys, uvicorn
 async def discovery(self, url, *, headers, json):

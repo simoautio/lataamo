@@ -4,11 +4,14 @@ import { api } from "../../api/client";
 import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
+import { EfficiencyNote, StrategyComparison, strategyLabels } from "../StrategyComparison";
 import { PlanCostSummary } from "../PlanCostSummary";
+import { PowerPrediction } from "../Predictions";
+import { DepartureMargin, ScheduleTiming } from "../ScheduleTiming";
 import { PriceScheduleChart } from "../PriceScheduleChart";
 import type {
   AppSettings,
-  ChargePlan,
+  PlanPreview,
   LiveSnapshot,
   PlannerTargetType,
   PlanStrategy,
@@ -75,9 +78,10 @@ export function ChargingPlanModal({
   const [preconditionMin, setPreconditionMin] = useState(
     settings.smart.planner_precondition_min ?? 0
   );
+  const [margin, setMargin] = useState(settings.smart.planner_departure_margin_min ?? 0);
   const [useSolar, setUseSolar] = useState(settings.smart.solar_forecast_enabled);
   const [repeating, setRepeating] = useState<RepeatingPlan[]>(settings.smart.repeating_plans || []);
-  const [preview, setPreview] = useState<ChargePlan | null>(null);
+  const [preview, setPreview] = useState<PlanPreview | null>(null);
   const [saving, setSaving] = useState(false);
 
   // Live preview as user tweaks target / departure / strategy / preconditioning
@@ -86,31 +90,35 @@ export function ChargingPlanModal({
     setPreview(null);
     setError("");
     if (!departure) return;
-    api
-      .previewPlanner({
-        target_type: targetType,
-        target_value: Number(targetValue),
-        departure_time: departure,
-        strategy,
-        precondition_min: preconditionMin,
-        solar_forecast_enabled: useSolar,
-      })
-      .then((res) => {
-        if (active) setPreview(res);
-      })
-      .catch(() => {
-        if (active) {
-          setError(
-            fi
-              ? "Tarkista tavoite ja valitse lähtö seuraavan kahdeksan päivän aikana."
-              : "Check the target and choose a departure in the next eight days."
-          );
-        }
-      });
+    const timer = window.setTimeout(() => {
+      api
+        .previewPlanner({
+          target_type: targetType,
+          target_value: Number(targetValue),
+          departure_time: departure,
+          strategy,
+          precondition_min: preconditionMin,
+          departure_margin_min: margin,
+          solar_forecast_enabled: useSolar,
+        })
+        .then((res) => {
+          if (active) setPreview(res);
+        })
+        .catch(() => {
+          if (active) {
+            setError(
+              fi
+                ? "Tarkista tavoite ja valitse lähtö seuraavan kahdeksan päivän aikana."
+                : "Check the target and choose a departure in the next eight days."
+            );
+          }
+        });
+    }, 120);
     return () => {
+      window.clearTimeout(timer);
       active = false;
     };
-  }, [targetType, targetValue, departure, strategy, preconditionMin, useSolar, fi]);
+  }, [targetType, targetValue, departure, strategy, preconditionMin, margin, useSolar, fi]);
 
   // Overlay preview planned slots onto prices chart
   const previewPrices: PricesResponse | null = prices
@@ -139,6 +147,7 @@ export function ChargingPlanModal({
         target_value: 80,
         strategy: "cheapest",
         precondition_min: 0,
+        departure_margin_min: 0,
       },
     ]);
   };
@@ -189,6 +198,7 @@ export function ChargingPlanModal({
         planner_departure_time: departure,
         planner_strategy: strategy,
         planner_precondition_min: preconditionMin,
+        planner_departure_margin_min: margin,
         repeating_plans: repeating,
         solar_forecast_enabled: useSolar,
       });
@@ -206,31 +216,15 @@ export function ChargingPlanModal({
   const inputCls =
     "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
 
-  const strategies: { id: PlanStrategy; title: string; desc: string }[] = [
-    {
-      id: "cheapest",
-      title: fi ? "Halvin" : "Cheapest",
-      desc: fi ? "Alhaisimmat jaksot" : "Lowest-cost slots",
-    },
-    {
-      id: "continuous",
-      title: fi ? "Yhtenäinen" : "Continuous",
-      desc: fi ? "Ei taukoja välissä" : "Uninterrupted block",
-    },
-    {
-      id: "late",
-      title: fi ? "Juuri ennen" : "Just-in-time",
-      desc: fi ? "Lämmin akku lähdössä" : "Warm battery at start",
-    },
-  ];
+  const labels = strategyLabels(fi);
 
   return (
     <ModalShell
       title={fi ? "Lataussuunnitelma" : "Charging Plan"}
       subtitle={
         fi
-          ? "Valitsee halvimmat pörssitunnit ja huomioi aurinkoennusteen ennen lähtöaikaa."
-          : "Schedules charging in the lowest-cost slots & solar windows before departure."
+          ? "Vertaa latauksen hintaa, aurinkosähkön osuutta ja valmistumisaikaa."
+          : "Compare cost, solar share and finish time for your departure."
       }
       onClose={onClose}
     >
@@ -348,29 +342,26 @@ export function ChargingPlanModal({
             </div>
           </div>
 
-          {/* Visual Strategy Cards */}
-          <div>
-            <div className="mb-1.5 text-xs text-[var(--evcc-muted)]">
-              {fi ? "Optimointistrategia" : "Optimization Strategy"}
-            </div>
-            <div className="grid grid-cols-3 gap-2">
-              {strategies.map((st) => (
-                <button
-                  key={st.id}
-                  type="button"
-                  onClick={() => setStrategy(st.id)}
-                  className={`rounded-xl border px-3 py-2 text-left transition ${
-                    strategy === st.id
-                      ? "border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
-                      : "evcc-inset text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-                  }`}
-                >
-                  <div className="text-xs font-semibold">{st.title}</div>
-                  <div className="mt-0.5 text-[11px] opacity-80">{st.desc}</div>
-                </button>
-              ))}
-            </div>
+          <div className="evcc-inset space-y-2 rounded-xl p-3">
+            <DepartureMargin value={margin} onChange={setMargin} />
+            <p className="text-xs text-[var(--evcc-muted)]">
+              {fi
+                ? "Lataus pyritään päättämään etuajassa. Pelivaraa käytetään tarvittaessa tavoitteen saavuttamiseen."
+                : "Aim to finish early. Charging can use this extra time if needed to reach the target."}
+            </p>
+            {preview && <ScheduleTiming plan={preview} timeZone={tz} />}
           </div>
+          <StrategyComparison
+            fi={fi} locale={locale} timeZone={tz}
+            selected={strategy} onSelect={setStrategy} comparisons={preview?.comparisons ?? []}
+          />
+          {preview?.awaiting_tomorrow_prices && (
+            <p className="text-xs text-amber-700 dark:text-amber-300">
+              {fi ? "Osa hinnoista on arvioita." : "Some prices are estimates."}
+            </p>
+          )}
+          <EfficiencyNote estimate={preview?.efficiency ?? null} fi={fi} />
+          <PowerPrediction estimate={preview?.power_estimate ?? null} fi={fi} />
 
           {/* Preconditioning Window + Solar Forecast */}
           <div className="evcc-inset space-y-3 rounded-xl p-3.5 text-xs">
@@ -434,13 +425,9 @@ export function ChargingPlanModal({
                         ? "Energiaa puuttuu " + preview.shortfall_kwh.toFixed(2) + " kWh"
                         : "Varaustieto puuttuu. Valitse kWh."
                       : preview.message
-                    : preview.slots_required === 0 && preview.expected_solar_kwh > 0
-                      ? fi
-                        ? `Aurinkoennuste (+${preview.expected_solar_kwh.toFixed(1)} kWh) kattaa tavoitteen`
-                        : preview.message
-                      : fi
-                        ? `Ladataan halvimmilla jaksoilla • ${Object.keys(preview.amps_by_slot).length} × 15 min`
-                        : `Charging in the cheapest slots • ${Object.keys(preview.amps_by_slot).length} × 15 min`}
+                    : preview.target_kwh_remaining <= 0
+                      ? fi ? "Tavoite saavutettu" : "Target reached"
+                      : `${labels[preview.strategy]} · ${Object.keys(preview.amps_by_slot).length} ${fi ? "latausjaksoa" : "charging intervals"}`}
                 </span>
                 <div className="flex items-center gap-3 text-[var(--evcc-muted)] tabular-nums">
                   {preview.expected_solar_kwh > 0.1 && (
@@ -448,9 +435,11 @@ export function ChargingPlanModal({
                       +{preview.expected_solar_kwh.toFixed(1)} kWh ☀
                     </span>
                   )}
-                  {preview.estimated_finish_at && (
+                  {preview.estimated_finish_at && !preview.deadline_warning && (
                     <span>
-                      {fi ? "Valmis" : "Done"}{" "}
+                      {preview.power_estimate?.schedule_risk
+                        ? fi ? "Lopetus" : "End"
+                        : fi ? "Valmis" : "Done"}{" "}
                       <strong className="text-[var(--evcc-text)]">
                         {formatTime(preview.estimated_finish_at, locale, tz)}
                       </strong>
@@ -585,9 +574,9 @@ export function ChargingPlanModal({
                   }
                   className={inputCls}
                 >
-                  <option value="cheapest">{fi ? "Halvin" : "Cheapest"}</option>
-                  <option value="continuous">{fi ? "Yhtenäinen" : "Continuous"}</option>
-                  <option value="late">{fi ? "Juuri ennen" : "Just-in-time"}</option>
+                  {Object.entries(labels).map(([id, label]) => (
+                    <option key={id} value={id}>{label}</option>
+                  ))}
                 </select>
                 <select
                   value={rp.precondition_min ?? 0}
@@ -608,6 +597,11 @@ export function ChargingPlanModal({
                   ))}
                 </select>
               </div>
+              <DepartureMargin value={rp.departure_margin_min ?? 0} onChange={(value) =>
+                setRepeating(repeating.map((x) =>
+                  x.id === rp.id ? { ...x, departure_margin_min: value } : x
+                ))
+              } />
             </div>
           ))}
 

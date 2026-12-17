@@ -76,6 +76,12 @@ class ControlStateMachine:
         - When battery SoC < priority_soc_pct, home battery gets priority (do not steal its charge power).
         - When battery SoC >= buffer_soc_pct, battery discharge can additionally buffer clouds.
         """
+        # A missing meter reads as zero import. Adding the EV's own draw to
+        # that would count all ongoing grid charging as solar generation.
+        ha = settings.home_assistant
+        simulated_grid = settings.charger.driver == ChargerDriverType.MOCK and not ha.enabled
+        if not simulated_grid and not ha.grid_power_entity:
+            return 0.0
         voltage = settings.site.nominal_voltage_v
         active_phases = self._effective_phases(settings, charger)
         available_w = charger.power_w - telemetry.grid_power_w + settings.control.residual_grid_w
@@ -110,6 +116,8 @@ class ControlStateMachine:
         prev_state = self.state
         min_a, _ = self._effective_limits(settings)
         mode = settings.smart.active_mode
+        if mode != ChargeMode.SMART:
+            plan = None  # The dashboard can still display a preview.
         vehicle = settings.get_active_vehicle()
         limit_a = self.charge_limit_a(settings)
         pv_surplus_a = self.compute_pv_surplus_a(settings, telemetry, charger)

@@ -1,7 +1,7 @@
 import { useEffect, useState, type ChangeEvent } from "react";
 import {
   Battery,
-  CalendarClock,
+  FlaskConical,
   ChevronRight,
   Clock,
   CloudSun,
@@ -17,13 +17,14 @@ import {
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import {
+  formatChargerStatus,
   formatCountdown,
   formatDuration,
   formatPower,
   ocppAdviceText,
   formatStatusReason,
-  formatTime,
 } from "../i18n/formatReason";
+import { PlanPanel } from "./PlanPanel";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
 import type { AppSettings, ChargeMode, LiveSnapshot } from "../types/api";
@@ -110,8 +111,16 @@ export function LoadpointCard({
   };
 
   const timeZone = settings?.site.timezone;
-  const statusText = formatStatusReason(snapshot, lang, locale, timeZone);
-  const isCharging = snapshot.control_state === "charging";
+  const isCharging = snapshot.control_state === "charging" && snapshot.charger.power_w > 0;
+  const waitingForPower = snapshot.control_state === "charging" && !isCharging && !snapshot.shadow_mode;
+  const noMeter = settings && !isMock && !settings.home_assistant.grid_power_entity;
+  const statusText = waitingForPower
+    ? (fi ? "Odotetaan latauksen alkamista" : "Waiting for charging to start")
+    : noMeter && snapshot.reason_code === "standby_smart_waiting"
+      ? (fi ? "Aseta lähtöaika älylatausta varten" : "Set a departure time for Smart charging")
+      : noMeter && snapshot.reason_code === "standby_pv"
+        ? (fi ? "Aurinkolataus vaatii verkkomittarin" : "Solar charging needs a grid meter")
+        : formatStatusReason(snapshot, lang, locale, timeZone);
   const isFault = snapshot.control_state === "fault";
 
   // Countdown progress bar for enable/disable timers
@@ -126,91 +135,41 @@ export function LoadpointCard({
     ? Math.max(0, Math.min(100, ((totalDelayS - snapshot.countdown_s) / totalDelayS) * 100))
     : 0;
 
-  const activePlan = snapshot.plan;
-  const precondTag =
-    activePlan?.precondition_min && activePlan.precondition_min > 0
-      ? ` · +${activePlan.precondition_min}m`
-      : "";
-  const planChipText =
-    activePlan && activePlan.departure_at
-      ? `${formatTime(activePlan.departure_at, locale, timeZone)} · ${
-          activePlan.target_type === "soc"
-            ? `${Math.round(activePlan.target_value)}%`
-            : activePlan.target_type === "hours"
-              ? `${activePlan.target_value} h`
-              : `${activePlan.target_value} kWh`
-        }${precondTag}${
-          !snapshot.charger.vehicle_plugged && activePlan.estimated_cost > 0
-            ? ` · ~€${activePlan.estimated_cost.toFixed(2)}`
-            : ""
-        }`
-      : snapshot.charger.vehicle_plugged
-        ? fi
-          ? "Aseta latausajat ja katso hinta"
-          : "Set schedule and see cost"
-        : fi
-          ? "Ei suunnitelmaa"
-          : "No plan";
-
   const d30 = snapshot.savings_summary?.["30d"];
 
   return (
     <section
-      className={`evcc-card overflow-hidden rounded-2xl transition duration-300 ${
+      className={`evcc-card isolate overflow-hidden rounded-2xl transition duration-300 ${
         isFault ? "evcc-card-fault" : isCharging ? "evcc-card-charging" : ""
       }`}
     >
       <div className="p-4 sm:p-6">
-        {/* Loadpoint Header: Name + Vehicle Selector + Quick Controls */}
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-3">
-            <span className="relative flex h-3 w-3 shrink-0 items-center justify-center">
-              {isCharging && (
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-emerald-400 opacity-75" />
-              )}
-              <span
-                className={`relative h-2.5 w-2.5 rounded-full ${
-                  isFault
-                    ? "bg-rose-500"
-                    : isCharging
-                      ? "bg-emerald-500"
-                      : snapshot.charger.vehicle_plugged
-                        ? "bg-sky-400"
-                        : "bg-slate-400"
-                }`}
-              />
-            </span>
-            <div>
-              <h2 className="text-lg leading-tight font-semibold tracking-tight">
-                {settings?.site.loadpoint_name || "Wallbox Pulsar Plus"}
-              </h2>
-              <p
-                className={`mt-0.5 text-xs font-medium ${
-                  isFault
-                    ? "text-rose-500"
-                    : isCharging
-                      ? "text-emerald-600 dark:text-emerald-400"
-                      : "text-[var(--evcc-muted)]"
-                }`}
-              >
-                {statusText}
-              </p>
-            </div>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+            <h2 className="text-xs font-medium text-[var(--evcc-muted)] [overflow-wrap:anywhere]">
+              {settings?.site.loadpoint_name || "Wallbox Pulsar Plus"}
+            </h2>
+            {isMock && (
+              <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-1 text-caption font-semibold text-amber-800 dark:text-amber-300">
+                <FlaskConical className="size-3.5" />
+                {fi ? "Simulaatiotila" : "Simulation mode"}
+              </span>
+            )}
           </div>
-
-          <div className="flex items-center gap-2">
+          <div className="flex max-w-full items-center gap-2">
             {/* Vehicle Selector with custom icon */}
             {vehicles.length > 0 && (
-              <div className="relative flex items-center">
+              <div className="relative flex min-w-0 items-center">
                 <VehicleIcon
                   icon={activeVehicle?.icon}
                   className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--evcc-muted)]"
                 />
                 <select
+                  aria-label={fi ? "Ajoneuvo" : "Vehicle"}
                   value={activeVehicle?.id ?? vehicles[0].id}
                   disabled={busy}
                   onChange={(e) => handleVehicleChange(e.target.value)}
-                  className="evcc-inset cursor-pointer rounded-xl py-2 pr-3 pl-8 text-xs font-medium transition hover:border-emerald-500/45 focus:border-emerald-500 focus:outline-none"
+                  className="evcc-inset min-h-10 max-w-full min-w-0 cursor-pointer rounded-xl py-2 pr-3 pl-8 text-xs font-medium transition hover:border-emerald-500/45 focus:border-emerald-500 focus:outline-none"
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -226,7 +185,7 @@ export function LoadpointCard({
               onClick={() => setShowQuickDrawer((v) => !v)}
               title={fi ? "Pika-asetukset" : "Quick controls"}
               aria-expanded={showQuickDrawer}
-              className={`evcc-inset rounded-xl p-2 transition hover:border-emerald-500/45 hover:text-emerald-500 ${
+              className={`evcc-inset rounded-xl p-2.5 transition hover:border-emerald-500/45 hover:text-emerald-500 ${
                 showQuickDrawer
                   ? "border-emerald-500/50 bg-emerald-500/12 text-emerald-500"
                   : "text-[var(--evcc-muted)]"
@@ -235,6 +194,16 @@ export function LoadpointCard({
               <SlidersHorizontal className="h-4 w-4" />
             </button>
           </div>
+        </div>
+
+        <div className="mt-3 flex items-start gap-2.5">
+          <span aria-hidden="true" className={`mt-2 size-2.5 shrink-0 rounded-full ${
+            isFault ? "bg-rose-500" : isCharging ? "bg-emerald-500" :
+              snapshot.charger.vehicle_plugged ? "bg-sky-500" : "bg-slate-400"
+          }`} />
+          <p role="status" className={`text-lg font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-xl ${
+            isFault ? "text-rose-700 dark:text-rose-300" : ""
+          }`}>{statusText}</p>
         </div>
 
         {ocppAdviceText(snapshot.ocpp_diagnostics?.advice, fi) && (
@@ -265,13 +234,15 @@ export function LoadpointCard({
           </div>
         )}
 
+        <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />
+
         {/* Interactive VehicleSoC Battery Bar */}
-        <div className="mt-6">
+        <div className="mt-4 sm:mt-5">
           <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
         </div>
 
         {/* 5-Mode Tactile Segmented Control */}
-        <div className={`evcc-inset mt-6 grid gap-1 rounded-2xl p-1 grid-cols-5`}>
+        <div className="evcc-inset mt-4 grid grid-cols-5 gap-0.5 rounded-2xl p-1 sm:gap-1">
           {modes.map((m) => {
             const Icon = m.icon;
             const active = snapshot.mode === m.id;
@@ -282,7 +253,7 @@ export function LoadpointCard({
                 disabled={busy}
                 aria-pressed={active}
                 onClick={() => handleMode(m.id)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl px-1.5 py-2.5 text-xs font-semibold transition sm:px-2 sm:text-sm ${
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition max-[359px]:text-[11px] sm:px-2 sm:text-sm ${
                   active
                     ? m.id === "off"
                       ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
@@ -293,14 +264,14 @@ export function LoadpointCard({
                 }`}
               >
                 <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
-                <span className="truncate">{m.label}</span>
+                <span>{m.label}</span>
               </button>
             );
           })}
         </div>
 
         {/* Live charging indicator: power now and the price per kWh right now */}
-        {isCharging && snapshot.charger.power_w > 0 && (
+        {isCharging && (
           <div
             className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 tabular-nums"
             aria-label={fi ? "Latausteho ja hinta nyt" : "Charging power and price now"}
@@ -340,13 +311,13 @@ export function LoadpointCard({
         )}
 
         {/* 3-Column Live Metrics Strip */}
-        <div className="mt-5 grid grid-cols-3 gap-2.5 sm:gap-3">
-          <div className="evcc-inset rounded-xl p-3">
+        <div className="mt-4 grid grid-cols-3 gap-1.5 sm:gap-3">
+          <div className="evcc-inset min-w-0 rounded-xl px-2 py-2.5 sm:p-3">
             <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
               <Gauge className="h-3.5 w-3.5 text-sky-400" />
               <span>{fi ? "Teho" : "Power"}</span>
             </div>
-            <div className="mt-1.5 text-base font-semibold tracking-tight tabular-nums sm:text-lg">
+            <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
               {formatPower(snapshot.charger.power_w)}
             </div>
             <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
@@ -356,12 +327,12 @@ export function LoadpointCard({
             </div>
           </div>
 
-          <div className="evcc-inset rounded-xl p-3">
+          <div className="evcc-inset min-w-0 rounded-xl px-2 py-2.5 sm:p-3">
             <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
               <Zap className="h-3.5 w-3.5 text-emerald-500" />
               <span>{fi ? "Ladattu" : "Charged"}</span>
             </div>
-            <div className="mt-1.5 text-base font-semibold tracking-tight tabular-nums sm:text-lg">
+            <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
               {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
             </div>
             <div className="mt-0.5 text-caption font-medium text-emerald-600 tabular-nums dark:text-emerald-400">
@@ -370,41 +341,26 @@ export function LoadpointCard({
             </div>
           </div>
 
-          <div className="evcc-inset rounded-xl p-3">
+          <div className="evcc-inset min-w-0 rounded-xl px-2 py-2.5 sm:p-3">
             <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
               <Clock className="h-3.5 w-3.5 text-amber-400" />
               <span>{fi ? "Kesto" : "Duration"}</span>
             </div>
-            <div className="mt-1.5 text-base font-semibold tracking-tight tabular-nums sm:text-lg">
+            <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
               {formatDuration(snapshot.session_duration_s)}
             </div>
-            <div className="mt-0.5 truncate text-caption text-[var(--evcc-muted)] tabular-nums">
-              {snapshot.estimated_remaining_s
+            <div className="mt-0.5 text-caption [overflow-wrap:anywhere] text-[var(--evcc-muted)] tabular-nums">
+              {snapshot.estimated_remaining_s && !(snapshot.mode === "smart" && snapshot.plan?.departure_at)
                 ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
                 : snapshot.charger.status_known === false
                   ? fi ? "Ei tilatietoa" : "No status yet"
-                  : snapshot.charger.status.replace(/([a-z])([A-Z])/g, "$1 $2")}
+                  : formatChargerStatus(snapshot.charger.status, lang)}
             </div>
           </div>
         </div>
 
-        {/* Clickable Action Chips: Charging Plan, Battery Boost */}
-        <div className="mt-4 flex flex-wrap gap-2">
-          <button
-            type="button"
-            onClick={onOpenPlanModal}
-            className={`inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium transition ${
-              activePlan && activePlan.departure_at
-                ? "border-sky-500/35 bg-sky-500/12 text-sky-700 hover:bg-sky-500/18 dark:text-sky-300"
-                : "evcc-inset text-[var(--evcc-muted)] hover:border-emerald-500/45 hover:text-[var(--evcc-text)]"
-            }`}
-          >
-            <CalendarClock className="h-3.5 w-3.5" />
-            <span>{fi ? "Suunnitelma" : "Plan"}:</span>
-            <strong className="font-semibold tabular-nums">{planChipText}</strong>
-          </button>
-
-          {batEnabled && (
+        {batEnabled && (
+          <div className="mt-3">
             <button
               type="button"
               disabled={busy}
@@ -421,8 +377,8 @@ export function LoadpointCard({
                 {batBoost ? (fi ? "Päällä" : "On") : fi ? "Pois" : "Off"}
               </strong>
             </button>
-          )}
-        </div>
+          </div>
+        )}
 
         {/* Quick Drawer: Phases + Max/Min Current + Min SoC + Energy Limit + Simulator */}
         {showQuickDrawer && settings && (

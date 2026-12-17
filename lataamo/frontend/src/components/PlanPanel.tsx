@@ -1,11 +1,11 @@
-import { CalendarClock } from "lucide-react";
+import { CalendarClock, ChevronDown, Pencil } from "lucide-react";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
-import { ChargingTimeline } from "./ChargingTimeline";
-import { PlanCostSummary } from "./PlanCostSummary";
+import { ChargingTimeline, PlanNotices } from "./ChargingTimeline";
+import { EfficiencyNote, strategyLabels } from "./StrategyComparison";
+import { ScheduleTiming } from "./ScheduleTiming";
 
-/** The departure plan: when it charges, what it costs, and the way to change it. */
 export function PlanPanel({
   snapshot,
   timeZone,
@@ -19,83 +19,112 @@ export function PlanPanel({
   const fi = lang === "fi";
   const plan = snapshot.plan;
   const plugged = snapshot.charger.vehicle_plugged;
-  const hasPlan = Boolean(plan?.departure_at);
-  const time = (stamp?: string | null) =>
-    stamp
-      ? formatTime(stamp, locale, timeZone, {
-          weekday: "short",
-          hour: "2-digit",
-          minute: "2-digit",
-        })
-      : "—";
+  const smart = snapshot.mode === "smart";
+  const edit = Boolean(plan?.departure_at);
+  const action = (
+    <button
+      type="button"
+      onClick={onOpenPlanModal}
+      className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--evcc-border-strong)] bg-[var(--evcc-surface)] px-3 text-xs font-semibold shadow-xs transition hover:border-emerald-500"
+    >
+      {edit ? <Pencil className="size-3.5" /> : <CalendarClock className="size-4 text-[var(--evcc-accent)]" />}
+      {edit ? (fi ? "Muokkaa" : "Edit plan") : fi ? "Aseta latausajat" : "Set schedule"}
+    </button>
+  );
 
-  const change = (
-    {
-      departure: fi ? "Lähtötavoite" : "Departure goal",
-      prices: fi ? "Hinnat vahvistettu" : "Prices confirmed",
-      capacity: fi ? "Latausaika ei riitä" : "Insufficient capacity",
-      energy: fi
-        ? "Energiantarve tai saatavilla oleva teho muuttui"
-        : "Remaining energy or available power changed",
-    } as Record<string, string>
-  )[snapshot.schedule_change];
+  if (!plan?.departure_at) {
+    return (
+      <section className="mt-4 flex flex-wrap items-center justify-between gap-2 border-y border-[var(--evcc-border)] py-3">
+        <p className="text-sm font-medium text-[var(--evcc-muted)]">{fi ? "Ei suunnitelmaa" : "No plan"}</p>
+        {action}
+      </section>
+    );
+  }
+
+  const time = (stamp?: string | null) => stamp
+    ? formatTime(stamp, locale, timeZone, { weekday: "short", hour: "2-digit", minute: "2-digit" })
+    : "—";
+  const soc = snapshot.telemetry?.vehicle_soc_pct;
+  const target = plan.target_type === "soc"
+    ? `${soc == null ? "" : Math.round(soc) + "% → "}${plan.target_value}%`
+    : `${plan.target_value} ${plan.target_type === "hours" ? "h" : "kWh"}`;
+  const total = plan.grid_kwh + plan.expected_solar_kwh;
+  const canFinish = smart && plugged && !snapshot.shadow_mode && !plan.deadline_warning &&
+    !snapshot.power_estimate?.schedule_risk &&
+    snapshot.control_state !== "fault" && snapshot.control_state !== "disconnected";
+  const change = {
+    prices: fi ? "Hinnat vahvistettu" : "Prices confirmed",
+    capacity: fi ? "Latausaika ei riitä" : "Insufficient charging time",
+    energy: fi ? "Energiantarve tai latausteho muuttui" : "Energy needed or available power changed",
+  }[snapshot.schedule_change];
 
   return (
-    <section className="evcc-card space-y-4 rounded-2xl p-4 sm:p-6">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-base font-semibold tracking-tight">
-          {fi ? "Latausaikataulu" : "Charging plan"}
-        </h2>
-        <button
-          type="button"
-          onClick={onOpenPlanModal}
-          className="evcc-inset inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-medium text-[var(--evcc-text)] transition hover:border-emerald-500/45 hover:text-emerald-600 dark:hover:text-emerald-400"
-        >
-          <CalendarClock className="h-3.5 w-3.5 text-emerald-500" />
-          {hasPlan ? (fi ? "Muokkaa" : "Edit") : fi ? "Aseta latausajat" : "Set schedule"}
-        </button>
-      </div>
-
-      {!plan || !hasPlan ? (
-        <p className="text-xs text-[var(--evcc-muted)]">
-          {fi
-            ? "Ei suunnitelmaa. Valitse lähtöaika ja tavoite, niin Lataamo lataa halvimmilla tunneilla ja näyttää arvioidun hinnan."
-            : "No plan. Pick a departure time and target and Lataamo charges in the cheapest hours and shows the estimated cost."}
-        </p>
-      ) : (
-        <>
-          <dl className="grid grid-cols-3 gap-2.5 text-xs tabular-nums">
-            {[
-              [fi ? "Aloitus" : "Start", time(plan.next_planned_start)],
-              [fi ? "Valmis" : "Finish", time(plan.estimated_finish_at)],
-              [fi ? "Lähtö" : "Departure", time(plan.departure_at)],
-            ].map(([label, value]) => (
-              <div key={label} className="evcc-inset rounded-xl px-3 py-2">
-                <dt className="text-caption text-[var(--evcc-muted)]">{label}</dt>
-                <dd className="mt-0.5 font-semibold">{value}</dd>
-              </div>
-            ))}
-          </dl>
-
-          <PlanCostSummary plan={plan} fi={fi} />
-
-          {plugged ? (
-            <ChargingTimeline
-              plan={plan}
-              timeZone={timeZone}
-              smart={snapshot.mode === "smart"}
-              shadow={snapshot.shadow_mode}
-            />
-          ) : (
-            <p className="text-caption text-[var(--evcc-muted)]">
-              {fi
-                ? "Latausajat näkyvät, kun auto on kytketty."
-                : "The charging windows appear when the car is plugged in."}
-            </p>
+    <section aria-label={fi ? "Lataussuunnitelma" : "Charging plan"} className="evcc-inset mt-4 space-y-3 rounded-xl px-3.5 py-3 text-xs tabular-nums sm:px-5">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className="inline-flex items-center gap-1.5 font-medium text-[var(--evcc-muted)]">
+            <CalendarClock className="size-4" />
+            {fi ? "Tavoite" : "Target"}
+          </span>
+          <strong className="text-base font-semibold">{target}</strong>
+          {Boolean(plan.precondition_min) && (
+            <span>{fi ? "Esilämmitys" : "Preheat"} {plan.precondition_min} min</span>
           )}
-
-          {change && <p className="text-caption text-[var(--evcc-muted)]">{change}</p>}
-        </>
+        </div>
+        {action}
+      </div>
+      <PlanNotices plan={plan} smart={smart} shadow={snapshot.shadow_mode} />
+      <dl className="grid grid-cols-3 gap-2">
+        {[
+          [fi ? "Aloitus" : "Start", time(plan.next_planned_start)],
+          [canFinish ? (fi ? "Valmis" : "Ready by") : (fi ? "Lopetus" : "End"), time(plan.estimated_finish_at)],
+          [fi ? "Lähtö" : "Departure", time(plan.departure_at)],
+        ].map(([label, value]) => (
+          <div key={label}>
+            <dt className="text-caption text-[var(--evcc-muted)]">{label}</dt>
+            <dd className="mt-0.5 font-semibold sm:text-base">{value}</dd>
+          </div>
+        ))}
+      </dl>
+      <ScheduleTiming plan={plan} timeZone={timeZone} />
+      {total > 0 && (
+        <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+          <span>{fi ? "Hinta-arvio" : "Est. cost"} <strong className="text-base">€{plan.estimated_cost.toFixed(2)}</strong></span>
+          {plan.estimated_savings > 0.005 && (
+            <span className="font-medium text-emerald-700 dark:text-emerald-300">
+              {fi ? "Säästöarvio" : "Save vs. charging now"} <strong>€{plan.estimated_savings.toFixed(2)}</strong>
+            </span>
+          )}
+          {plan.awaiting_tomorrow_prices && (
+            <span className="text-caption text-amber-700 dark:text-amber-300">
+              {fi ? "Osa hinnoista on arvioita" : "Some prices are estimates"}
+            </span>
+          )}
+        </div>
+      )}
+      {!plugged && (
+        <p className="text-caption text-[var(--evcc-muted)]">
+          {fi ? "Latausajat näkyvät, kun auto on kytketty." : "Plug in to see the charging windows."}
+        </p>
+      )}
+      {total > 0 && (
+        <details className="group border-t border-[var(--evcc-border)]">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 pt-2 font-semibold [&::-webkit-details-marker]:hidden">
+            {fi ? "Suunnitelman tiedot" : "Plan details"}
+            <ChevronDown className="size-4 transition group-open:rotate-180" />
+          </summary>
+          <div className="space-y-3 pt-2">
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--evcc-muted)]">
+              <strong>{strategyLabels(fi)[plan.strategy]}</strong>
+              <span>{fi ? "Verkosta" : "From grid"} {plan.grid_kwh.toFixed(1)} kWh</span>
+              <span>{fi ? "Auringosta" : "Solar"} {plan.expected_solar_kwh.toFixed(1)} kWh</span>
+              <span>{fi ? "Keskihinta" : "Avg. price"} {(plan.estimated_cost * 100 / total).toFixed(1)} {fi ? "snt" : "c"}/kWh</span>
+            </div>
+            <EfficiencyNote estimate={plan.efficiency} fi={fi} />
+            {plugged && <ChargingTimeline plan={plan} timeZone={timeZone} smart={smart} shadow={snapshot.shadow_mode} showNotices={false} />}
+            {change && <p className="text-caption text-[var(--evcc-muted)]">{change}</p>}
+          </div>
+        </details>
       )}
     </section>
   );

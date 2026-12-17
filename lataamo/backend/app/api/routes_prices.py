@@ -75,13 +75,20 @@ async def get_prices(request: Request) -> dict:
         planned_w = amps * active_phases * settings.site.nominal_voltage_v
         solar_surplus_w = max(0.0, float(predicted_solar_w) - float(house_w or 0.0))
         planned_solar_w = min(float(planned_w), solar_surplus_w)
+        if plan and plan.learned_power_used and amps:
+            # The charger may offer more power than the battery is expected to accept.
+            end = min(st + timedelta(minutes=15), plan.estimated_finish_at)
+            seconds = (end - max(st, plan.generated_at)).total_seconds()
+            if seconds > 0:
+                planned_w = plan.energy_by_slot[st] * 3_600_000 / seconds
+                planned_solar_w = plan.solar_energy_by_slot.get(st, 0) * 3_600_000 / seconds
         vehicle_capacity = settings.get_active_vehicle().capacity_kwh
         if plan and soc is not None and vehicle_capacity > 0:
             soc = min(
                 100.0,
                 soc
                 + plan.energy_by_slot.get(st, 0)
-                * settings.smart.charging_efficiency
+                * controller.effective_efficiency
                 * 100
                 / vehicle_capacity,
             )
@@ -121,6 +128,7 @@ async def get_prices(request: Request) -> dict:
         "timezone": settings.site.timezone,
         "price_source": settings.tariff.price_source,
         "solar_forecast_enabled": settings.smart.solar_forecast_enabled,
+        "solar_accuracy": controller.profiles.solar_accuracy,
         "today_solar_kwh": round(today_solar_kwh, 1),
         "tomorrow_solar_kwh": round(tomorrow_solar_kwh, 1),
         "slots": slots_out,

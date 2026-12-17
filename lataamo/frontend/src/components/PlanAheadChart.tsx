@@ -1,5 +1,5 @@
-import { useId, useMemo, useState, type PointerEvent } from "react";
-import { BatteryCharging, Home, Sun, Zap } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from "react";
+import { BatteryCharging, Home, Maximize2, Minimize2, Sun, Zap } from "lucide-react";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { ChargePlan, PriceSlot, PricesResponse } from "../types/api";
@@ -216,6 +216,11 @@ export function PlanAheadChart({
   const unit = fi ? "snt/kWh" : "c/kWh";
   const tz = prices.timezone;
   const solarGradientId = useId();
+  const container = useRef<HTMLElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const expandButton = useRef<HTMLButtonElement>(null);
+  const [reservedHeight, setReservedHeight] = useState<number | null>(null);
+  const expanded = reservedHeight !== null;
 
   const [picked, setPicked] = useState<number | null>(null);
   const [choice, setChoice] = useState<"15m" | "1h" | null>(defaultResolution ?? null);
@@ -240,7 +245,19 @@ export function PlanAheadChart({
     [mode, prices.slots, hourlyBuckets],
   );
 
-  if (!bars.length) return null;
+  const hasBars = bars.length > 0;
+  useEffect(() => {
+    if (!expanded || !hasBars) return;
+    dialog.current?.showModal();
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.body.style.overflow = previous;
+      expandButton.current?.focus({ preventScroll: true });
+    };
+  }, [expanded, hasBars]);
+
+  if (!hasBars) return null;
 
   const stamp = (ms: number, options: Intl.DateTimeFormatOptions) =>
     formatTime(ms, locale, tz, options);
@@ -356,15 +373,21 @@ export function PlanAheadChart({
     }
   });
 
-  // Plan summary totals for header strip
-  const plannedHorizonKwh = bars.reduce(
-    (sum, b) => sum + b.plannedKw * ((b.end - b.start) / HOUR_MS),
-    0,
-  );
-  const plannedSolarHorizonKwh = bars.reduce(
-    (sum, b) => sum + b.plannedSolarKw * ((b.end - b.start) / HOUR_MS),
-    0,
-  );
+  // The planner accounts for partial slots and whole-amp rounding. Integrating
+  // the displayed power bars would also count unused parts of the first/last hour.
+  const horizonStart = Date.parse(prices.slots[0].slot_start);
+  const horizonEnd = mode === "15m"
+    ? bars[bars.length - 1].end
+    : Date.parse(prices.slots[prices.slots.length - 1].slot_end);
+  let plannedHorizonKwh = 0;
+  let plannedSolarHorizonKwh = 0;
+  for (const [timestamp, kwh] of Object.entries(plan?.energy_by_slot ?? {})) {
+    const start = Date.parse(timestamp);
+    if (start >= horizonStart && start < horizonEnd) {
+      plannedHorizonKwh += kwh;
+      plannedSolarHorizonKwh += plan?.solar_energy_by_slot?.[timestamp] ?? 0;
+    }
+  }
   const hasSolarTotals =
     Boolean(prices.solar_forecast_enabled) &&
     (prices.today_solar_kwh > 0 || prices.tomorrow_solar_kwh > 0);
@@ -478,7 +501,7 @@ export function PlanAheadChart({
     });
   }
 
-  const wrapperClass = embedded
+  const wrapperClass = embedded || expanded
     ? "space-y-3"
     : "evcc-card space-y-3 rounded-2xl p-4 sm:p-6";
 
@@ -498,70 +521,81 @@ export function PlanAheadChart({
         ? "Sähkön hinta, 48 h"
         : "Electricity price, 48 h";
 
-  return (
-    <section className={wrapperClass} data-plan-ahead="true">
-      {/* Header row: title + layer toggles + resolution switcher */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
+  const expandLabel = expanded
+    ? (fi ? "Pienennä kaavio" : "Collapse chart")
+    : (fi ? "Suurenna kaavio" : "Expand chart");
+  const content = (
+    <div className={wrapperClass}>
+      <div className={`flex items-center justify-between gap-2 ${expanded ? "sticky top-0 z-10 bg-[var(--evcc-surface)] py-2" : ""}`}>
         <div className="flex flex-wrap items-baseline gap-x-2">
           <h2 className="text-base font-semibold tracking-tight">{titleText}</h2>
           <span className="text-caption text-[var(--evcc-muted)]">
             {fi ? "Osto, sis. siirto ja verot" : "Buy, incl. transfer and tax"}
           </span>
         </div>
-
-        <div className="flex flex-wrap items-center gap-2">
-          {toggleChips.length > 0 && (
-            <div className="flex flex-wrap items-center gap-1" role="group" aria-label={fi ? "Kaavion tasot" : "Chart layers"}>
-              {toggleChips.map((chip) => (
-                <button
-                  key={chip.id}
-                  type="button"
-                  data-layer-toggle={chip.id}
-                  aria-pressed={chip.active}
-                  onClick={chip.onToggle}
-                  className={`inline-flex items-center gap-1.5 rounded-lg border px-2 py-0.5 text-caption font-medium transition ${
-                    chip.active
-                      ? "border-[var(--evcc-border)] bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs"
-                      : "border-transparent bg-transparent text-[var(--evcc-muted)] opacity-60 hover:opacity-100"
-                  }`}
-                >
-                  <span className={`h-1.5 w-1.5 rounded-full ${chip.dot}`} />
-                  {chip.label}
-                </button>
-              ))}
-            </div>
-          )}
-
-          <div
-            role="group"
-            aria-label={fi ? "Hintakaavion tarkkuus" : "Price chart resolution"}
-            className="evcc-inset inline-flex rounded-lg p-0.5 text-caption font-semibold"
-          >
-            {(
-              [
-                { id: "15m", label: "15 min" },
-                { id: "1h", label: "48 h" },
-              ] as const
-            ).map((opt) => (
+        <button
+          type="button"
+          ref={expanded ? undefined : expandButton}
+          aria-label={expandLabel}
+          title={expandLabel}
+          onClick={() => expanded ? dialog.current?.close() : setReservedHeight(container.current?.offsetHeight ?? 0)}
+          className="evcc-inset grid size-10 shrink-0 place-items-center rounded-xl hover:border-emerald-500"
+        >
+          {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+        </button>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        {toggleChips.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={fi ? "Kaavion tasot" : "Chart layers"}>
+            {toggleChips.map((chip) => (
               <button
-                key={opt.id}
+                key={chip.id}
                 type="button"
-                data-resolution={opt.id}
-                aria-pressed={mode === opt.id}
-                onClick={() => {
-                  setChoice(opt.id);
-                  setPicked(null);
-                }}
-                className={`rounded-md px-2 py-0.5 transition ${
-                  mode === opt.id
-                    ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs ring-1 ring-[var(--evcc-border)]"
-                    : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+                data-layer-toggle={chip.id}
+                aria-pressed={chip.active}
+                onClick={chip.onToggle}
+                className={`inline-flex items-center min-h-9 gap-1.5 rounded-lg border px-2 text-caption font-medium transition ${
+                  chip.active
+                    ? "border-[var(--evcc-border)] bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs"
+                    : "border-transparent bg-transparent text-[var(--evcc-muted)] opacity-60 hover:opacity-100"
                 }`}
               >
-                {opt.label}
+                <span className={`h-1.5 w-1.5 rounded-full ${chip.dot}`} />
+                {chip.label}
               </button>
             ))}
           </div>
+        )}
+
+        <div
+          role="group"
+          aria-label={fi ? "Hintakaavion tarkkuus" : "Price chart resolution"}
+          className="evcc-inset inline-flex rounded-lg p-0.5 text-caption font-semibold"
+        >
+          {(
+            [
+              { id: "15m", label: "15 min" },
+              { id: "1h", label: "48 h" },
+            ] as const
+          ).map((opt) => (
+            <button
+              key={opt.id}
+              type="button"
+              data-resolution={opt.id}
+              aria-pressed={mode === opt.id}
+              onClick={() => {
+                setChoice(opt.id);
+                setPicked(null);
+              }}
+              className={`min-h-8 rounded-md px-3 transition ${
+                mode === opt.id
+                  ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs ring-1 ring-[var(--evcc-border)]"
+                  : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+              }`}
+            >
+              {opt.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -664,10 +698,9 @@ export function PlanAheadChart({
       </div>
 
       {/* BAND 1: Electricity Price & Planned Charging Windows */}
-      <div className="space-y-1.5">
+      <div className="space-y-7 pt-3">
         <div className="flex gap-2">
           <div className="relative w-9 shrink-0 text-right font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
-            <span className="absolute -top-2.5 right-0 text-[9px] opacity-75">{fi ? "snt" : "c"}</span>
             {ticks.map((tick) => (
               <span
                 key={tick}
@@ -675,22 +708,29 @@ export function PlanAheadChart({
                 style={{ top: `${100 - ((tick - bottom) / span) * 100}%` }}
               >
                 {tick.toFixed(0)}
+                {tick === top && <span className="block font-sans text-[11px]">{fi ? "snt" : "c"}</span>}
               </span>
             ))}
           </div>
 
           <div
-            className="relative h-36 flex-1 touch-none select-none"
-            role="img"
-            aria-label={
-              mode === "15m"
-                ? fi
-                  ? "Sähkön hinta 15 minuutin välein"
-                  : "15-minute electricity price"
-                : fi
-                  ? "Sähkön hinta tunneittain"
-                  : "Hourly electricity price"
-            }
+            className={`relative flex-1 touch-pan-y select-none ${expanded ? "h-[clamp(10rem,26dvh,23rem)]" : "h-36"}`}
+            role="slider"
+            tabIndex={0}
+            aria-label={fi ? "Tarkastele hintaa" : "Inspect price"}
+            aria-valuemin={0}
+            aria-valuemax={bars.length - 1}
+            aria-valuenow={index}
+            aria-valuetext={`${dayTime(shown.start)}, ${shown.total.toFixed(1)} ${unit}`}
+            onKeyDown={(e) => {
+              const targets: Record<string, number> = {
+                ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1,
+                ArrowUp: index + 1, Home: 0, End: bars.length - 1,
+              };
+              if (!Object.hasOwn(targets, e.key)) return;
+              e.preventDefault();
+              setPicked(Math.max(0, Math.min(bars.length - 1, targets[e.key])));
+            }}
             onPointerDown={scrubFromPointer}
             onPointerMove={(e) => {
               if (e.buttons > 0 || e.pointerType === "mouse") scrubFromPointer(e);
@@ -804,15 +844,15 @@ export function PlanAheadChart({
                   className="absolute right-0 -translate-y-1/2"
                   style={{ top: `${(kwToY(tick) / BAND2_H) * 100}%` }}
                 >
-                  {tick === 0 ? "0" : `${Number.isInteger(tick) ? tick : tick.toFixed(1)}`}
+                  {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+                  {tick === maxKw && <span className="block font-sans text-[11px]">kW</span>}
                 </span>
               ))}
-              <span className="absolute -top-2.5 right-0 text-[9px] uppercase opacity-75">kW</span>
             </div>
 
             {/* Power & SoC SVG plot */}
             <div
-              className="relative h-28 flex-1 touch-none select-none rounded-lg bg-[var(--evcc-inset-bg,transparent)]"
+              className={`relative flex-1 touch-pan-y select-none rounded-lg ${expanded ? "h-[clamp(9rem,23dvh,20rem)]" : "h-28"}`}
               role="img"
               aria-label={
                 fi
@@ -1018,7 +1058,7 @@ export function PlanAheadChart({
             return (
               <span
                 key={bar.start}
-                className="absolute -translate-x-1/2 whitespace-nowrap"
+                className={`absolute -translate-x-1/2 whitespace-nowrap ${hour % (step * 2) === 0 ? "" : "max-[480px]:hidden"}`}
                 style={{ left: `${((k + 0.5) / bars.length) * 100}%` }}
               >
                 {hour === 0 ? stamp(bar.start, { weekday: "short" }) : String(hour).padStart(2, "0")}
@@ -1097,6 +1137,21 @@ export function PlanAheadChart({
           {notice}
         </p>
       )}
+    </div>
+  );
+
+  return (
+    <section ref={container} data-plan-ahead="true" style={{ height: reservedHeight ?? undefined }}>
+      {expanded ? (
+        <dialog
+          ref={dialog}
+          aria-label={titleText}
+          onClose={() => setReservedHeight(null)}
+          className="fixed inset-0 m-0 h-dvh max-h-none w-full max-w-none overflow-y-auto overscroll-contain bg-[var(--evcc-surface)] px-3 pb-6 text-[var(--evcc-text)] sm:px-7"
+        >
+          {content}
+        </dialog>
+      ) : content}
     </section>
   );
 }

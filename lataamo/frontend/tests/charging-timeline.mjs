@@ -3,7 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false } });
+const server = await createServer({
+  server: { middlewareMode: true, hmr: false, ws: false },
+  optimizeDeps: { noDiscovery: true },
+});
 try {
   const { ChargingTimeline } = await server.ssrLoadModule("/src/components/ChargingTimeline.tsx");
   const plan = {
@@ -21,17 +24,54 @@ try {
     createElement(ChargingTimeline, { plan: { ...plan, ...overrides }, smart, timeZone: "Europe/Helsinki" })
   );
   const html = render();
+  const { StrategyComparison, EfficiencyNote } = await server.ssrLoadModule(
+    "/src/components/StrategyComparison.tsx"
+  );
+  const compare = (fi, comparisons) => renderToStaticMarkup(createElement(StrategyComparison, {
+    fi, locale: fi ? "fi-FI" : "en-GB", timeZone: "Europe/Helsinki",
+    comparisons, selected: "solar", onSelect: () => {},
+  }));
+  const row = {
+    strategy: "solar", estimated_cost: 0.42, grid_kwh: 1, expected_solar_kwh: 3,
+    estimated_finish_at: "2026-12-15T22:10:00Z",
+  };
+  const choices = compare(false, [row]);
+  assert.equal(choices.match(/<button /g).length, 5);
+  assert.equal(choices.match(/aria-pressed="true"/g).length, 1);
+  assert.match(choices, /Solar first.*€0\.42.*75%.*Wed,? 00:10/);
+  assert.doesNotMatch(compare(false, []), /€0\.00/);
+  const shortChoice = compare(true, [{ ...row, deadline_warning: true, shortfall_kwh: 1.5 }]);
+  assert.match(shortChoice, /Aurinko ensin.*1[.,]5.*kWh/);
+  assert.doesNotMatch(shortChoice, /00[.:]10/);
+  const note = (learned, sample_count) => renderToStaticMarkup(createElement(EfficiencyNote, {
+    fi: false, estimate: { value: 0.83, learned, sample_count },
+  }));
+  assert.match(note(true, 5), /83%.*5 sessions/);
+  assert.match(note(false, 2), /83%.*2 of 3/);
+  assert.match(render({ estimated_finish_at: "2026-12-15T22:03:00Z" }), /Wed,? 00:03/);
+  const { SessionDetailModal } = await server.ssrLoadModule("/src/components/modals/SessionDetailModal.tsx");
+  const detail = (overrides = {}) => renderToStaticMarkup(createElement(SessionDetailModal, {
+    vehicles: [], session: {
+      id: 1, started_at: plan.generated_at, ended_at: plan.departure_at, status: "completed",
+      total_kwh: 10, solar_kwh: 1, grid_kwh: 9, solar_share_pct: 10, avg_price_c_kwh: 12,
+      odometer_km: null, total_cost: 1.2, estimated_savings: 0, planned_kwh: 10, planned_grid_cost: 1.1,
+      ...overrides,
+    },
+  }));
+  assert.match(detail(), /Initial grid estimate.*€1\.10.*€1\.20/);
+  assert.doesNotMatch(detail({ planned_grid_cost: null }), /Initial grid estimate/);
+  assert.doesNotMatch(detail({ status: "active" }), /Initial grid estimate/);
   assert.equal(html.match(/<li /g).length, 2);
   assert.match(html, /Now – Tue,? 23:30.*2\.5 kWh.*Wed,? 00:00 – Wed,? 00:10.*1\.0 kWh/);
   const { PlanPanel } = await server.ssrLoadModule("/src/components/PlanPanel.tsx");
-  const panel = (plugged, withPlan = true) => renderToStaticMarkup(createElement(PlanPanel, {
+  const panel = (plugged, withPlan = true, overrides = {}) => renderToStaticMarkup(createElement(PlanPanel, {
     timeZone: "Europe/Helsinki",
     onOpenPlanModal: () => {},
     snapshot: {
       mode: "smart", schedule_change: "", shadow_mode: false,
       charger: { vehicle_plugged: plugged },
       plan: withPlan
-        ? { ...plan, target_type: "hours", target_value: 1, grid_kwh: 3, expected_solar_kwh: 0.5 }
+        ? { ...plan, target_type: "hours", target_value: 1, grid_kwh: 3, expected_solar_kwh: 0.5, ...overrides }
         : null,
     },
   }));
@@ -48,6 +88,71 @@ try {
   const warning = render({ energy_by_slot: {}, deadline_warning: true, message: "SoC unavailable" });
   assert.match(warning, /SoC unavailable/);
   assert.doesNotMatch(warning, /Target reached|€/);
+
+  const { LoadpointCard } = await server.ssrLoadModule("/src/components/LoadpointCard.tsx");
+  const dashboard = (overrides = {}, planOverrides = {}) => renderToStaticMarkup(createElement(LoadpointCard, {
+    settings: null,
+    snapshot: {
+      mode: "smart", control_state: "connected_standby", reason_code: "standby_smart_plan",
+      charger: { vehicle_plugged: true, protocol_version: "mock", power_w: 0, status: "SuspendedEVSE" },
+      telemetry: { vehicle_soc_pct: 42, vehicle_range_km: null },
+      session_duration_s: 120, ocpp_diagnostics: {},
+      plan: { ...plan, target_type: "soc", target_value: 80, estimated_savings: 0.18,
+        grid_kwh: 3, expected_solar_kwh: 0.5, next_planned_start: "2026-12-15T21:15:00Z",
+        estimated_finish_at: plan.departure_at, ...planOverrides },
+      ...overrides,
+    },
+  }));
+  const summary = dashboard().split("<details")[0];
+  assert.match(summary, /Simulation mode/);
+  assert.match(summary, /42% → 80%/);
+  assert.match(summary, /Start.*Ready by.*Departure/);
+  const buffered = panel(true, true, {
+    departure_margin_min: 30, charge_by: "2026-12-15T21:40:00Z", learned_power_used: true,
+  });
+  assert.match(buffered, /30 min buffer.*23:40/);
+  assert.match(buffered, /Uses learned charging power/);
+  const reduced = panel(true, true, {
+    departure_margin_min: 30, charge_by: "2026-12-15T22:00:00Z", margin_reduced: true,
+  });
+  assert.match(reduced, /Buffer reduced.*10 min/);
+  assert.doesNotMatch(guest, /buffer|learned charging power/);
+  const optimistic = dashboard({
+    power_estimate: { schedule_risk: true, bands: [], charge_minutes: 155, target_soc_pct: 80 },
+  });
+  assert.doesNotMatch(optimistic, /Ready by/);
+  assert.match(summary, /€0\.42.*€0\.18/);
+  assert.match(summary, /Some prices are estimates/);
+  assert.match(dashboard(), /<details.*Charging schedule/);
+  assert.match(dashboard({ mode: "now" }).split("<details")[0], /Preview only/);
+  const short = dashboard({}, { deadline_warning: true, shortfall_kwh: 2 }).split("<details")[0];
+  assert.match(short, /Short of target by 2.00 kWh/);
+  assert.doesNotMatch(short, /Ready by/);
+  const real = dashboard({ charger: { protocol_version: "ocpp1.6", power_w: 0, status: "Available" }, plan: null });
+  assert.doesNotMatch(real, /Simulation mode/);
+  assert.equal(real.match(/Set schedule/g)?.length, 1);
+  const charging = {
+    control_state: "charging", reason_code: "charging_plan_slot", reason_params: { amps: 6 },
+    charger: { vehicle_plugged: true, protocol_version: "ocpp1.6", power_w: 4140, status: "Charging" },
+    estimated_remaining_s: 7200,
+  };
+  assert.doesNotMatch(dashboard(charging), /~2h 0m/);
+  assert.match(dashboard({ ...charging, mode: "now" }), /~2h 0m/);
+  assert.match(dashboard({ ...charging, charger: { ...charging.charger, power_w: 0 } }), /Waiting for charging to start/);
+  const fault = dashboard({ control_state: "fault", reason_code: "charger_fault" });
+  assert.match(fault, /Charger reported hardware fault/);
+  assert.doesNotMatch(fault, /Ready by/);
+  const blocked = dashboard({ mode: "now" }, { grid_kwh: 0, expected_solar_kwh: 0, energy_by_slot: {}, deadline_warning: true, message: "SoC unavailable" });
+  assert.match(blocked, /SoC unavailable/);
+  assert.doesNotMatch(blocked, /Ready by|Target reached/);
+  const { formatStatusReason, formatChargerStatus } = await server.ssrLoadModule("/src/i18n/formatReason.ts");
+  const mixed = { reason_code: "charging_pv", reason_params: { amps: 6, pv_a: 4 } };
+  assert.match(formatStatusReason(mixed, "en", "en-GB"), /solar and grid/);
+  assert.match(formatStatusReason(mixed, "fi", "fi-FI"), /verkosta/);
+  assert.equal(formatChargerStatus("Faulted", "fi"), "Vikatila");
+  assert.equal(formatChargerStatus("SuspendedEVSE", "fi"), "Laturi keskeytti");
+  assert.equal(formatChargerStatus("SuspendedEV", "en"), "Paused by car");
+  assert.equal(formatChargerStatus("VendorState", "en"), "Vendor State");
 } finally {
   await server.close();
 }

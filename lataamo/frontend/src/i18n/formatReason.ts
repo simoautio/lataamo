@@ -42,6 +42,22 @@ export function formatPower(watts: number): string {
   return `${Math.round(watts)} W`;
 }
 
+const chargerStatuses: Record<string, Record<Lang, string>> = {
+  Available: { en: "Available", fi: "Vapaa" },
+  Preparing: { en: "Preparing", fi: "Valmistellaan" },
+  Charging: { en: "Charging", fi: "Lataa" },
+  SuspendedEV: { en: "Paused by car", fi: "Auto keskeytti" },
+  SuspendedEVSE: { en: "Paused by charger", fi: "Laturi keskeytti" },
+  Finishing: { en: "Finishing", fi: "Viimeistellään" },
+  Reserved: { en: "Reserved", fi: "Varattu" },
+  Unavailable: { en: "Unavailable", fi: "Ei käytössä" },
+  Faulted: { en: "Fault", fi: "Vikatila" },
+};
+
+export function formatChargerStatus(status: string, lang: Lang): string {
+  return chargerStatuses[status]?.[lang] ?? status.replace(/([a-z])([A-Z])/g, "$1 $2");
+}
+
 /** Wall-clock time in the site timezone, not the browser's. Defaults to HH:MM. */
 export function formatTime(
   date: string | number | Date,
@@ -111,16 +127,16 @@ export function formatStatusReason(
       case "charging_min_pv":
         return `Min+PV-lataus • ${p.amps ?? 0} A (aurinko ${p.pv_a ?? 0} A)`;
       case "charging_plan_slot":
-        return `Lataa suunnitellulla halvalla jaksolla • ${p.amps ?? 0} A`;
+        return `Ladataan suunnitelman mukaan · ${p.amps ?? 0} A`;
       case "charging_negative_feedin":
         return `Negatiivinen myyntihinta (${p.feedin ?? 0} snt) • ladataan autoon`;
       case "charging_pv": {
         const amps = Number(p.amps ?? 0);
         const pvA = Number(p.pv_a ?? amps);
         if (pvA > 0 && pvA + 0.2 < amps) {
-          return `Aurinkolataus • ${amps} A (aurinko ${pvA.toFixed(1)} A + verkko)`;
+          return `Ladataan auringosta ja verkosta · ${amps} A`;
         }
-        return `Aurinkoylijäämälataus • ${amps} A`;
+        return `Ladataan aurinkosähköllä · ${amps} A`;
       }
       case "pv_enable_pending":
         return `Aurinkoa riittävästi (${p.pv_a ?? 0} A) — käynnistyy ${cd}`;
@@ -134,10 +150,10 @@ export function formatStatusReason(
         return "Auto täynnä tai pysäytti latauksen";
       case "standby_smart_plan": {
         const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
-        return `Odotetaan aurinkoa tai suunniteltua jaksoa klo ${nextStr}`;
+        return `Seuraava latausjakso klo ${nextStr}`;
       }
       case "standby_smart_waiting":
-        return "Ei lähtösuunnitelmaa — odottaa aurinkoylijäämää. Aseta suunnitelma, niin lataus ajoitetaan halvimmille tunneille.";
+        return "Odotetaan aurinkoylijäämää";
       case "standby_pv":
         return `Odottaa aurinkoylijäämää (${p.pv_a ?? 0} A / ${p.min_a ?? 6} A)`;
       default:
@@ -175,16 +191,16 @@ export function formatStatusReason(
     case "charging_min_pv":
       return `Min+PV charging • ${p.amps ?? 0} A (solar ${p.pv_a ?? 0} A)`;
     case "charging_plan_slot":
-      return `Charging in planned cheap slot • ${p.amps ?? 0} A`;
+      return `Charging as scheduled · ${p.amps ?? 0} A`;
     case "charging_negative_feedin":
       return `Negative export price (${p.feedin ?? 0} c) — absorbing into EV`;
     case "charging_pv": {
       const amps = Number(p.amps ?? 0);
       const pvA = Number(p.pv_a ?? amps);
       if (pvA > 0 && pvA + 0.2 < amps) {
-        return `Solar charging • ${amps} A (${pvA.toFixed(1)} A solar + grid)`;
+        return `Charging from solar and grid · ${amps} A`;
       }
-      return `Solar surplus charging • ${amps} A`;
+      return `Charging from solar · ${amps} A`;
     }
     case "pv_enable_pending":
       return `Solar surplus ready (${p.pv_a ?? 0} A) — starting in ${cd}`;
@@ -198,10 +214,10 @@ export function formatStatusReason(
       return "Vehicle full or paused by car";
     case "standby_smart_plan": {
       const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
-      return `Waiting for solar or planned slot at ${nextStr}`;
+      return `Next scheduled charge at ${nextStr}`;
     }
     case "standby_smart_waiting":
-      return "No departure plan — waiting for solar surplus. Set a plan to charge in the cheapest hours.";
+      return "Waiting for solar surplus";
     case "standby_pv":
       return `Waiting for solar surplus (${p.pv_a ?? 0} A / ${p.min_a ?? 6} A)`;
     default:

@@ -260,6 +260,9 @@ async def test_ha_entity_fallback_driver() -> None:
     assert st.status == ChargerHardwareStatus.CHARGING
     assert st.power_w == 6900.0
     assert st.offered_current_a == 10
+    fake_ha.states["sensor.wallbox_power"]["state"] = "NaN"
+    fake_ha.states["number.wallbox_current"]["state"] = "inf"
+    assert (await drv.get_state()).power_w == 0
 
     await drv.set_current_limit(14, urgent=True)
     assert ("number", "set_value", {"entity_id": "number.wallbox_current", "value": 14}) in fake_ha.calls

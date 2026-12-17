@@ -4,15 +4,27 @@ import { api } from "../../api/client";
 import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
-import type { ControlEventRecord } from "../../types/api";
+import { Diagnostics } from "../Diagnostics";
+import { CopyReportButton } from "../settings/CopyReportButton";
+import { alertMessage } from "../../i18n/alerts";
+import type { useFaultNotifications } from "../../api/useFaultNotifications";
+import type { AppSettings, LiveSnapshot, ControlEventRecord } from "../../types/api";
 
 export function EventsModal({
-  timeZone,
+  snapshot,
+  settings,
+  stale,
+  notifications,
   onClose,
 }: {
-  timeZone?: string;
+  snapshot: LiveSnapshot;
+  settings: AppSettings | null;
+  stale: boolean;
+  notifications: ReturnType<typeof useFaultNotifications> | null;
   onClose: () => void;
 }) {
+  const timeZone = settings?.site.timezone;
+  const [failed, setFailed] = useState(false);
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
   const [events, setEvents] = useState<ControlEventRecord[]>([]);
@@ -23,17 +35,23 @@ export function EventsModal({
     setLoading(true);
     try {
       setEvents(await api.getEvents(80));
+      setFailed(false);
+    } catch {
+      setFailed(true);
     } finally {
       setLoading(false);
     }
   }, []);
 
+  const alertKeys = snapshot.alerts.map(a => a.code + a.since).join(",");
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, alertKeys]);
 
   const isAlert = (e: ControlEventRecord) =>
-    e.to_state === "fault";
+    e.event_type.startsWith("alert_") || (e.to_state === "fault" && !events.some(
+      other => other.timestamp === e.timestamp && other.event_type === "alert_opened"
+    ));
 
   const visible = filter === "alerts" ? events.filter(isAlert) : events;
 
@@ -63,14 +81,36 @@ export function EventsModal({
   return (
     <ModalShell
       title={fi ? "Tapahtumat & ilmoitukset" : "Activity & Alerts"}
-      subtitle={
-        fi
-          ? "Viimeisimmät ohjaustilan muutokset, sulakesuojatapahtumat ja virheet."
-          : "Recent controller state transitions and alerts."
-      }
+      subtitle={snapshot.shadow_mode ? (fi ? "Varjotila" : "Shadow mode")
+        : settings?.charger.driver === "mock" ? (fi ? "Simulaatio" : "Simulation")
+        : (fi ? "Latauksen diagnostiikka" : "Charging diagnostics")}
       onClose={onClose}
     >
       <div className="space-y-4">
+        <Diagnostics snapshot={snapshot} settings={settings} fi={fi} timeZone={timeZone} stale={stale} />
+        {notifications?.supported && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex-1 basis-48">
+              <strong>{fi ? "Selaimen vikailmoitukset" : "Browser fault notifications"}</strong>
+              <p className="text-[var(--evcc-muted)]">
+                {notifications.blocked
+                  ? fi ? "Selain estää ilmoitukset." : "Notifications are blocked by this browser."
+                  : fi ? "Toimii, kun välilehti on auki." : "Works while this tab is open."}
+              </p>
+            </div>
+            <button type="button" className="evcc-inset rounded-xl px-3 py-2 font-semibold"
+              onClick={notifications.toggle} aria-pressed={notifications.enabled} disabled={notifications.blocked}>
+              {notifications.enabled ? (fi ? "Poista käytöstä" : "Disable") : (fi ? "Ota käyttöön" : "Enable")}
+            </button>
+          </div>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span className="text-[var(--evcc-muted)]">{fi ? "Raportti ja lokit" : "Diagnostic report and logs"}</span>
+          <CopyReportButton />
+        </div>
+        <h3 className="border-t border-[var(--evcc-border)] pt-4 text-sm font-semibold">
+          {fi ? "Tapahtumahistoria" : "Activity history"}
+        </h3>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="evcc-inset flex gap-1 rounded-xl p-1 text-xs font-semibold">
             {(
@@ -110,7 +150,10 @@ export function EventsModal({
           </button>
         </div>
 
-        {loading && events.length === 0 ? (
+        {failed && <p role="alert" className="text-xs text-rose-500">
+          {fi ? "Historian lataus epäonnistui. Yritä päivittää." : "Could not load history. Try refreshing."}
+        </p>}
+        {failed && !events.length ? null : loading && events.length === 0 ? (
           <p className="py-10 text-center text-xs text-[var(--evcc-muted)]">
             {fi ? "Ladataan..." : "Loading..."}
           </p>
@@ -120,31 +163,39 @@ export function EventsModal({
           </p>
         ) : (
           <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
-            {visible.map((ev) => (
-              <div
-                key={ev.id}
-                className="evcc-inset flex items-start gap-3 rounded-xl px-3.5 py-2.5 text-xs"
-              >
-                <span className="mt-0.5 shrink-0">{stateIcon(ev.to_state)}</span>
-                <div className="min-w-0 flex-1">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(ev.to_state)}`}>
-                      {ev.to_state.replace(/_/g, " ")}
-                    </span>
-                    <span className="font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
-                      {formatTime(ev.timestamp, locale, timeZone, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "2-digit",
-                        minute: "2-digit",
-                        second: "2-digit",
-                      })}
-                    </span>
+            {visible.map((ev) => {
+              const resolved = ev.event_type === "alert_resolved";
+              const code = ev.metadata.alert_code;
+              const state = resolved ? "vehicle_full" : code ? "fault" : ev.to_state;
+              return (
+                <div
+                  key={ev.id}
+                  className="evcc-inset flex items-start gap-3 rounded-xl px-3.5 py-2.5 text-xs"
+                >
+                  <span className="mt-0.5 shrink-0">{stateIcon(state)}</span>
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(state)}`}>
+                        {resolved ? (fi ? "Poistunut" : "Resolved")
+                          : code ? (fi ? "Hälytys" : "Alert") : ev.to_state.replace(/_/g, " ")}
+                      </span>
+                      <span className="font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
+                        {formatTime(ev.timestamp, locale, timeZone, {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                          second: "2-digit",
+                        })}
+                      </span>
+                    </div>
+                    <p className="mt-1 text-xs text-[var(--evcc-text)]">
+                      {typeof code === "string" ? alertMessage(code, fi)[0] : ev.reason}
+                    </p>
                   </div>
-                  <p className="mt-1 text-xs text-[var(--evcc-text)]">{ev.reason}</p>
                 </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

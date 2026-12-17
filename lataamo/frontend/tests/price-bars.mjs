@@ -3,7 +3,10 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createServer } from "vite";
 
-const server = await createServer({ server: { middlewareMode: true, hmr: false, ws: false } });
+const server = await createServer({
+  server: { middlewareMode: true, hmr: false, ws: false },
+  optimizeDeps: { noDiscovery: true },
+});
 try {
   const { PriceBars, PlanAheadChart, buildHourlyBuckets, buildQuarterBuckets } =
     await server.ssrLoadModule("/src/components/PriceBars.tsx");
@@ -136,6 +139,29 @@ try {
   assert.match(richHtml, /Solar charging/);
   assert.match(richHtml, /data-layer-toggle="solar"/);
   assert.match(richHtml, /data-layer-toggle="soc"/);
+  assert.match(richHtml, /aria-label="Expand chart"/);
+  assert.match(richHtml, /role="slider".*aria-valuetext="[^"]*c\/kWh/);
+
+  // Rounded current and partial slots do not describe the energy actually allocated.
+  // Start mid-hour and put the second allocation just outside the 24-hour view.
+  const partialSlots = richSlots.slice(1).map((s, i) => ({
+    ...s,
+    is_planned: i === 0 || i === 96,
+    planned_w: i === 0 || i === 96 ? 4140 : 0,
+    planned_solar_w: 0,
+  }));
+  const first = partialSlots[0].slot_start.replace(".000Z", "+00:00");
+  const second = partialSlots[96].slot_start;
+  const energySummary = (defaultResolution) => renderToStaticMarkup(createElement(PlanAheadChart, {
+    prices: { timezone: "Europe/Helsinki", slots: partialSlots },
+    plan: {
+      energy_by_slot: { [first]: 0.4, [second]: 0.8 },
+      solar_energy_by_slot: { [first]: 0.2, [second]: 0.1 },
+    },
+    defaultResolution,
+  })).replace(/<[^>]+>/g, "");
+  assert.match(energySummary("15m"), /Plan 0\.4 kWh\(0\.2 ☀\)/);
+  assert.match(energySummary("1h"), /Plan 1\.2 kWh\(0\.3 ☀\)/);
 
   // Embedded modal mode omits evcc-card chrome and respects defaultResolution="1h".
   const embeddedHtml = renderToStaticMarkup(createElement(PlanAheadChart, {

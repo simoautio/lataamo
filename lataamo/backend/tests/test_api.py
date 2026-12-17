@@ -23,6 +23,7 @@ def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
     app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
     with TestClient(app) as client:
         assert client.get("/api/settings").status_code == 401
+        assert client.get("/api/diagnostics/report").status_code == 401
         client.auth = ("lataamo", "test")
         r = client.get("/api/health")
         assert r.status_code == 200
@@ -30,6 +31,7 @@ def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
 
         report = client.get("/api/diagnostics/report").json()["text"]
         assert report.startswith("Lataamo ") and "== OCPP messages" in report
+        assert "== Charging diagnostics ==" in report and "measured" in report
         assert "== Application log" in report and "password" not in report.lower()
 
         status = client.get("/api/status").json()
@@ -313,7 +315,9 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert keys[-1] not in result.text
             assert "supervisor-only" not in result.text
             data = result.json()
-            assert len(data["entities"]) == 31
+            assert len(data["entities"]) == 33
+            assert data["entities"]["charging_problem"]["device_class"] == "problem"
+            assert data["state"]["primary_alert"] == "none"
             assert data["entities"].keys() <= data["state"].keys()
             for path in ("settings", "logs", "status", "sessions"):
                 assert client.get(f"/api/{path}").status_code == 401

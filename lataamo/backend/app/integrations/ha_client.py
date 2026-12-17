@@ -14,7 +14,13 @@ from zoneinfo import ZoneInfo
 import httpx
 import websockets
 
-from app.core.models import AppSettings, PriceSlot, SiteTelemetry
+from app.core.models import (
+    AppSettings,
+    ChargerDriverType,
+    PriceSlot,
+    SensorHealth,
+    SiteTelemetry,
+)
 from app.integrations.price_parser import parse_ha_price_entity, parse_iso
 from app.integrations.solar_forecast_parser import parse_ha_solar_forecast_entity
 from app.integrations.supervisor import is_running_in_supervisor
@@ -197,7 +203,48 @@ class HomeAssistantClient:
     def start(self) -> None:
         self._stop_event.clear()
         if self._task is None or self._task.done():
-            self._task = asyncio.create_task(self._run_loop(), name="ha-client")
+            self._task = asyncio.create_task(self._run(), name="ha-client")
+
+    async def _run(self) -> None:
+        async with asyncio.TaskGroup() as group:
+            group.create_task(self._run_loop())
+            group.create_task(self._poll_sensor_reports())
+
+    async def _poll_sensor_reports(self) -> None:
+        # HA may update last_reported without sending state_changed for a constant value.
+        # A busy websocket can also prevent the idle fallback from ever running.
+        while not self._stop_event.is_set():
+            cfg = self._get_settings()
+            before = self._states.copy()
+            await asyncio.sleep(min(cfg.home_assistant.poll_fallback_s, cfg.control.stale_sensor_timeout_s / 2))
+            if self._connected:
+                await self._refresh_sensor_reports(cfg, before)
+
+    async def _refresh_sensor_reports(self, cfg: AppSettings, before: dict[str, dict[str, Any]]) -> None:
+        ha = cfg.home_assistant
+        vehicle = cfg.get_active_vehicle()
+        entities = {
+            ha.grid_power_entity, ha.solar_power_entity,
+            vehicle.soc_entity or (ha.vehicle_soc_entity if vehicle.id != "guest" else ""),
+        }
+        if cfg.battery.enabled:
+            entities.update([cfg.battery.power_entity, cfg.battery.soc_entity])
+        if cfg.charger.driver == ChargerDriverType.HA_ENTITY:
+            entities.add(cfg.charger.ha_power_entity)
+
+        async def refresh(entity: str) -> None:
+            if before.get(entity) is not self._states.get(entity):
+                return
+            try:
+                state = await self.fetch_entity_rest(ha.url, ha.token, entity)
+            except Exception as exc:
+                logger.debug("Sensor refresh failed for %s: %s", entity, exc)
+                return
+            # A websocket update received during the HTTP request takes precedence.
+            if state is not None and before.get(entity) is self._states.get(entity):
+                self._states[entity] = state
+
+        await asyncio.gather(*(refresh(e.strip()) for e in entities if e.strip()))
 
     async def stop(self) -> None:
         self._stop_event.set()
@@ -723,21 +770,44 @@ class HomeAssistantClient:
         # House non-EV consumption: total supply (grid + solar + battery_discharge) - ev
         house_w = max(0.0, grid_w + solar_w + battery_w - ev_power_w)
 
-        def age(entity: str) -> float:
-            state = self.get_entity_state(entity) or {}
-            if _parse_float(state.get("state")) is None:
+        health: list[SensorHealth] = []
+        timeout = settings.control.stale_sensor_timeout_s
+
+        def check(key: str, entity: str, *, percent: bool = False) -> float:
+            if not entity:
                 return 9999
+            state = self.get_entity_state(entity) or {}
+            value = _percentage(state) if percent else _parse_float(state.get("state"))
+            age = None
             try:
                 stamp = datetime.fromisoformat(state.get("last_reported") or state["last_updated"])
                 elapsed = (now_utc - stamp).total_seconds()
-                return max(0, elapsed) if elapsed >= -5 else 9999
+                if elapsed >= -5:
+                    age = max(0, elapsed)
             except (KeyError, ValueError, TypeError):
-                return 9999
+                pass
+            limit = 1800 if percent else timeout
+            health.append(SensorHealth(
+                key=key, age_s=age, limit_s=limit,
+                status="offline" if not self._connected else
+                "unavailable" if value is None else
+                "unknown" if age is None else
+                "stale" if age > limit else "fresh",
+            ))
+            # Preserve the controller's existing fail-safe sentinel and timing.
+            return age if value is not None and age is not None else 9999
 
-        required = [ha.grid_power_entity] if ha.grid_power_entity else []
-        sensor_age_s = max((age(e) for e in required), default=9999)
+        sensor_age_s = check("grid", ha.grid_power_entity)
+        solar_age_s = check("solar", ha.solar_power_entity)
+        check("vehicle_soc", soc_eid, percent=True)
+        if bat.enabled:
+            check("battery_power", bat.power_entity)
+            check("battery_soc", bat.soc_entity, percent=True)
+        if settings.charger.driver == ChargerDriverType.HA_ENTITY:
+            check("charger_power", settings.charger.ha_power_entity)
 
         return SiteTelemetry(
+            sensor_health=health,
             timestamp=now_utc,
             grid_power_w=round(grid_w, 1),
             solar_power_w=round(solar_w, 1),
@@ -754,7 +824,7 @@ class HomeAssistantClient:
             vehicle_odometer_km=odometer_km,
             co2_g_kwh=co2_g,
             solar_forecast_w_by_slot=solar_forecast,
-            solar_valid=age(ha.solar_power_entity) <= settings.control.stale_sensor_timeout_s,
+            solar_valid=solar_age_s <= timeout,
             sensor_age_s=round(sensor_age_s, 1),
             ha_connected=self._connected,
         )

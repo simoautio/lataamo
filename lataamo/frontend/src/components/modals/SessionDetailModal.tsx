@@ -160,6 +160,24 @@ export function SessionDetailModal({
           </div>
         </div>
 
+        {session.status === "completed" && session.planned_grid_cost != null && session.planned_kwh != null && (
+          <div className="evcc-inset space-y-1 rounded-xl p-3.5 text-xs tabular-nums">
+            <div className="flex flex-wrap justify-between gap-1">
+              <span>{fi ? "Alkuperäinen arvio verkko-ostoista" : "Initial grid estimate"}</span>
+              <strong>€{session.planned_grid_cost.toFixed(2)} · {session.planned_kwh.toFixed(2)} kWh</strong>
+            </div>
+            <div className="flex flex-wrap justify-between gap-1">
+              <span>{fi ? "Toteutuneet verkko-ostot" : "Recorded grid cost"}</span>
+              <strong>€{session.total_cost.toFixed(2)} · {session.total_kwh.toFixed(2)} kWh</strong>
+            </div>
+            <p className="text-[var(--evcc-muted)]">
+              {fi
+                ? "Energia sisältää myös aurinkosähkön. Hinta sisältää vain verkosta ostetun sähkön."
+                : "Energy includes solar. Both costs cover only grid purchases."}
+            </p>
+          </div>
+        )}
+
         {/* Interval Breakdown Chart */}
         <div className="evcc-inset rounded-xl p-3.5">
           <div className="mb-2 flex items-center justify-between text-caption text-[var(--evcc-muted)]">

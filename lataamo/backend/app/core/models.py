@@ -58,6 +58,8 @@ class PlannerTargetType(StrEnum):
 
 class PlanStrategy(StrEnum):
     CHEAPEST = "cheapest"
+    SOLAR = "solar"
+    IMMEDIATE = "immediate"
     CONTINUOUS = "continuous"
     LATE = "late"
 
@@ -72,6 +74,9 @@ class VehicleProfile(BaseModel):
     name: str
     icon: str = "car"  # car | suv | van | bike
     capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
+    adaptive_charging: bool = False
+    predict_charging_power: bool = False
+    schedule_with_learned_power: bool = False
     soc_entity: str = ""
     target_soc_entity: str = ""
     range_entity: str = ""
@@ -94,6 +99,7 @@ class RepeatingPlan(BaseModel):
     target_value: float = Field(default=80.0, ge=1.0, le=150.0)
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
     precondition_min: int = Field(default=0, ge=0, le=120)
+    departure_margin_min: int = Field(default=0, ge=0, le=120)
 
     @field_validator("weekdays")
     @classmethod
@@ -236,6 +242,7 @@ class SmartSettings(BaseModel):
     planner_departure_time: str = "07:00"
     planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
     planner_precondition_min: int = Field(default=0, ge=0, le=120)
+    planner_departure_margin_min: int = Field(default=0, ge=0, le=120)
     repeating_plans: list[RepeatingPlan] = Field(default_factory=list)
     # Guest plan: charge for N hours in the cheapest slots before the departure.
     # It belongs to one connection and is cleared when the cable is unplugged.
@@ -334,7 +341,21 @@ class PriceSlot(BaseModel):
     source: str = "manual"
 
 
+class SensorHealth(BaseModel):
+    key: str
+    status: Literal["fresh", "stale", "unavailable", "unknown", "offline"]
+    age_s: float | None = None
+    limit_s: int
+
+
+class ActiveAlert(BaseModel):
+    code: str
+    severity: Literal["error", "warning"]
+    since: datetime
+
+
 class SiteTelemetry(BaseModel):
+    sensor_health: list[SensorHealth] = Field(default_factory=list)
     timestamp: datetime
     grid_power_w: float = 0.0  # > 0 import, < 0 export
     solar_power_w: float = 0.0  # >= 0
@@ -383,35 +404,70 @@ class ChargerState(BaseModel):
     last_seen_at: datetime | None = None
 
 
-class ChargePlan(BaseModel):
-    generated_at: datetime
-    departure_at: datetime | None = None
-    source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
+class EfficiencyEstimate(BaseModel):
+    value: float = Field(ge=0.7, le=1)
+    sample_count: int
+    learned: bool
+
+
+class PowerBand(BaseModel):
+    start_pct: int
+    end_pct: int
+    samples: int
+    power_kw: float | None = None
+
+
+class PowerEstimate(BaseModel):
+    bands: list[PowerBand]
+    target_soc_pct: float
+    charge_minutes: int | None = None
+    uses_rated_power: bool = False
+    schedule_risk: bool = False
+
+
+class StrategyEstimate(BaseModel):
     strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    estimated_cost: float = 0.0
+    estimated_finish_at: datetime | None = None
+    expected_solar_kwh: float = 0.0
+    grid_kwh: float = 0
+    shortfall_kwh: float = 0
+    deadline_warning: bool = False
+
+
+class ChargePlan(StrategyEstimate):
+    generated_at: datetime
+    estimated_grid_cost: float = 0.0
+    efficiency: EfficiencyEstimate | None = None
+    departure_at: datetime | None = None
+    charge_by: datetime | None = None
+    departure_margin_min: int = 0
+    margin_reduced: bool = False
+    learned_power_used: bool = False
+    source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
     precondition_min: int = Field(default=0, ge=0, le=120)
     target_type: PlannerTargetType = PlannerTargetType.SOC
     target_value: float = 0.0
     target_kwh_total: float = 0.0
     target_kwh_remaining: float = 0.0
-    expected_solar_kwh: float = 0.0
     slots_required: int = 0
     amps_by_slot: dict[datetime, int] = Field(default_factory=dict)
     energy_by_slot: dict[datetime, float] = Field(default_factory=dict)
+    solar_energy_by_slot: dict[datetime, float] = Field(default_factory=dict)
     latest_start: datetime | None = None
-    shortfall_kwh: float = 0
-    grid_kwh: float = 0
     estimated_savings: float = 0
     selected_slot_starts: list[datetime] = Field(default_factory=list)
     effective_price_by_slot: dict[datetime, float] = Field(default_factory=dict)
     is_current_slot_planned: bool = False
     next_planned_start: datetime | None = None
-    estimated_finish_at: datetime | None = None
-    estimated_cost: float = 0.0
-    deadline_warning: bool = False
     awaiting_tomorrow_prices: bool = False
-    precondition_min: int = 0
     preconditioning_active: bool = False
     message: str = ""
+
+
+class PlanPreview(ChargePlan):
+    comparisons: list[StrategyEstimate] = Field(default_factory=list)
+    power_estimate: PowerEstimate | None = None
 
 
 class ControlDecision(BaseModel):
@@ -454,6 +510,8 @@ class SessionSummary(BaseModel):
     grid_kwh: float = 0.0
     solar_share_pct: float = 0.0
     total_cost: float = 0.0
+    planned_grid_cost: float | None = None
+    planned_kwh: float | None = None
     avg_price_c_kwh: float = 0.0
     baseline_immediate_cost: float = 0.0
     estimated_savings: float = 0.0
@@ -470,6 +528,8 @@ class ControlEventRecord(BaseModel):
 
 
 class LiveSnapshot(BaseModel):
+    alerts: list[ActiveAlert] = Field(default_factory=list)
+    power_estimate: PowerEstimate | None = None
     shadow_mode: bool = False
     schedule_change: str = ""
     timestamp: datetime

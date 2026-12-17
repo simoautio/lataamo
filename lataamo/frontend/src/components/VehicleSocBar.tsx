@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
-import { Clock, Target } from "lucide-react";
+import { Target } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
-import { formatDuration, formatTime } from "../i18n/formatReason";
+import { formatTime } from "../i18n/formatReason";
 import type { AppSettings, LiveSnapshot } from "../types/api";
+import { PowerPrediction } from "./Predictions";
 
 const SOC_PRESETS = [60, 80, 90, 100];
 const KWH_PRESETS = [0, 10, 20, 40];
@@ -98,12 +99,6 @@ export function VehicleSocBar({
                 {fi ? "Home Assistant päivitetty" : "Home Assistant updated"}{" "}
                 {formatTime(snapshot.telemetry.vehicle_soc_updated_at, locale, settings?.site.timezone,
                   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
-              </span>
-            )}
-            {snapshot.estimated_remaining_s && snapshot.estimated_remaining_s > 60 && (
-              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/12 px-2 py-0.5 text-caption font-semibold text-emerald-700 tabular-nums dark:text-emerald-300">
-                <Clock className="h-3 w-3" />~{formatDuration(snapshot.estimated_remaining_s)}{" "}
-                {fi ? "jäljellä" : "left"}
               </span>
             )}
           </div>
@@ -253,7 +248,7 @@ export function VehicleSocBar({
                 key={preset}
                 type="button"
                 onClick={() => void commitLimitSoc(preset)}
-                className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold transition ${
+                className={`min-h-8 rounded-lg px-2 text-caption font-semibold transition ${
                   draftLimitSoc === preset
                     ? "bg-emerald-500/18 text-emerald-700 ring-1 ring-emerald-500/35 dark:text-emerald-300"
                     : "evcc-inset text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
@@ -264,6 +259,7 @@ export function VehicleSocBar({
             ))}
           </div>
         </div>
+        <PowerPrediction estimate={snapshot.power_estimate} fi={fi} />
       </div>
     );
   }
@@ -330,7 +326,7 @@ export function VehicleSocBar({
             key={preset}
             type="button"
             onClick={() => void commitLimitKwh(preset)}
-            className={`rounded-lg px-2 py-0.5 text-[11px] font-semibold transition ${
+            className={`min-h-8 rounded-lg px-2 text-caption font-semibold transition ${
               draftLimitKwh === preset
                 ? "bg-emerald-500/18 text-emerald-700 ring-1 ring-emerald-500/35 dark:text-emerald-300"
                 : "evcc-inset text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"

@@ -1,7 +1,7 @@
 import type {
   AppSettings,
   ChargeMode,
-  ChargePlan,
+  PlanPreview,
   ControlEventRecord,
   HaEntityItem,
   HaValidationResult,
@@ -99,6 +99,7 @@ export const api = {
     planner_departure_time?: string;
     planner_strategy?: PlanStrategy;
     planner_precondition_min?: number;
+    planner_departure_margin_min?: number;
     repeating_plans?: RepeatingPlan[];
     solar_forecast_enabled?: boolean;
     guest_plan_enabled?: boolean;
@@ -115,9 +116,10 @@ export const api = {
     departure_time: string;
     strategy: PlanStrategy;
     precondition_min?: number;
+    departure_margin_min?: number;
     solar_forecast_enabled?: boolean;
   }) =>
-    apiFetch<ChargePlan>("./api/planner/preview", {
+    apiFetch<PlanPreview>("./api/planner/preview", {
       method: "POST",
       body: JSON.stringify(payload),
     }),

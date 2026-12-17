@@ -204,7 +204,23 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
                 "device_class": "battery_charging",
             },
         ),
+        (
+            f"{prefix}/binary_sensor/lataamo/charging_problem/config",
+            {
+                **common("charging_problem", "Charging Problem"),
+                "value_template": "{{ 'ON' if value_json.charging_problem else 'OFF' }}",
+                "device_class": "problem",
+            },
+        ),
         # Sensors
+        (
+            f"{prefix}/sensor/lataamo/primary_alert/config",
+            {
+                **common("primary_alert", "Primary Alert"),
+                "value_template": "{{ value_json.primary_alert }}",
+                "icon": "mdi:alert-circle-outline",
+            },
+        ),
         (
             f"{prefix}/sensor/lataamo/control_state/config",
             {
@@ -389,6 +405,8 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
         "charger_status": snapshot.charger.status.value,
         "vehicle_connected": snapshot.charger.vehicle_plugged,
         "charging": snapshot.control_state.value == "charging",
+        "charging_problem": bool(snapshot.alerts),
+        "primary_alert": snapshot.alerts[0].code if snapshot.alerts else "none",
         "ev_power_w": round(snapshot.charger.power_w, 1),
         "solar_power_w": round(snapshot.telemetry.solar_power_w, 1),
         "grid_power_w": round(snapshot.telemetry.grid_power_w, 1),

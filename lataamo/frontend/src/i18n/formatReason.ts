@@ -19,6 +19,10 @@ export function formatDuration(seconds: number): string {
 /** Plain-language hint for a charger problem the OCPP driver detected. */
 export function ocppAdviceText(advice: string | null | undefined, fi: boolean): string | null {
   switch (advice) {
+    case "status_missing":
+      return fi
+        ? "Laturiin on yhteys, mutta latausliittimen tila puuttuu. Valitse Asetukset → Laturi → OCPP → Pyydä tila."
+        : "The charger is online, but the connector status is missing. Choose Settings → Charger → OCPP → Request status.";
     case "locked":
       return fi
         ? "Laturi on pois käytöstä eikä ota vastaan avauskomentoa. Avaa lukitus laturin omassa sovelluksessa (myWallbox) ja kytke auto uudelleen."

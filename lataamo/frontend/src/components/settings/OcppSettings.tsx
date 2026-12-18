@@ -97,7 +97,9 @@ export function OcppSettings({
     setOcppMsg(t.settings.charger.sendingCmd);
     try {
       const res = await api.ocppCommand(action);
-      const status = res.ok ? (fi ? "Onnistui" : "Successful") : t.settings.charger.cmdFailed;
+      const status = !res.ok ? t.settings.charger.cmdFailed
+        : action === "trigger_status" ? (fi ? "Tilapyyntö hyväksytty" : "Status request accepted")
+        : (fi ? "Onnistui" : "Successful");
       const latency = res.latency_ms ?? res.result?.latency_ms;
       setOcppMsg(latency == null ? status : status + " · " + latency + " ms");
     } catch {
@@ -184,6 +186,8 @@ export function OcppSettings({
               [fi ? "Laite" : "Device", [diag.vendor, diag.model, diag.firmware_version].filter(Boolean).join(" ") || "—"],
               [fi ? "Laturilta saapuneet viestit" : "Messages from the charger", diag.incoming && Object.keys(diag.incoming).length ? Object.entries(diag.incoming).map(([k, v]) => `${k} ×${v}`).join(", ") : (fi ? "ei yhtään" : "none")],
               [fi ? "Laturin tila" : "Charger status", diag.last_status ? `${diag.last_status.status} · ${localTime(diag.last_status.at)}` : "—"],
+              [fi ? "Tilapyynnöt" : "Status requests", diag.status_requests
+                ? `${diag.last_status_request ?? "—"} ×${diag.status_requests}` : "—"],
               [fi ? "Avauskomento" : "Availability command", diag.command_results?.ChangeAvailability?.status],
               [fi ? "Aloituskomento" : "Start command", diag.command_results?.RemoteStartTransaction?.status ?? diag.command_results?.RequestStartTransaction?.status],
               [fi ? "Viimeisin katkeaminen" : "Last disconnect", diag.last_disconnect ? `${localTime(diag.last_disconnect.at)} · ${diag.last_disconnect.code ?? "?"} ${diag.last_disconnect.reason}` : "—"],
@@ -236,6 +240,7 @@ export function OcppSettings({
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {[
           { id: "ping", label: t.settings.charger.btnPing },
+          { id: "trigger_status", label: fi ? "Pyydä tila" : "Request status" },
           { id: "trigger_meter", label: t.settings.charger.btnTriggerMeter, disabled: caps?.trigger_meter === false },
           { id: "test_6a", label: t.settings.charger.btnTest6a,
             disabled: caps?.profile === false || diag?.meter_stale || diag?.current_mismatch ||

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.3
+- Lataamo gives the charger time to complete its first OCPP exchange before configuration. If connector status is still missing after three requests, Lataamo continues retrying at a slower rate.
+- OCPP 1.6 retries alternate between asking for connector 1 and asking for all connectors. Station and connector reports now track timestamps separately.
+- Use **Settings → Charger → OCPP → Request status** to request a fresh report. Diagnostics show the request count and latest result, and mark unconfirmed cable status as unknown.
+
 ## 0.16.2
 - The Home Assistant card now shows **Plan avg.** below the current electricity price. It estimates the cost per kWh for the remaining scheduled charge, including grid and solar energy.
 - The new **Plan Average Price** sensor is available through the native integration and MQTT. Update both the controller and the integration to see the estimate on the card.

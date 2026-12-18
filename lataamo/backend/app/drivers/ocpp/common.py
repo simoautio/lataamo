@@ -92,7 +92,8 @@ class Station:
         self.profile_variants_failed = False
         self.unlock_blocked = False
         self.trigger_status_supported: bool | None = None
-        self.trigger_status_timeouts = 0
+        self.status_requests = 0
+        self.last_status_request = None
         self.status_event = None
         self.status_poll_at = self.connected_at + 30
         self._last_meter_mono = 0.0
@@ -101,6 +102,7 @@ class Station:
         self.incoming = {}
         self.background = set()
         self.configuration = None
+        self.first_exchange = asyncio.Event()
         self.station_fault = None
         self.finished = asyncio.Event()
 
@@ -174,6 +176,8 @@ class Station:
         if message.message_type_id == 2:
             self.incoming[message.action] = self.incoming.get(message.action, 0) + 1
         await super().route_message(raw_msg)
+        if message.message_type_id == 2 and self.state.last_seen_at is not None:
+            self.first_exchange.set()
 
     async def _send(self, message):
         if isinstance(message, str):
@@ -227,29 +231,38 @@ class Station:
             current_time=now_iso(), interval=60, status="Accepted"
         )
 
+    async def request_status(self, *, manual=False):
+        async def send():
+            if self.state.status_known and not manual:
+                return True
+            self.status_requests += 1
+            request = self.trigger_status_request()
+            ok = await self.commands.send("configure", request, update_capability=False)
+            result = self.commands.last_result or {}
+            self.last_status_request = result.get("status")
+            if ok:
+                self.trigger_status_supported = True
+            elif self.last_status_request in ("NotSupported", "NotImplemented"):
+                self.trigger_status_supported = False
+            # Back off even when a charger accepts requests but never sends the
+            # separate notification. Heartbeats alone do not confirm a cable.
+            self.status_poll_at = monotonic() + (120 if self.status_requests >= 3 else 30)
+            return ok
+
+        return await self.commands.submit("TriggerStatus", send)
+
     async def configure(self):
+        # A Wallbox may open the socket several seconds before boot. Let the
+        # first inbound call finish first. Reconnects can skip boot entirely.
+        try:
+            await asyncio.wait_for(self.first_exchange.wait(), timeout=10)
+        except TimeoutError:
+            pass
         await asyncio.sleep(1)
 
         if not self.state.status_known and self.trigger_status_supported is not False:
-            async def ask_status():
-                ok = await self.commands.send("configure", self.trigger_status_request())
-                status = (self.commands.last_result or {}).get("status")
-                if ok:
-                    self.trigger_status_supported = True
-                    self.trigger_status_timeouts = 0
-                elif status in ("NotSupported", "NotImplemented"):
-                    self.trigger_status_supported = False
-                elif status == "Timeout":
-                    self.trigger_status_timeouts += 1
-                return ok
-
-            # After a reconnect the charger does not repeat its state on its own.
-            await self.commands.submit("TriggerStatus", ask_status)
-            if (
-                self.commands.last_result
-                and self.commands.last_result["action"] == "TriggerMessage"
-                and self.commands.last_result["status"] == "Timeout"
-            ):
+            await self.request_status()
+            if self.last_status_request == "Timeout":
                 # Avoid queuing a chain of 10 s config timeouts on an unresponsive charger.
                 return
         for alternatives in self.config_requests():
@@ -463,27 +476,10 @@ class Station:
         if (
             not s.status_known
             and self.trigger_status_supported is not False
-            and self.trigger_status_timeouts < 3
             and now >= self.status_poll_at
+            and "TriggerStatus" not in self.commands.pending
         ):
-            self.status_poll_at = now + 30
-
-            async def ask():
-                async def send_trigger():
-                    ok = await self.commands.send("configure", self.trigger_status_request())
-                    status = (self.commands.last_result or {}).get("status")
-                    if ok:
-                        self.trigger_status_supported = True
-                        self.trigger_status_timeouts = 0
-                    elif status in ("NotSupported", "NotImplemented"):
-                        self.trigger_status_supported = False
-                    elif status == "Timeout":
-                        self.trigger_status_timeouts += 1
-                    return ok
-
-                await self.commands.submit("TriggerStatus", send_trigger)
-
-            self.spawn(ask())
+            self.spawn(self.request_status())
         station_unavailable = self.station_fault == Status.UNAVAILABLE
         connector_unavailable = s.status_known and s.status == Status.UNAVAILABLE
         if (
@@ -530,7 +526,9 @@ class Station:
     async def run_diagnostic_command(self, action):
         c = self.commands
         previous = c.last_result
-        if action == "trigger_meter":
+        if action == "trigger_status":
+            ok = await self.request_status(manual=True)
+        elif action == "trigger_meter":
             ok = await c.submit(
                 action, lambda: c.send("trigger_meter", self.trigger_request())
             )
@@ -569,6 +567,8 @@ class Station:
             s.status == Status.UNAVAILABLE or self.station_fault == Status.UNAVAILABLE
         ) and self.unlock_blocked:
             return "locked"
+        if not s.status_known and monotonic() - self.connected_at >= 30:
+            return "status_missing"
         if c.profile_timeouts >= 3:
             return "no_reply"
         if (
@@ -584,6 +584,8 @@ class Station:
         c = self.commands
         return dict(
             advice=self.advice(),
+            status_requests=self.status_requests,
+            last_status_request=self.last_status_request,
             last_status=self.status_event,
             command_results=c.results,
             incoming=dict(self.incoming),

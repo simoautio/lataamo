@@ -280,7 +280,9 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
   pending_commands?: number;
   last_command?: OcppResult | null;
   profile_status?: string | null;
-  advice?: "locked" | "no_reply" | "replug" | null;
+  advice?: "locked" | "no_reply" | "replug" | "status_missing" | null;
+  status_requests?: number;
+  last_status_request?: string | null;
   last_status?: { status: string; at: string } | null;
   incoming?: Record<string, number>;
   command_results?: Record<string, { status: string; latency_ms: number; at: string }>;

@@ -8,6 +8,7 @@ from app.drivers.ocpp.common import Station
 
 
 class WallboxOcpp16Handler(Station, ChargePoint):
+    last_station_status = 0.0
     protocol_version = "ocpp1.6"
 
     @on("BootNotification")
@@ -31,7 +32,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
         summary = (
             f"{status} (c{connector_id}, {error_code})"
             if error_code != "NoError"
-            else status
+            else f"{status} (c{connector_id})"
         )
         self.touch("StatusNotification", summary)
         if connector_id == 1:
@@ -40,14 +41,17 @@ class WallboxOcpp16Handler(Station, ChargePoint):
         if connector_id in (0, 1):
             row = self.transactions.active
             tolerance = 5 if status == "Available" else 0
+            # Station and connector reports can arrive in either order.
+            previous = self.last_station_status if connector_id == 0 else self.last_status
             if stamp and (
-                stamp < self.last_status - tolerance
+                stamp < previous - tolerance
                 or (row and stamp < max(row.started, row.meter_at or 0) - tolerance)
             ):
+                self.log.add("sys", "StatusIgnored", f"Older report for connector {connector_id}")
                 return call_result.StatusNotification()
-            if stamp:
-                self.last_status = max(self.last_status, stamp)
             if connector_id == 0:
+                if stamp:
+                    self.last_station_status = max(self.last_station_status, stamp)
                 # A station-level fault overrides connector 1 until the station recovers.
                 fault = (
                     Status(status) if status in ("Faulted", "Unavailable") else None
@@ -56,9 +60,13 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                     self.unlock_blocked = False
                 self.station_fault = fault
             else:
+                if stamp:
+                    self.last_status = max(self.last_status, stamp)
                 # Wallbox and similar 1.6 chargers report boot Faulted on both c0 and c1,
                 # then signal recovery on c1 alone without a follow-up c0 Available.
-                if status not in ("Faulted", "Unavailable"):
+                if status not in ("Faulted", "Unavailable") and (
+                    not stamp or stamp >= self.last_station_status
+                ):
                     self.station_fault = None
                 if status == "Available":
                     await self.end(Status.AVAILABLE, stamp)
@@ -178,6 +186,10 @@ class WallboxOcpp16Handler(Station, ChargePoint):
         yield [call.ChangeConfiguration(key="HeartbeatInterval", value="60")]
 
     def trigger_status_request(self):
+        # Alternate with a request for all connectors if the targeted request
+        # did not yield connector 1. Only a connector report confirms its state.
+        if self.status_requests % 2 == 0:
+            return call.TriggerMessage(requested_message="StatusNotification")
         return call.TriggerMessage(requested_message="StatusNotification", connector_id=1)
 
     def availability_request(self, whole_station=False):

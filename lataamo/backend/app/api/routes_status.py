@@ -260,12 +260,14 @@ async def diagnostics_report(request: Request) -> dict:
     diag: dict = {}
     if snap:
         diag = dict(snap.ocpp_diagnostics)
+        charger = snap.charger
+        plugged = charger.vehicle_plugged if charger.status_known else "unknown"
+        status = charger.status if charger.status_known else "unknown"
         lines.append(
             f"Mode: {snap.mode.value} · control: {snap.control_state.value} · reason: {snap.reason_code}"
-            f" · target {snap.target_current_a} A · plugged: {snap.charger.vehicle_plugged}"
-            f" · charger status: {snap.charger.status}"
+            f" · target {snap.target_current_a} A · plugged: {plugged}"
+            f" · charger status: {status}"
         )
-        charger = snap.charger
         lines += [
             "", "== Charging diagnostics ==",
             f"Connected: {charger.connected} · last heartbeat: {charger.last_heartbeat_at}"

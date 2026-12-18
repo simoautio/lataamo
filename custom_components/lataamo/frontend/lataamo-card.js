@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "1.0.0";
+const CARD_VERSION = "1.1.0";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -32,6 +32,7 @@ const SUFFIX_HINTS = {
   ev_power_w: { domain: "sensor", suffixes: ["_ev_charging_power", "_ev_power_w"] },
   offered_current_a: { domain: "sensor", suffixes: ["_offered_charging_current", "_offered_current_a"] },
   active_price_c_kwh: { domain: "sensor", suffixes: ["_active_electricity_price", "_active_price_c_kwh"] },
+  plan_avg_price_c_kwh: { domain: "sensor", suffixes: ["_plan_average_price", "_plan_avg_price_c_kwh"] },
   session_energy_kwh: { domain: "sensor", suffixes: ["_session_energy", "_session_energy_kwh"] },
   session_solar_share_pct: { domain: "sensor", suffixes: ["_session_solar_share", "_session_solar_share_pct"] },
   session_cost_eur: { domain: "sensor", suffixes: ["_session_cost", "_session_cost_eur"] },
@@ -59,6 +60,7 @@ const TEXT = {
     session: "Istunto",
     nextCharge: "Seuraava",
     priceNow: "Sähkön hinta",
+    planAverage: "Suunnitelman ka.",
     solar: "Aurinko",
     solarShare: "osuus",
     plan: "Suunnitelma",
@@ -107,6 +109,7 @@ const TEXT = {
     session: "Session",
     nextCharge: "Next charge",
     priceNow: "Electricity price",
+    planAverage: "Plan avg.",
     solar: "Solar",
     solarShare: "share",
     plan: "Plan",
@@ -510,6 +513,16 @@ const CARD_STYLES = `
     overflow: hidden;
     text-overflow: ellipsis;
   }
+  .tile-sub.plan-average {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1px 4px;
+    white-space: normal;
+  }
+  .plan-average strong {
+    color: var(--primary-text-color);
+    white-space: nowrap;
+  }
   .tone-good { color: #10b981; }
   .tone-sun { color: #f59e0b; }
 
@@ -771,6 +784,7 @@ export class LataamoCard extends HTMLElement {
     const limitSoc = numVal(st("limit_soc_pct"), null);
     const maxCurrentA = numVal(st("max_current_a"), 16);
     const priceC = numVal(st("active_price_c_kwh"), null);
+    const planAverage = numVal(st("plan_avg_price_c_kwh"), null);
     const sessionKwh = numVal(st("session_energy_kwh"), 0);
     const sessionSolarPct = numVal(st("session_solar_share_pct"), 0);
     const sessionCost = numVal(st("session_cost_eur"), null);
@@ -856,7 +870,12 @@ export class LataamoCard extends HTMLElement {
     // Tile 2: Price
     const priceTone = priceC !== null && priceC <= 5 ? "tone-good" : "";
     const tile2Val = priceC !== null ? `${priceC.toFixed(1)} ${t.unitPrice}` : "—";
-    const tile2Sub = t.modes[mode] || mode;
+    const priceDetail = planAverage === null
+      ? `<div class="tile-sub">${escapeHtml(t.modes[mode] || mode)}</div>`
+      : `<div class="tile-sub plan-average">
+          <span>${escapeHtml(t.planAverage)}</span>
+          <strong>≈ ${planAverage.toFixed(1)} ${escapeHtml(t.unitPrice)}</strong>
+        </div>`;
 
     // Tile 3: Solar share / live solar
     const hasSessionSolar = (isCharging || sessionKwh > 0.05) && sessionSolarPct > 0;
@@ -916,7 +935,7 @@ export class LataamoCard extends HTMLElement {
           <div class="tile">
             <div class="tile-label">${escapeHtml(t.priceNow)}</div>
             <div class="tile-val ${priceTone}">${escapeHtml(tile2Val)}</div>
-            <div class="tile-sub">${escapeHtml(tile2Sub)}</div>
+            ${priceDetail}
           </div>
           <div class="tile">
             <div class="tile-label">${escapeHtml(t.solar)}</div>

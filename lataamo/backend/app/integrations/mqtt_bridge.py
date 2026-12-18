@@ -267,6 +267,15 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
             },
         ),
         (
+            f"{prefix}/sensor/lataamo/plan_avg_price_c_kwh/config",
+            {
+                **common("plan_avg_price_c_kwh", "Plan Average Price"),
+                "value_template": "{{ value_json.plan_avg_price_c_kwh }}",
+                "unit_of_measurement": "c/kWh",
+                "icon": "mdi:calculator",
+            },
+        ),
+        (
             f"{prefix}/sensor/lataamo/session_energy_kwh/config",
             {
                 **common("session_energy_kwh", "Session Energy"),
@@ -385,6 +394,8 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
 
 def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[str, Any]:
     sess = snapshot.active_session
+    plan = snapshot.plan
+    planned_kwh = plan.grid_kwh + plan.expected_solar_kwh if plan else 0
     veh = snapshot.active_vehicle or settings.get_active_vehicle()
     d30 = snapshot.savings_summary.get("30d") or {}
     departure = settings.smart.planner_departure_time
@@ -421,6 +432,10 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
         "target_current_a": snapshot.target_current_a,
         "active_price_c_kwh": (
             round(snapshot.current_price.total_price_c_kwh, 2) if snapshot.current_price else None
+        ),
+        "plan_avg_price_c_kwh": (
+            round(plan.estimated_cost * 100 / planned_kwh, 3)
+            if plan and planned_kwh > 0.001 else None
         ),
         "active_vehicle": veh.id,
         "phases": phases_str,

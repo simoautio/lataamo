@@ -315,7 +315,7 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert keys[-1] not in result.text
             assert "supervisor-only" not in result.text
             data = result.json()
-            assert len(data["entities"]) == 33
+            assert len(data["entities"]) == 34
             assert data["entities"]["charging_problem"]["device_class"] == "problem"
             assert data["state"]["primary_alert"] == "none"
             assert data["entities"].keys() <= data["state"].keys()

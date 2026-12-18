@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.2
+- The Home Assistant card now shows **Plan avg.** below the current electricity price. It estimates the cost per kWh for the remaining scheduled charge, including grid and solar energy.
+- The new **Plan Average Price** sensor is available through the native integration and MQTT. Update both the controller and the integration to see the estimate on the card.
+
 ## 0.16.1
 - Optional sensor warnings now appear under **Activity & Alerts** with an amber menu indicator. Charging faults and grid protection alerts stay on the dashboard.
 - When solar updates stop after a 0 W reading, **Sensor health** shows the last reading and its age without triggering a charging alert. Missing or unavailable readings still generate a warning.

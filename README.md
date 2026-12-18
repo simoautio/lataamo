@@ -36,7 +36,9 @@ Install the controller app separately. The integration needs Home Assistant Core
 
 Supervisor supplies a dedicated credential over the internal app network. Leave port 7070 unpublished. For standalone installations, choose **Add integration → Lataamo** and enter the controller URL and Lataamo password. Use HTTPS across untrusted networks.
 
-The device has 21 sensors and 12 controls. Home Assistant reads one snapshot every five seconds and refreshes after commands. Controls change the live controller, including charging mode, vehicle, current limits, departure plan and battery boost. Use **Charging Problem** and **Primary Alert** to build [fault notifications](lataamo/DOCS.md#charging-diagnostics-and-alerts).
+The device has 22 sensors and 12 controls. Home Assistant reads one snapshot every five seconds and refreshes after commands. Controls change the live controller, including charging mode, vehicle, current limits, departure plan and battery boost. Use **Charging Problem** and **Primary Alert** to build [fault notifications](lataamo/DOCS.md#charging-diagnostics-and-alerts).
+
+The standard Lataamo card shows **Plan avg.** below the current electricity price when charging is scheduled. The **Plan Average Price** sensor divides the remaining plan's estimated cost, including forgone solar export revenue, by the planned grid and solar energy. The estimate updates as the plan changes and disappears when no scheduled energy remains.
 
 **Migrating from MQTT** — Existing MQTT settings stay in place. Both integrations can expose the same values with different entity IDs. Update dashboards and automations before switching off MQTT. To stop automatic reconnection, disable **Auto-discover MQTT broker** in the app options, then disable MQTT under **Lataamo → Settings → Connections**. This leaves other MQTT devices alone.
 

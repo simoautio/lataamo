@@ -14,7 +14,8 @@ const tone = (error: boolean) => error
   : "border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200";
 
 export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => void }) {
-  const first = snapshot.alerts[0];
+  const prominent = snapshot.alerts.filter(a => a.severity === "error" || !a.code.endsWith("_sensor"));
+  const first = prominent[0];
   if (!first) return null;
   const [title, action] = alertMessage(first.code, fi);
   const error = first.severity === "error";
@@ -23,7 +24,7 @@ export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => vo
       <div role={error ? "alert" : "status"} className="flex flex-1 basis-64 gap-2">
         <AlertTriangle className="size-4 shrink-0" />
         <div>
-          <strong>{title}{snapshot.alerts.length > 1 && " +" + (snapshot.alerts.length - 1)}</strong>
+          <strong>{title}{prominent.length > 1 && " +" + (prominent.length - 1)}</strong>
           <p className="mt-1">{action}</p>
         </div>
       </div>
@@ -121,7 +122,15 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
         <p className="my-1 text-[var(--evcc-muted)]">{fi ? "Lukeman ikä / aikaraja" : "Reading age / time limit"}</p>
         {t.sensor_health.map(sensor => (
           <div key={sensor.key} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--evcc-border)] py-2">
-            <div>{sensorNames[sensor.key][fi ? 1 : 0]} <strong>{reading(sensor, snapshot)}</strong></div>
+            <div>
+              {sensorNames[sensor.key][fi ? 1 : 0]} <strong>{reading(sensor, snapshot)}</strong>
+              {sensor.key === "solar" && sensor.status === "stale" && t.solar_power_w === 0 && (
+                <p className="mt-1 max-w-xs text-[var(--evcc-muted)]">
+                  {fi ? "Viimeisin lukema oli 0 W. Jos odotat tuotantoa, tarkista anturi Home Assistantissa."
+                    : "The last reading was 0 W. If you expect production, check the sensor in Home Assistant."}
+                </p>
+              )}
+            </div>
             <div className="text-right">
               <span className={sensor.status === "fresh" ? "text-emerald-700 dark:text-emerald-300" : "text-amber-700 dark:text-amber-300"}>
                 {statuses[sensor.status]}

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.1
+- Optional sensor warnings now appear under **Activity & Alerts** with an amber menu indicator. Charging faults and grid protection alerts stay on the dashboard.
+- When solar updates stop after a 0 W reading, **Sensor health** shows the last reading and its age without triggering a charging alert. Missing or unavailable readings still generate a warning.
+
 ## 0.16.0
 This release includes all changes since 0.11.12. The mobile dashboard now shows charging windows and estimated costs. Compare five charging strategies, set a departure buffer, and optionally let Lataamo learn each car's efficiency and charging power. The forecast view now tracks solar prediction accuracy.
 

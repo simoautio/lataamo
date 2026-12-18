@@ -39,6 +39,10 @@ def active_alerts(
         for sensor in snap.telemetry.sensor_health:
             if sensor.status == "fresh":
                 continue
+            # Some inverters stop reporting at zero. Keep the age visible in
+            # diagnostics without turning a quiet period into a charging alert.
+            if sensor.key == "solar" and sensor.status == "stale" and snap.telemetry.solar_power_w == 0:
+                continue
             if sensor.key == "grid":
                 add("sensor_stale", error=True)
             elif sensor.key != "vehicle_soc" or snap.reason_code != "plan_blocked":

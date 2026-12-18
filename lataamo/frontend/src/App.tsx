@@ -152,6 +152,7 @@ export default function App() {
   const live = !!settings?.site.setup_complete && settings.charger.driver !== "mock" && !snapshot?.shadow_mode;
   const notifications = useFaultNotifications(snapshot, live, stale, fi, openEvents);
   const hasAlerts = !stale && !!snapshot?.alerts.length;
+  const alertDot = snapshot?.alerts.some(a => a.severity === "error") ? "bg-rose-500" : "bg-amber-500";
 
   if (settings && (!settings.site.setup_complete || setupOpen)) {
     return (
@@ -190,7 +191,7 @@ export default function App() {
           <Icon className="size-4" />
           <span className="md:sr-only">{label}</span>
           {id === "events" && hasAlerts && (
-            <span className="absolute top-1.5 right-1.5 size-2 rounded-full bg-rose-500" />
+            <span className={`absolute top-1.5 right-1.5 size-2 rounded-full ${alertDot}`} />
           )}
         </button>
       ))}
@@ -293,7 +294,7 @@ export default function App() {
             onClick={() => setModal("more")}
           >
             <Menu className="size-5" />
-            {hasAlerts && <span className="absolute top-1 right-1 size-2 rounded-full bg-rose-500" />}
+            {hasAlerts && <span className={`absolute top-1 right-1 size-2 rounded-full ${alertDot}`} />}
           </button>
         </div>
       </header>

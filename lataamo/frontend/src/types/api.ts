@@ -82,6 +82,7 @@ export interface PriceSlot {
 }
 
 export interface SensorHealth {
+  issue?: "unit" | "negative" | null;
   key: "grid" | "grid_import" | "grid_export" | "solar" | "vehicle_soc" | "battery_power" | "battery_soc" | "charger_power";
   status: "fresh" | "stale" | "unavailable" | "unknown" | "offline";
   age_s: number | null;

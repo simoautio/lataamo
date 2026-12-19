@@ -359,6 +359,7 @@ class PriceSlot(BaseModel):
 
 
 class SensorHealth(BaseModel):
+    issue: Literal["unit", "negative"] | None = None
     key: str
     status: Literal["fresh", "stale", "unavailable", "unknown", "offline"]
     age_s: float | None = None
@@ -375,6 +376,7 @@ class SiteTelemetry(BaseModel):
     sensor_health: list[SensorHealth] = Field(default_factory=list)
     timestamp: datetime
     grid_power_w: float = 0.0  # > 0 import, < 0 export
+    grid_import_only: bool = False  # Fresh import, no reliable net power for solar control
     grid_import_w: float | None = None
     grid_export_w: float | None = None
     solar_power_w: float = 0.0  # >= 0

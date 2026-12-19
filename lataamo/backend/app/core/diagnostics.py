@@ -43,7 +43,9 @@ def active_alerts(
             # diagnostics without turning a quiet period into a charging alert.
             if sensor.key == "solar" and sensor.status == "stale" and snap.telemetry.solar_power_w == 0:
                 continue
-            if sensor.key in ("grid", "grid_import", "grid_export"):
+            if sensor.key == "grid_export" and snap.telemetry.grid_import_only:
+                add("grid_export_sensor")
+            elif sensor.key in ("grid", "grid_import", "grid_export"):
                 add("sensor_stale", error=True)
             elif sensor.key != "vehicle_soc" or snap.reason_code != "plan_blocked":
                 add(f"{sensor.key}_sensor")

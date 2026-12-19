@@ -17,7 +17,7 @@ export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => vo
   const prominent = snapshot.alerts.filter(a => a.severity === "error" || !a.code.endsWith("_sensor"));
   const first = prominent[0];
   if (!first) return null;
-  const [title, action] = alertMessage(first.code, fi);
+  const [title, action] = alertMessage(first.code, fi, snapshot.telemetry);
   const error = first.severity === "error";
   return (
     <div className={"mb-4 flex flex-wrap items-center gap-3 rounded-2xl border px-4 py-3 text-xs " + tone(error)}>
@@ -97,7 +97,7 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
         <CheckCircle2 className="size-4 text-emerald-500" />{fi ? "Ei aktiivisia hälytyksiä" : "No active alerts"}
       </div>}
       {alerts.map(alert => {
-        const [title, action] = alertMessage(alert.code, fi);
+        const [title, action] = alertMessage(alert.code, fi, t);
         return (
           <div key={alert.code} className={"rounded-xl border px-3 py-2.5 " + tone(alert.severity === "error")}>
             <div className="flex flex-wrap justify-between gap-1">

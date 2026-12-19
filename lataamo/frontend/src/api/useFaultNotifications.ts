@@ -60,7 +60,7 @@ export function useFaultNotifications(
     const alerts = enabled && live && snapshot && !snapshot.shadow_mode ? snapshot.alerts : [];
     try {
       syncNotifications(active.current, alerts, ({ code }) => {
-        const [title, body] = alertMessage(code, fi);
+        const [title, body] = alertMessage(code, fi, snapshot?.telemetry);
         const item = new Notification("Lataamo · " + title, { body, tag: storageKey + code });
         item.onclick = () => { window.focus(); open(); item.close(); };
         return item;

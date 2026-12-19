@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.6
+- With separate grid import and export sensors, Smart and immediate grid charging can continue when the export sensor stops reporting, as long as import readings stay fresh. Missing or stale import readings still trigger the configured fallback current.
+- Solar surplus charging waits for both sensors to recover. Lataamo ignores old export readings when calculating grid power.
+- Export-only warnings now appear in diagnostics. Sensor messages identify the affected direction and explain stale readings, unsupported units and negative values.
+
 ## 0.16.5
 - Smart charging plans and previews now assume the car can accept the lower of the charger and vehicle current limits. At 13 A on three phases at 230 V, that means 8.97 kW even if the car recently drew only 8 A.
 - Battery-level power predictions are now advisory only. The option to use learned power for scheduling has been removed. Previously enabled predictions remain visible.

@@ -1,3 +1,5 @@
+import type { SensorHealth, SiteTelemetry } from "../types/api";
+
 type Message = [title: string, action: string];
 
 const messages: Record<string, { en: Message; fi: Message }> = {
@@ -66,7 +68,66 @@ export const sensorNames: Record<string, [string, string]> = {
   charger_power: ["Charger power", "Laturin teho"],
 };
 
-export function alertMessage(code: string, fi: boolean): Message {
+function lastReport(seconds: number, fi: boolean) {
+  const [scale, unit] = seconds >= 86400 ? [86400, "day"] as const
+    : seconds >= 3600 ? [3600, "hour"] as const
+    : seconds >= 120 ? [60, "minute"] as const : [1, "second"] as const;
+  return new Intl.RelativeTimeFormat(fi ? "fi" : "en").format(-Math.floor(seconds / scale), unit);
+}
+
+function gridIssue(sensor: SensorHealth, fi: boolean, telemetry: SiteTelemetry, singleStale: boolean): string {
+  const name = sensorNames[sensor.key][fi ? 1 : 0];
+  if (sensor.status === "stale" && sensor.age_s != null) {
+    const exporting = sensor.key === "grid_export";
+    const watts = exporting ? telemetry.grid_export_w : telemetry.grid_import_w;
+    const value = watts == null ? "" : ` (${watts.toLocaleString(fi ? "fi" : "en")} W)`;
+    const when = lastReport(sensor.age_s, fi);
+    const prefix = singleStale ? "" : `${name} – `;
+    const report = fi ? `Viimeisin lukema${value} saatiin ${when}.` : `Last reading${value} received ${when}.`;
+    const quiet = exporting && watts === 0;
+    const hint = quiet
+      ? fi ? "Anturi voi pysyä nollassa ja päivittyä vasta, kun sähköä myydään taas verkkoon."
+        : "The sensor may stay at zero until you export power again."
+      : fi ? "Tarkista anturin päivitykset Home Assistantissa." : "Check sensor updates in Home Assistant.";
+    return `${prefix}${report} ${hint}`;
+  }
+  if (sensor.issue === "unit") return fi
+    ? `${name} – valitse hetkellinen teho (W tai kW). Energiankulutus (kWh) ei kelpaa.`
+    : `${name} – select instantaneous power in W or kW. Energy in kWh is unsupported.`;
+  if (sensor.issue === "negative") return fi
+    ? `${name} – lukema on negatiivinen. Käytä anturia, jonka arvo on vähintään nolla.`
+    : `${name} – negative reading. Select a sensor reporting zero or positive power.`;
+  if (sensor.status === "unknown") return fi
+    ? `${name} – tarkista aikaleima Home Assistantissa.`
+    : `${name} – check the timestamp in Home Assistant.`;
+  return fi ? `${name} – lukema puuttuu. Tarkista anturi Home Assistantissa.`
+    : `${name} – reading unavailable. Check the sensor in Home Assistant.`;
+}
+
+export function alertMessage(code: string, fi: boolean, telemetry?: SiteTelemetry): Message {
+  if (code === "grid_export_sensor" && telemetry) {
+    const sensor = telemetry.sensor_health.find(s => s.key === "grid_export");
+    if (sensor) return [
+      fi ? "Myyntitehon mittaus ei ole ajan tasalla" : "Grid export reading unavailable",
+      gridIssue(sensor, fi, telemetry, sensor.status === "stale") + (fi
+        ? " Verkkolataus on käytettävissä. Ylijäämälataus odottaa tuoretta myyntilukemaa."
+        : " Grid charging remains available. Surplus charging requires a fresh export reading."),
+    ];
+  }
+  if (code === "sensor_stale" && telemetry) {
+    const failed = telemetry.sensor_health.filter(s => (s.key === "grid_import" || s.key === "grid_export") && s.status !== "fresh");
+    if (failed.length === 1 && failed[0].status === "stale") {
+      const exporting = failed[0].key === "grid_export";
+      const title = fi
+        ? exporting ? "Myyntitehon lukema ei ole päivittynyt" : "Ostotehon lukema ei ole päivittynyt"
+        : exporting ? "Grid export reading hasn’t updated" : "Grid import reading hasn’t updated";
+      return [title, gridIssue(failed[0], fi, telemetry, true)];
+    }
+    if (failed.length) return [
+      fi ? "Tarkista verkkotehon mittaus" : "Check grid power readings",
+      failed.map(s => gridIssue(s, fi, telemetry, false)).join(" "),
+    ];
+  }
   const message = messages[code]?.[fi ? "fi" : "en"];
   if (message) return message;
   const sensor = sensorNames[code.replace(/_sensor$/, "")];

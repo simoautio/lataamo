@@ -292,6 +292,7 @@ async def diagnostics_report(request: Request) -> dict:
         lines.extend(f"{a.severity} {a.code} since {a.since.isoformat()}" for a in snap.alerts)
         lines.extend(
             f"{s.key}: {s.status} · age (s): {s.age_s} · limit (s): {s.limit_s}"
+            + (f" · issue: {s.issue}" if s.issue else "")
             for s in snap.telemetry.sensor_health
         )
     ocpp_log = diag.pop("logs", [])

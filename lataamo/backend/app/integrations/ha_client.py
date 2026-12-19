@@ -711,6 +711,8 @@ class HomeAssistantClient:
         bat = settings.battery
         veh = settings.get_active_vehicle()
 
+        issues: dict[str, str] = {}
+
         def watts(entity_id: str, unit: str = "W", *, directional: bool = False) -> float | None:
             st = self.get_entity_state(entity_id)
             if not st:
@@ -721,6 +723,7 @@ class HomeAssistantClient:
             attrs = st.get("attributes") or {}
             u = str(attrs.get("unit_of_measurement") or unit).strip().lower()
             if directional and (val < 0 or u not in ("w", "kw")):
+                issues[entity_id] = "negative" if val < 0 else "unit"
                 return None
             if u == "kw":
                 val *= 1000.0
@@ -730,8 +733,6 @@ class HomeAssistantClient:
         if ha.grid_meter_mode == "split":
             import_w = watts(ha.grid_import_entity, ha.grid_power_unit, directional=True)
             export_w = watts(ha.grid_export_entity, ha.grid_power_unit, directional=True)
-            # Never infer a surplus from an export reading alone.
-            grid_w = import_w - export_w if import_w is not None and export_w is not None else 0.0
         else:
             grid_w = watts(ha.grid_power_entity, ha.grid_power_unit) or 0.0
             if ha.grid_power_inverted:
@@ -776,9 +777,6 @@ class HomeAssistantClient:
                 )
             )
 
-        # House non-EV consumption: total supply (grid + solar + battery_discharge) - ev
-        house_w = max(0.0, grid_w + solar_w + battery_w - ev_power_w)
-
         health: list[SensorHealth] = []
         timeout = settings.control.stale_sensor_timeout_s
 
@@ -799,7 +797,7 @@ class HomeAssistantClient:
                 pass
             limit = 1800 if percent else timeout
             health.append(SensorHealth(
-                key=key, age_s=age, limit_s=limit,
+                key=key, age_s=age, limit_s=limit, issue=issues.get(entity) if not valid else None,
                 status="offline" if not self._connected else
                 "unavailable" if value is None else
                 "unknown" if age is None else
@@ -808,13 +806,19 @@ class HomeAssistantClient:
             # Preserve the controller's existing fail-safe sentinel and timing.
             return age if value is not None and age is not None else 9999
 
+        grid_import_only = False
         if ha.grid_meter_mode == "split":
-            sensor_age_s = max(
-                check("grid_import", ha.grid_import_entity, valid=import_w is not None),
-                check("grid_export", ha.grid_export_entity, valid=export_w is not None),
-            )
+            import_age = check("grid_import", ha.grid_import_entity, valid=import_w is not None)
+            export_age = check("grid_export", ha.grid_export_entity, valid=export_w is not None)
+            # Net power must remain invalid for surplus control and history until both reports recover.
+            sensor_age_s = max(import_age, export_age) if self._connected else 9999
+            grid_w = 0.0
+            if self._connected and import_w is not None and import_age <= timeout:
+                grid_import_only = export_age > timeout
+                grid_w = import_w if grid_import_only or export_w is None else import_w - export_w
         else:
             sensor_age_s = check("grid", ha.grid_power_entity)
+        house_w = max(0.0, grid_w + solar_w + battery_w - ev_power_w)
         solar_age_s = check("solar", ha.solar_power_entity)
         check("vehicle_soc", soc_eid, percent=True)
         if bat.enabled:
@@ -827,6 +831,7 @@ class HomeAssistantClient:
             sensor_health=health,
             timestamp=now_utc,
             grid_power_w=round(grid_w, 1),
+            grid_import_only=grid_import_only,
             grid_import_w=import_w,
             grid_export_w=export_w,
             solar_power_w=round(solar_w, 1),

@@ -243,11 +243,10 @@ class ControlStateMachine:
         # 5. Stale grid sensor fail-safe
         # Only when a grid sensor is configured: without one Lataamo does not follow the
         # house load and charges from the charger limits and the plan alone.
-        ha_grid_monitored = bool(settings.home_assistant.grid_entities)
-        if ha_grid_monitored and (
-            telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
-            or not settings.home_assistant.enabled
-        ):
+        ha = settings.home_assistant
+        import_only = ha.grid_meter_mode == "split" and telemetry.grid_import_only
+        net_stale = telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
+        if ha.grid_entities and (not ha.enabled or (net_stale and not import_only)):
             self.reset_timers()
             failsafe_a = (
                 min(limit_a, settings.site.failsafe_current_a)
@@ -449,6 +448,14 @@ class ControlStateMachine:
                 immediate_params,
                 urgent=urgent,
                 source=immediate_source,
+            )
+
+        # Never extend a solar session on unverified export during the usual cloud delay.
+        if import_only:
+            self.reset_timers()
+            return make_decision(
+                ControlState.CONNECTED_STANDBY, 0, "Waiting for confirmed solar surplus", "standby",
+                urgent=charger.offered_current_a > 0,
             )
 
         # 9. PV Surplus logic (used by PV mode and Smart mode outside cheap slots)

@@ -802,6 +802,80 @@ async def test_guest_unplug_detected_from_recovered_session(controller):
 
 
 
+async def test_split_grid_charging_needs_import_but_surplus_needs_both(controller):
+    c = controller
+    ha = c.settings.home_assistant
+    ha.enabled = True
+    ha.grid_meter_mode = "split"
+    ha.grid_import_entity = "buy"
+    ha.grid_export_entity = "sell"
+    c.settings.smart.active_mode = ChargeMode.SMART
+    c.settings.smart.planner_strategy = PlanStrategy.IMMEDIATE
+    c.settings.charger.max_current_a = 13
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    c.settings.site.failsafe_current_a = 0
+    c._price_slots = _make_slots(NOW, [10, 15, 20])
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_diagnostics = lambda: {}
+    driver.get_state.return_value = plugged()
+    c.ha_client._connected = True
+    states = c.ha_client._states
+    old = (NOW - timedelta(days=60)).isoformat()
+    states["buy"] = {"state": "1800", "last_updated": NOW.isoformat()}
+    for sell in (None, "0", "9000", "unavailable"):
+        if sell is not None:
+            states["sell"] = {"state": sell, "last_updated": old}
+        snap = await c.run_once()
+        assert snap.reason_code == "charging_plan_slot" and snap.target_current_a == 13
+        assert snap.telemetry.grid_power_w == 1800 and snap.pv_surplus_a == 0
+        assert ("grid_export_sensor", "warning") in [(a.code, a.severity) for a in snap.alerts]
+        assert all(a.code != "sensor_stale" for a in snap.alerts)
+    c.settings.smart.active_mode = ChargeMode.NOW
+    assert (await c.run_once()).target_current_a == 13
+    c.settings.smart.active_mode = ChargeMode.PV
+    driver.get_state.return_value.power_w = 8500
+    assert (await c.run_once()).target_current_a == 0
+    states["sell"] = {"state": "7000", "last_updated": NOW.isoformat()}
+    recovered = await c.run_once()
+    assert recovered.pv_surplus_a > 0 and recovered.telemetry.grid_power_w == -5200
+    assert all(a.code != "grid_export_sensor" for a in recovered.alerts)
+    c.settings.smart.active_mode = ChargeMode.NOW
+    states["buy"]["last_updated"] = old
+    blocked = await c.run_once()
+    assert blocked.reason_code == "sensor_stale" and blocked.target_current_a == 0
+    states["buy"]["last_updated"] = NOW.isoformat()
+    c.ha_client._connected = False
+    assert (await c.run_once()).target_current_a == 0
+
+
+async def test_split_grid_identifies_invalid_and_quiet_export(controller):
+    ha = controller.settings.home_assistant
+    ha.enabled = True
+    ha.grid_meter_mode = "split"
+    ha.grid_import_entity = "buy"
+    ha.grid_export_entity = "sell"
+    client = controller.ha_client
+    client._connected = True
+    client._states["buy"] = {"state": "1800", "last_updated": NOW.isoformat()}
+    sell = client._states["sell"] = {
+        "state": "0", "last_updated": (NOW - timedelta(minutes=10)).isoformat(),
+    }
+    telemetry = client.build_telemetry(NOW, 0)
+    assert telemetry.sensor_age_s == 600
+    sell["last_reported"] = NOW.isoformat()
+    telemetry = client.build_telemetry(NOW, 0)
+    assert telemetry.sensor_age_s == 0 and telemetry.grid_power_w == 1800
+    for value, unit, expected in [("0", "kWh", "unit"), ("-1", "W", "negative"), ("unknown", "W", None)]:
+        sell.update(state=value, attributes={"unit_of_measurement": unit})
+        telemetry = client.build_telemetry(NOW, 0)
+        health = {s.key: s for s in telemetry.sensor_health}
+        assert health["grid_import"].status == "fresh"
+        assert health["grid_export"].status == "unavailable"
+        assert health["grid_export"].issue == expected
+        assert telemetry.sensor_age_s == 9999
+
+
 async def test_sensor_health_distinguishes_zero_stale_invalid_and_disconnected(controller):
     c = controller
     ha = c.settings.home_assistant

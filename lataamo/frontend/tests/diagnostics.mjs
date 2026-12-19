@@ -24,6 +24,26 @@ try {
   const render = (component, props) => renderToStaticMarkup(createElement(component, { snapshot, fi: false, ...props }));
   assert.match(render(AlertBanner), /role="alert".*Current exceeds limit.*View diagnostics/s);
   assert.equal(render(AlertBanner, {snapshot: {...snapshot, alerts: []}}), "");
+  const split = { ...snapshot, alerts: [{ ...fault, code: "sensor_stale" }],
+    telemetry: { ...snapshot.telemetry, sensor_health: [
+      { key: "grid_import", status: "unavailable", issue: "unit" },
+      { key: "grid_export", status: "stale", age_s: 600, limit_s: 60 },
+    ] } };
+  assert.match(render(AlertBanner, { snapshot: split, fi: true }), /Teho verkosta.*W tai kW.*Teho verkkoon.*10 minuuttia sitten/);
+  assert.match(render(Diagnostics, { snapshot: split }), /Power from grid.*instantaneous power.*Power to grid.*10 minutes ago/);
+  const quiet = { ...split, telemetry: { ...split.telemetry, grid_export_w: 0, sensor_health: [
+    { key: "grid_import", status: "fresh", age_s: 2, limit_s: 60 },
+    { key: "grid_export", status: "stale", age_s: 60 * 86400, limit_s: 60 },
+  ] } };
+  const banner = render(AlertBanner, { snapshot: quiet, fi: true });
+  assert.match(banner, /Myyntitehon lukema ei ole päivittynyt.*0 W.*60 päivää sitten.*myydään taas/);
+  const importOnly = { ...quiet, alerts: [{ code: "grid_export_sensor", severity: "warning", since }] };
+  assert.equal(render(AlertBanner, { snapshot: importOnly }), "");
+  assert.match(render(Diagnostics, { snapshot: importOnly, fi: true }),
+    /60 päivää sitten.*Verkkolataus on käytettävissä.*Ylijäämälataus odottaa/);
+  quiet.telemetry.grid_export_w = 250;
+  assert.doesNotMatch(render(AlertBanner, { snapshot: quiet, fi: true }), /myydään taas/);
+  assert.match(render(AlertBanner, { snapshot: quiet }), /250 W.*60 days ago/);
   const content = render(Diagnostics, { timeZone: "UTC" });
   assert.match(content, /Requested.*0 A.*Offered.*6 A.*Measured.*13.5 A/);
   assert.match(content, /Grid power.*0 W.*Fresh.*Solar power.*Unavailable/);

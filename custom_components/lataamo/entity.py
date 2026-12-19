@@ -1,5 +1,6 @@
 """Shared device and entity metadata from the controller."""
 
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers.device_registry import DeviceInfo
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 
@@ -22,6 +23,14 @@ class LataamoEntity(CoordinatorEntity):
         )
         self._attr_name = self.description["name"]
         self._attr_icon = self.description.get("icon")
+
+    async def require_admin(self):
+        # Preserve internal HA automations with no initiating user.
+        user_id = self._context.user_id if self._context else None
+        if user_id:
+            user = await self.hass.auth.async_get_user(user_id)
+            if not user or not user.is_admin:
+                raise HomeAssistantError("Administrator access required")
 
     @property
     def description(self):

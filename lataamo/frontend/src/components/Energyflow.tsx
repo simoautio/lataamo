@@ -26,7 +26,7 @@ export function Energyflow({
   settings: AppSettings | null;
   prices: PricesResponse | null;
   onOpenForecast: () => void;
-  onOpenBattery: () => void;
+  onOpenBattery?: () => void;
 }) {
   const { lang } = useI18n();
   const [expanded, setExpanded] = useState(false);
@@ -227,9 +227,10 @@ export function Energyflow({
             {batEnabled && (
               <button
                 type="button"
+                disabled={!onOpenBattery}
                 onClick={(e) => {
                   e.stopPropagation();
-                  onOpenBattery();
+                  onOpenBattery?.();
                 }}
                 className="inline-flex items-center gap-1.5 rounded-md underline-offset-2 transition hover:text-teal-500 hover:underline"
               >
@@ -327,13 +328,14 @@ export function Energyflow({
                 <div className="flex items-center justify-between">
                   <button
                     type="button"
+                    disabled={!onOpenBattery}
                     onClick={onOpenBattery}
                     className="flex items-center gap-2 font-medium text-teal-600 underline-offset-2 hover:underline dark:text-teal-400"
                   >
                     <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-teal-500/15 text-teal-500">
                       <Battery className="h-3.5 w-3.5" />
                     </span>
-                    {fi ? "Kotiakku (asetukset)" : "Home Battery (settings)"}
+                    {onOpenBattery ? (fi ? "Kotiakku (asetukset)" : "Home Battery (settings)") : (fi ? "Kotiakku" : "Home Battery")}
                   </button>
                   <span className="font-mono font-semibold tabular-nums">
                     {telemetry.battery_soc_pct !== null

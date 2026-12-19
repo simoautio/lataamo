@@ -6,6 +6,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.api.access import restricted
 from app.core.models import AppSettings, ChargerDriverType
 from app.integrations.supervisor import (
     SUPERVISOR_CORE_URL,
@@ -32,6 +33,7 @@ class OcppCommandRequest(BaseModel):
 
 
 class PublicSettings(AppSettings):
+    can_admin: bool = True
     ha_supervisor_managed: bool
 
 
@@ -45,6 +47,29 @@ def public_settings(settings: AppSettings) -> PublicSettings:
     result.home_assistant.token = ""
     result.mqtt.password = ""
     return result
+
+
+def dashboard_settings(request: Request) -> dict:
+    settings = request.app.state.controller.settings
+    if not restricted(request):
+        return public_settings(settings).model_dump()
+    # Share only the fields used for charging, scheduling and price display.
+    return {
+        "can_admin": False,
+        "has_grid_meter": bool(settings.home_assistant.grid_entities),
+        "home_assistant": {"grid_meter_mode": "net", "grid_power_entity": ""},
+        "site": settings.site.model_dump(exclude={"failsafe_current_a"}),
+        "smart": settings.smart.model_dump(),
+        "control": settings.control.model_dump(),
+        "tariff": settings.tariff.model_dump(),
+        "charger": settings.charger.model_dump(include={
+            "driver", "default_phases", "phases_configured", "min_current_a", "max_current_a", "solar_phase_switch",
+        }),
+        "battery": {"enabled": settings.battery.enabled},
+        "vehicles": [vehicle.model_dump(include={
+            "id", "name", "icon", "capacity_kwh", "min_current_a", "max_current_a", "limit_soc_pct",
+        }) for vehicle in settings.vehicles],
+    }
 
 
 @router.get("/hints")

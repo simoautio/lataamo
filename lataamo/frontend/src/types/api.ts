@@ -413,6 +413,8 @@ export interface LogEntry {
 }
 
 export interface AppSettings {
+  can_admin?: boolean;
+  has_grid_meter?: boolean;
   readonly ha_supervisor_managed: boolean;
   home_assistant: {
     enabled: boolean;

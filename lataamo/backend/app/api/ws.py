@@ -4,7 +4,7 @@ import asyncio
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
-from app.api.access import authorized
+from app.api.access import authorized, visible_snapshot
 from app.core.models import LiveSnapshot
 
 router = APIRouter()
@@ -20,7 +20,7 @@ async def websocket_live(ws: WebSocket) -> None:
     queue: asyncio.Queue[str] = asyncio.Queue(maxsize=4)
 
     async def on_snapshot(snapshot: LiveSnapshot) -> None:
-        payload = snapshot.model_dump_json()
+        payload = visible_snapshot(ws, snapshot).model_dump_json()
         if queue.full():
             try:
                 queue.get_nowait()
@@ -31,7 +31,7 @@ async def websocket_live(ws: WebSocket) -> None:
     controller.subscribe_ws(on_snapshot)
     try:
         if controller.last_snapshot is not None:
-            await ws.send_text(controller.last_snapshot.model_dump_json())
+            await ws.send_text(visible_snapshot(ws, controller.last_snapshot).model_dump_json())
 
         async def sender() -> None:
             while True:

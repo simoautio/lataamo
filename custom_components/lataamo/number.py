@@ -16,6 +16,8 @@ class Number(LataamoEntity, NumberEntity):
         return self.value
 
     async def async_set_native_value(self, value):
+        if self.key in {"max_current_a", "min_current_a", "min_soc_pct"}:
+            await self.require_admin()
         path = (
             "planner"
             if self.key == "planner_target_value"

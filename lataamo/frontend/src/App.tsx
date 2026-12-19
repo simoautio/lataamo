@@ -85,13 +85,11 @@ export default function App() {
   const refreshAuxiliary = useCallback(() => {
     api.getPrices().then(setPrices).catch(() => {});
     api
-      .getSettings()
+      .getDashboard()
       .then((s) => {
         setSettings(s);
-        if (s.site.theme) {
-          setTheme(s.site.theme);
-        }
         try {
+          if (s.site.theme && (s.can_admin || !window.localStorage.getItem("lataamo_theme"))) setTheme(s.site.theme);
           if (!window.localStorage.getItem("lataamo_lang") && s.site.language) {
             setLang(s.site.language);
           }
@@ -113,9 +111,10 @@ export default function App() {
   const staleAfterMs = Math.max(30, 3 * (settings?.control.tick_interval_s ?? 5)) * 1000;
   const stale = snapshot !== null && ageMs > staleAfterMs;
 
+  const admin = settings?.can_admin === true;
   const switchLang = (next: Lang) => {
     setLang(next);
-    if (settings) {
+    if (admin && settings) {
       const updated: AppSettings = { ...settings, site: { ...settings.site, language: next } };
       setSettings(updated);
       api.appearance({ language: next }).then(setSettings).catch(refreshAuxiliary);
@@ -130,7 +129,7 @@ export default function App() {
     } catch {
       // ignore
     }
-    if (settings) {
+    if (admin && settings) {
       const updated: AppSettings = { ...settings, site: { ...settings.site, theme: next } };
       setSettings(updated);
       api.appearance({ theme: next }).then(setSettings).catch(refreshAuxiliary);
@@ -149,12 +148,12 @@ export default function App() {
 
   const fi = lang === "fi";
   const openEvents = useCallback(() => setModal("events"), []);
-  const live = !!settings?.site.setup_complete && settings.charger.driver !== "mock" && !snapshot?.shadow_mode;
+  const live = admin && !!settings?.site.setup_complete && settings.charger.driver !== "mock" && !snapshot?.shadow_mode;
   const notifications = useFaultNotifications(snapshot, live, stale, fi, openEvents);
   const hasAlerts = !stale && !!snapshot?.alerts.length;
   const alertDot = snapshot?.alerts.some(a => a.severity === "error") ? "bg-rose-500" : "bg-amber-500";
 
-  if (settings && (!settings.site.setup_complete || setupOpen)) {
+  if (admin && settings && (!settings.site.setup_complete || setupOpen)) {
     return (
       <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
         <SetupWizard
@@ -186,7 +185,7 @@ export default function App() {
           <span className="md:sr-only">{t.app.wsReconnectingTitle}</span>
         </span>
       )}
-      {snapshot && shortcuts.map(({ id, label, icon: Icon }) => (
+      {snapshot && shortcuts.filter(s => admin || s.id !== "events").map(({ id, label, icon: Icon }) => (
         <button key={id} type="button" onClick={() => setModal(id)} title={label} className={toolClass}>
           <Icon className="size-4" />
           <span className="md:sr-only">{label}</span>
@@ -262,7 +261,7 @@ export default function App() {
                 { id: "sessions", label: t.app.sessions, icon: History },
                 { id: "settings", label: t.app.settings, icon: Settings },
               ] as const
-            ).map((item) => {
+            ).filter(item => admin || item.id !== "settings").map((item) => {
               const Icon = item.icon;
               const active = page === item.id;
               return (
@@ -324,7 +323,7 @@ export default function App() {
         )}
 
         {hasAlerts && snapshot && (
-          <AlertBanner snapshot={snapshot} fi={fi} onOpen={openEvents} />
+          <AlertBanner snapshot={snapshot} fi={fi} onOpen={admin ? openEvents : undefined} />
         )}
 
         {page === "dashboard" && snapshot && (
@@ -378,10 +377,10 @@ export default function App() {
         )}
 
         {page === "sessions" && (
-          <SessionHistory vehicles={settings?.vehicles} timeZone={settings?.site.timezone} />
+          <SessionHistory canEdit={admin} vehicles={settings?.vehicles} timeZone={settings?.site.timezone} />
         )}
 
-        {page === "settings" && (
+        {admin && page === "settings" && (
           <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
             <SettingsView
               snapshot={snapshot}
@@ -453,7 +452,7 @@ export default function App() {
           settings={settings}
           prices={prices}
           onOpenForecast={() => setModal("forecast")}
-          onOpenBattery={() => setModal("battery")}
+          onOpenBattery={admin ? () => setModal("battery") : undefined}
           onClose={() => setModal(null)}
         />
       )}
@@ -463,7 +462,7 @@ export default function App() {
       {modal === "savings" && snapshot && (
         <SavingsModal snapshot={snapshot} onClose={() => setModal(null)} />
       )}
-      {modal === "battery" && settings && snapshot && (
+      {admin && modal === "battery" && settings && snapshot && (
         <BatteryModal
           settings={settings}
           snapshot={snapshot}
@@ -474,7 +473,7 @@ export default function App() {
           }}
         />
       )}
-      {modal === "events" && snapshot && (
+      {admin && modal === "events" && snapshot && (
         <EventsModal
           snapshot={snapshot}
           settings={settings}

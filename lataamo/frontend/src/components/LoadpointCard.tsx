@@ -119,7 +119,7 @@ export function LoadpointCard({
   const timeZone = settings?.site.timezone;
   const isCharging = snapshot.control_state === "charging" && snapshot.charger.power_w > 0;
   const waitingForPower = snapshot.control_state === "charging" && !isCharging && !snapshot.shadow_mode;
-  const noMeter = settings && !isMock && !hasGridMeter(settings.home_assistant);
+  const noMeter = settings && !isMock && !(settings.has_grid_meter ?? hasGridMeter(settings.home_assistant));
   const wait = snapshot.charger.waiting_for_power_s;
   const statusText = waitingForPower && wait != null
     ? (fi ? `Laturi hyväksyi ${snapshot.charger.acknowledged_current_a} A · odotettu ${wait} s`
@@ -190,7 +190,7 @@ export function LoadpointCard({
               </div>
             )}
 
-            <button
+            {settings?.can_admin && <button
               type="button"
               onClick={() => setShowQuickDrawer((v) => !v)}
               title={fi ? "Pika-asetukset" : "Quick controls"}
@@ -202,7 +202,7 @@ export function LoadpointCard({
               }`}
             >
               <SlidersHorizontal className="h-4 w-4" />
-            </button>
+            </button>}
           </div>
         </div>
 
@@ -387,7 +387,7 @@ export function LoadpointCard({
           </div>
         </div>
 
-        {batEnabled && (
+        {settings?.can_admin && batEnabled && (
           <div className="mt-3">
             <button
               type="button"
@@ -409,7 +409,7 @@ export function LoadpointCard({
         )}
 
         {/* Quick Drawer: Phases + Max/Min Current + Min SoC + Energy Limit + Simulator */}
-        {showQuickDrawer && settings && (
+        {showQuickDrawer && settings?.can_admin && (
           <div className="evcc-inset mt-4 space-y-4 rounded-xl p-4 text-xs">
             {/* Phase Switcher (Auto / 1P / 3P) */}
             <div className="flex flex-wrap items-center justify-between gap-2">

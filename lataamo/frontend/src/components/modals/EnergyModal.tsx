@@ -15,7 +15,7 @@ export function EnergyModal({
   settings: AppSettings | null;
   prices: PricesResponse | null;
   onOpenForecast: () => void;
-  onOpenBattery: () => void;
+  onOpenBattery?: () => void;
   onClose: () => void;
 }) {
   const { lang } = useI18n();

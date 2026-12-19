@@ -8,9 +8,11 @@ import { SessionDetailModal } from "./modals/SessionDetailModal";
 import type { ChargeMode, SessionSummary, SessionsResponse, VehicleProfile } from "../types/api";
 
 export function SessionHistory({
+  canEdit,
   vehicles = [],
   timeZone,
 }: {
+  canEdit: boolean;
   vehicles?: VehicleProfile[];
   timeZone?: string;
 }) {
@@ -372,7 +374,7 @@ export function SessionHistory({
                           setSelectedSession(s);
                         }}
                         className="rounded-lg p-1.5 text-[var(--evcc-muted)] transition hover:bg-[var(--evcc-surface-alt)] hover:text-emerald-500"
-                        title={fi ? "Tiedot & muokkaus" : "Details & edit"}
+                        title={canEdit ? (fi ? "Tiedot & muokkaus" : "Details & edit") : (fi ? "Tiedot" : "Details")}
                       >
                         <Edit3 className="h-3.5 w-3.5" />
                       </button>
@@ -389,6 +391,7 @@ export function SessionHistory({
 
       {selectedSession && (
         <SessionDetailModal
+          canEdit={canEdit}
           session={selectedSession}
           vehicles={vehicles}
           timeZone={timeZone}

@@ -8,12 +8,14 @@ import { ModalShell } from "./ModalShell";
 import type { SessionSample, SessionSummary, VehicleProfile } from "../../types/api";
 
 export function SessionDetailModal({
+  canEdit,
   session,
   vehicles,
   timeZone,
   onClose,
   onChanged,
 }: {
+  canEdit: boolean;
   session: SessionSummary;
   vehicles: VehicleProfile[];
   timeZone?: string;
@@ -227,7 +229,7 @@ export function SessionDetailModal({
           )}
         </div>
 
-        {/* Editable Metadata: Vehicle, Odometer, Notes */}
+        {canEdit && <>
         <div className="grid gap-3 sm:grid-cols-2">
           <label className="block">
             <span className="mb-1 block text-caption font-medium text-[var(--evcc-muted)]">
@@ -326,6 +328,7 @@ export function SessionDetailModal({
             </button>
           </div>
         </div>
+        </>}
       </div>
     </ModalShell>
   );

@@ -367,3 +367,46 @@ async def test_calendar_periods_and_distance_costs() -> None:
         assert [r["label"] for r in chart] == ["00:00", "02:00", "03:00"]
     finally:
         await db.close()
+
+
+def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
+    app = create_app(db_path=tmp_path / "roles.db", enable_ocpp=False)
+    with TestClient(app, client=("172.30.32.2", 1234)) as client:
+        monkeypatch.setenv("SUPERVISOR_TOKEN", "test")
+        client.headers.update({"X-Remote-User-Id": "member", "X-Remote-User-Groups": "system-users"})
+        dashboard = client.get("/api/dashboard").json()
+        assert not dashboard["can_admin"]
+        assert "mqtt" not in dashboard and "url" not in dashboard["home_assistant"]
+        assert "ocpp_id_tag" not in dashboard["charger"]
+        for path in ["status", "sessions", "prices"]:
+            assert client.get(f"/api/{path}").status_code == 200
+        assert client.get("/api/status").json()["ocpp_diagnostics"] == {}
+        with client.websocket_connect("/api/ws") as ws:
+            assert ws.receive_json()["ocpp_diagnostics"] == {}
+        assert client.post("/api/mode", json={"mode": "schedule"}).json()["mode"] == "schedule"
+        assert client.put("/api/schedule", json={"windows": []}).status_code == 200
+        assert client.post("/api/planner", json={"planner_target_value": 75}).status_code == 200
+        assert client.patch("/api/vehicle/limits", json={"limit_soc_pct": 70}).status_code == 200
+        for path in ["settings", "settings/export.json", "logs", "diagnostics/report", "home-assistant"]:
+            assert client.get(f"/api/{path}").status_code == 403
+        for path in ["settings/ocpp/command", "settings/ha/entities", "battery/settings", "simulator"]:
+            assert client.post(f"/api/{path}", json={}).status_code == 403
+        assert client.put("/api/settings", json={}).status_code == 403
+        assert client.delete("/api/sessions/1").status_code == 403
+        for key in ["max_current_a", "min_current_a", "phases_configured", "min_soc_pct"]:
+            assert client.patch("/api/vehicle/limits", json={key: 1, "limit_soc_pct": 65}).status_code == 403
+        client.headers["X-Remote-User-Groups"] = "system-read-only"
+        assert client.post("/api/mode", json={"mode": "now"}).status_code == 403
+        assert client.get("/api/prices").status_code == 200
+        del client.headers["X-Remote-User-Groups"]
+        assert client.get("/api/settings").status_code == 403
+        client.headers["X-Remote-User-Groups"] = "not-system-admin"
+        assert client.get("/api/settings").status_code == 403
+        client.headers["X-Remote-User-Groups"] = "system-users,system-admin"
+        assert client.get("/api/dashboard").json()["can_admin"]
+        assert client.get("/api/settings").status_code == 200
+        assert client.patch("/api/vehicle/limits", json={"max_current_a": 13}).status_code == 200
+        del client.headers["X-Remote-User-Id"]
+        assert client.post("/api/mode", json={"mode": "now"}).status_code == 403
+        assert client.get("/api/settings").status_code == 403
+        monkeypatch.delenv("SUPERVISOR_TOKEN")

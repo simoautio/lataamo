@@ -12,7 +12,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.api import routes_prices, routes_sessions, routes_settings, routes_status, ws
-from app.api.access import authorized
+from app.api.access import authorized, restricted, user_route
 from app.config import runtime_config
 from app.core.controller import ChargingController
 from app.core.log_buffer import memory_log_handler
@@ -90,6 +90,8 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
         if not authorized(request):
             return Response("Sign in as lataamo. Standalone requires LATAAMO_PASSWORD.",
                             status_code=401, headers={"WWW-Authenticate": 'Basic realm="Lataamo"'})
+        if restricted(request) and not user_route(request):
+            return JSONResponse({"detail": "Administrator access required"}, status_code=403)
         response = await call_next(request)
         response.headers["Content-Security-Policy"] = "frame-ancestors 'self'"
         response.headers["Cache-Control"] = "no-store"

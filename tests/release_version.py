@@ -9,6 +9,7 @@ parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument("--set", dest="version")
 args = parser.parse_args()
 files = {
+    "custom_components/lataamo/frontend/lataamo-card.js": r'(?m)^const CARD_VERSION = "([^"]+)";',
     "lataamo/config.yaml": r'(?m)^version: "([^"]+)"',
     "lataamo/backend/pyproject.toml": r'(?m)^version = "([^"]+)"',
     "lataamo/frontend/package.json": r'(?m)^  "version": "([^"]+)"',

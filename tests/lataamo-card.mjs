@@ -118,6 +118,17 @@ assert.match(htmlFi, /38% osuus/);
 assert.match(htmlFi, /07:00/);
 assert.match(htmlFi, /data-mode="smart"[^>]*aria-pressed="true"/);
 
+assert.match(htmlFi, /data-mode="schedule"[^>]*>Ajastus<\/button>/);
+assert.doesNotMatch(htmlFi, /min_pv|Min\+PV/i);
+card._drawerOpen = true;
+card.hass = { ...hassTagged, user: { is_admin: false } };
+assert.doesNotMatch(card.shadowRoot.innerHTML, /data-ctrl="max_current_a"/);
+assert.match(card.shadowRoot.innerHTML, /data-ctrl="limit_soc_pct"/);
+card.hass = { ...hassTagged, user: { is_admin: true } };
+assert.match(card.shadowRoot.innerHTML, /data-ctrl="max_current_a"/);
+card._drawerOpen = false;
+card.hass = hassTagged;
+
 // 5. Mode switch calls HA select.select_option
 card._selectMode("pv", resolved.mode);
 assert.equal(hassTagged.calls.length, 1);
@@ -142,4 +153,14 @@ assert.match(cardEn.shadowRoot.innerHTML, /Standby/);
 assert.match(cardEn.shadowRoot.innerHTML, /12\.5 c\/kWh/);
 assert.match(cardEn.shadowRoot.innerHTML, /Solar/);
 
+const scheduled = structuredClone(hassTagged.states);
+scheduled["select.autotalli_tila"].state = "schedule";
+scheduled["binary_sensor.autotalli_chg"].state = "off";
+scheduled["sensor.autotalli_state"].state = "connected_standby";
+const timerCard = new LataamoCard();
+timerCard.setConfig(LataamoCard.getStubConfig());
+timerCard.hass = { ...hassTagged, states: scheduled };
+assert.match(timerCard.shadowRoot.innerHTML, /data-mode="schedule"[^>]*aria-pressed="true"/);
+assert.match(timerCard.shadowRoot.innerHTML, /Odottaa ajastettua latausaikaa/);
+assert.doesNotMatch(timerCard.shadowRoot.innerHTML, /07:00|toggle-plan/);
 console.log("lataamo-card tests OK");

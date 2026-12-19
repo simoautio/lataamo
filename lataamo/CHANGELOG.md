@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.1
+- The Home Assistant sidebar now includes Lataamo for regular users when **Show in sidebar** is enabled. Household members can see prices and charging history, select vehicles and modes, set targets and edit schedules.
+- System settings, charger current and phase configuration, home battery controls, diagnostic tools and session edits require administrator access. The add-on uses the identity and groups supplied by Supervisor. If group information is missing, administration stays unavailable.
+- The Lovelace card now refreshes its resource URL when the bundled JavaScript changes. Timer shows the weekly schedule state instead of Smart departure controls. Update both the app and the HACS integration, restart Home Assistant Core and reload the dashboard.
+
 ## 0.20.0
 - **Upgrade note** — Timer replaces Min+PV. Existing Min+PV selections and vehicle defaults switch to Off. Update both the app and Home Assistant integration, and change automations using `min_pv` to `schedule` after saving your charging windows.
 - Set weekly charging windows with weekday groups, multiple periods per day and overnight support. Timer uses the maximum allowed current during those windows regardless of price. An empty schedule keeps charging paused.

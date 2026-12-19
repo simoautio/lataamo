@@ -162,6 +162,7 @@ export const api = {
   exportSettingsJsonUrl: () => apiUrl("./api/settings/export.json"),
   getEvents: (limit = 50) =>
     apiFetch<ControlEventRecord[]>(`./api/events?limit=${limit}`),
+  getDashboard: () => apiFetch<AppSettings>("./api/dashboard"),
   getSettings: () => apiFetch<AppSettings>("./api/settings"),
   getHints: () => apiFetch<SetupHints>("./api/settings/hints"),
   appearance: (patch: Partial<Pick<AppSettings["site"], "language" | "theme">>) =>

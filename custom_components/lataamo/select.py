@@ -14,6 +14,7 @@ class Select(LataamoEntity, SelectEntity):
 
     async def async_select_option(self, option):
         if self.key == "phases":
+            await self.require_admin()
             await self.coordinator.write(
                 "vehicle/limits", {"phases_configured": 0 if option == "auto" else int(option)}
             )

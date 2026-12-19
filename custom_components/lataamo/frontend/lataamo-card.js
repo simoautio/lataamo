@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "1.1.0";
+const CARD_VERSION = "0.20.1";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -81,6 +81,7 @@ const TEXT = {
     at: "klo",
     unpluggedSub: "Kytke auto aloittaaksesi",
     waitingNext: (t) => `Seuraava lataus klo ${t}`,
+    waitingSchedule: "Odottaa ajastettua latausaikaa",
     waitingSolar: "Odottaa aurinkoa tai halpaa jaksoa",
     modeOffSub: "Lataus estetty (Pois-tila)",
     vehicleFullSub: "Tavoitevaraus saavutettu",
@@ -130,6 +131,7 @@ const TEXT = {
     at: "at",
     unpluggedSub: "Plug in vehicle to start",
     waitingNext: (t) => `Next planned charge at ${t}`,
+    waitingSchedule: "Waiting for a scheduled charging window",
     waitingSolar: "Waiting for solar or cheap slot",
     modeOffSub: "Charging paused (Off mode)",
     vehicleFullSub: "Charge target reached",
@@ -771,7 +773,9 @@ export class LataamoCard extends HTMLElement {
       return;
     }
 
-    const mode = this._pendingMode || strVal(st("mode"), "smart");
+    const selected = this._pendingMode || strVal(st("mode"), "smart");
+    const mode = selected === "min_pv" ? "off" : selected;
+    const showDeparture = mode !== "schedule" && mode !== "pv";
     const controlState = strVal(st("control_state"), "idle").toLowerCase();
     const isCharging =
       st("charging")?.state === "on" || controlState === "charging" || controlState === "disable_pending";
@@ -784,7 +788,7 @@ export class LataamoCard extends HTMLElement {
     const limitSoc = numVal(st("limit_soc_pct"), null);
     const maxCurrentA = numVal(st("max_current_a"), 16);
     const priceC = numVal(st("active_price_c_kwh"), null);
-    const planAverage = numVal(st("plan_avg_price_c_kwh"), null);
+    const planAverage = showDeparture ? numVal(st("plan_avg_price_c_kwh"), null) : null;
     const sessionKwh = numVal(st("session_energy_kwh"), 0);
     const sessionSolarPct = numVal(st("session_solar_share_pct"), 0);
     const sessionCost = numVal(st("session_cost_eur"), null);
@@ -841,6 +845,10 @@ export class LataamoCard extends HTMLElement {
       subtitle = t.modeOffSub;
     } else if (controlState === "vehicle_full") {
       subtitle = t.vehicleFullSub;
+    } else if (mode === "schedule") {
+      subtitle = t.waitingSchedule;
+    } else if (mode === "pv") {
+      subtitle = lang === "fi" ? "Odottaa aurinkoylijäämää" : "Waiting for solar surplus";
     } else if (nextStart) {
       subtitle = t.waitingNext(nextStart);
     } else {
@@ -952,14 +960,14 @@ export class LataamoCard extends HTMLElement {
           <div class="plan-summary">
             <span>🕒</span>
             ${
-              plannerOn
+              !showDeparture ? escapeHtml(t.modes[mode]) : plannerOn
                 ? `<span>${escapeHtml(t.plan)}: <strong>${escapeHtml(departureTime)}</strong> · ${Math.round(plannerTarget)}</span>`
                 : `<span>${escapeHtml(t.plan)}: ${escapeHtml(t.planOff)}</span>`
             }
           </div>
           <div class="footer-actions">
             ${
-              ids.planner_enabled
+              showDeparture && ids.planner_enabled
                 ? `<button type="button" class="chip-btn ${plannerOn ? "on" : ""}" data-action="toggle-plan">${escapeHtml(plannerOn ? t.on : t.off)}</button>`
                 : ""
             }
@@ -985,7 +993,7 @@ export class LataamoCard extends HTMLElement {
                 : ""
             }
             ${
-              ids.max_current_a
+              this._hass.user?.is_admin && ids.max_current_a
                 ? `<div class="ctrl-row">
                     <span class="ctrl-label">${escapeHtml(t.maxCurrent)}</span>
                     <input class="ctrl-range" type="range" min="6" max="${st("max_current_a")?.attributes?.max ?? 32}" step="1" value="${Math.round(maxCurrentA)}" data-ctrl="max_current_a" />
@@ -995,7 +1003,7 @@ export class LataamoCard extends HTMLElement {
             }
             <div class="ctrl-grid">
               ${
-                ids.planner_departure_time
+                showDeparture && ids.planner_departure_time
                   ? `<div class="ctrl-field">
                       <label>${escapeHtml(t.departure)}</label>
                       <input class="ctrl-input" type="time" value="${escapeHtml(departureTime)}" data-ctrl="planner_departure_time" />
@@ -1003,7 +1011,7 @@ export class LataamoCard extends HTMLElement {
                   : ""
               }
               ${
-                ids.planner_target_value
+                showDeparture && ids.planner_target_value
                   ? `<div class="ctrl-field">
                       <label>${escapeHtml(t.target)}</label>
                       <input class="ctrl-input" type="number" min="1" max="120" step="1" value="${Math.round(plannerTarget)}" data-ctrl="planner_target_value" />
@@ -1026,7 +1034,7 @@ export class LataamoCard extends HTMLElement {
                   : ""
               }
               ${
-                ids.phases
+                this._hass.user?.is_admin && ids.phases
                   ? `<div class="ctrl-field">
                       <label>${escapeHtml(t.phases)}</label>
                       <select class="ctrl-input" data-ctrl="phases">

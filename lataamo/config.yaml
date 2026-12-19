@@ -1,5 +1,5 @@
 name: "Lataamo EV Charger"
-version: "0.20.0"
+version: "0.20.1"
 slug: "lataamo"
 description: "Smart EV charger controller (evcc-inspired) with built-in OCPP 1.6J and 2.x server, dynamic spot pricing, and solar surplus."
 url: "https://github.com/simoautio/lataamo"
@@ -14,6 +14,7 @@ ingress_port: 7070
 watchdog: "http://[HOST]:[PORT:7070]/api/health"
 panel_icon: "mdi:ev-station"
 panel_title: "Lataamo"
+panel_admin: false
 homeassistant_api: true
 discovery:
   - lataamo

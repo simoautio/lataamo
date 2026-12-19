@@ -22,7 +22,9 @@ try {
     ] },
   };
   const render = (component, props) => renderToStaticMarkup(createElement(component, { snapshot, fi: false, ...props }));
-  assert.match(render(AlertBanner), /role="alert".*Current exceeds limit.*View diagnostics/s);
+  assert.match(render(AlertBanner, { onOpen: () => {} }), /role="alert".*Current exceeds limit.*View diagnostics/s);
+  assert.match(render(AlertBanner), /role="alert".*Current exceeds limit/s);
+  assert.doesNotMatch(render(AlertBanner), /View diagnostics/);
   assert.equal(render(AlertBanner, {snapshot: {...snapshot, alerts: []}}), "");
   const split = { ...snapshot, alerts: [{ ...fault, code: "sensor_stale" }],
     telemetry: { ...snapshot.telemetry, sensor_health: [

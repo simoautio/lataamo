@@ -10,7 +10,9 @@ from unittest.mock import patch
 
 from homeassistant import bootstrap, config_entries, loader
 from homeassistant.components.network import async_get_adapters
-from homeassistant.core import HomeAssistant
+from homeassistant.auth import auth_manager_from_config
+from homeassistant.core import Context, HomeAssistant
+from homeassistant.exceptions import HomeAssistantError
 from homeassistant.helpers import device_registry, entity_registry
 from homeassistant.helpers.service_info.hassio import HassioServiceInfo
 
@@ -111,6 +113,27 @@ async def exercise(hass, url, token):
             entry.runtime_data.data["state"][key],
         )
     assert hass.states.get(ids["mode"]).attributes["options"] == ["off", "pv", "schedule", "smart", "now"]
+    admin = await hass.auth.async_create_user("Admin", group_ids=["system-admin"])
+    member = await hass.auth.async_create_user("Driver", group_ids=["system-users"])
+    assert admin.is_admin and not member.is_admin
+    await hass.services.async_call(
+        "select", "select_option", {"entity_id": ids["mode"], "option": "schedule"},
+        blocking=True, context=Context(user_id=member.id),
+    )
+    assert entry.runtime_data.data["state"]["mode"] == "schedule"
+    limit = {"entity_id": ids["max_current_a"], "value": 12}
+    try:
+        await hass.services.async_call(
+            "number", "set_value", limit, blocking=True, context=Context(user_id=member.id)
+        )
+    except HomeAssistantError as exc:
+        assert "Administrator access required" in str(exc)
+    else:
+        raise AssertionError("A regular user changed the charger current limit")
+    await hass.services.async_call(
+        "number", "set_value", limit, blocking=True, context=Context(user_id=admin.id)
+    )
+    assert entry.runtime_data.data["state"]["max_current_a"] == 12
     assert await hass.config_entries.async_unload(entry.entry_id)
     print(
         f"Home Assistant loaded {len(ids)} entities, exercised {len(controls)} controls and unloaded."
@@ -169,6 +192,7 @@ TestServer(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_level=
             hass.config.skip_pip = True
             hass.config_entries = config_entries.ConfigEntries(hass, {})
             await bootstrap.async_load_base_functionality(hass)
+            hass.auth = await auth_manager_from_config(hass, [], [])
             await async_get_adapters(hass)
             await hass.async_start()
             try:

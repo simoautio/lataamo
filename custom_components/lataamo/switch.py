@@ -10,6 +10,7 @@ class Switch(LataamoEntity, SwitchEntity):
 
     async def _set(self, enabled):
         if self.key == "battery_boost":
+            await self.require_admin()
             await self.coordinator.write("battery/settings", {"boost_active": enabled})
         else:
             await self.coordinator.write("planner", {self.key: enabled})

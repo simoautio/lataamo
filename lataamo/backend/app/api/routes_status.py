@@ -4,10 +4,12 @@ import asyncio
 from datetime import timedelta
 from typing import Literal
 
-from fastapi import APIRouter, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
+from app.api.access import restricted, visible_snapshot
+from app.api.routes_settings import dashboard_settings
 from app.core.log_buffer import memory_log_handler
 from app.core.models import (
     ChargeMode,
@@ -109,12 +111,17 @@ async def health(request: Request) -> JSONResponse:
     return JSONResponse({"status": "ok"})
 
 
+@router.get("/dashboard")
+async def dashboard(request: Request) -> dict:
+    return dashboard_settings(request)
+
+
 @router.get("/status", response_model=LiveSnapshot)
 async def get_status(request: Request) -> LiveSnapshot:
     controller = request.app.state.controller
     if controller.last_snapshot is None:
-        return await controller.run_once()
-    return controller.last_snapshot
+        return visible_snapshot(request, await controller.run_once())
+    return visible_snapshot(request, controller.last_snapshot)
 
 
 @router.get("/home-assistant")
@@ -137,26 +144,28 @@ async def set_schedule(body: ScheduleRequest, request: Request) -> LiveSnapshot:
     updated = controller.settings.model_copy(deep=True)
     updated.smart.schedule = body.windows
     await controller.update_settings(updated)
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.post("/mode", response_model=LiveSnapshot)
 async def set_mode(body: ModeUpdateRequest, request: Request) -> LiveSnapshot:
     controller = request.app.state.controller
     await controller.set_mode(body.mode)
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.post("/vehicle/select", response_model=LiveSnapshot)
 async def select_vehicle(body: VehicleSelectRequest, request: Request) -> LiveSnapshot:
     controller = request.app.state.controller
     await controller.set_active_vehicle(body.vehicle_id)
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.patch("/vehicle/limits", response_model=LiveSnapshot)
 async def patch_vehicle_limits(body: VehicleLimitsRequest, request: Request) -> LiveSnapshot:
     controller = request.app.state.controller
+    if restricted(request) and body.model_fields_set - {"limit_soc_pct", "limit_energy_kwh"}:
+        raise HTTPException(403, "Administrator access required")
     await controller.update_vehicle_limits(
         limit_soc_pct=body.limit_soc_pct,
         min_soc_pct=body.min_soc_pct,
@@ -165,7 +174,7 @@ async def patch_vehicle_limits(body: VehicleLimitsRequest, request: Request) -> 
         min_current_a=body.min_current_a,
         phases_configured=body.phases_configured,
     )
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.post("/battery/settings", response_model=LiveSnapshot)
@@ -185,7 +194,7 @@ async def update_battery_settings(body: BatteryBoostRequest, request: Request) -
     if body.grid_charge_lock is not None:
         updated.battery.grid_charge_lock = body.grid_charge_lock
     await controller.update_settings(updated)
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.post("/planner", response_model=LiveSnapshot)
@@ -205,7 +214,7 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
         guest_hours=body.guest_hours,
         guest_departure_time=body.guest_departure_time,
     )
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.post("/planner/preview", response_model=PlanPreview)
@@ -235,7 +244,7 @@ async def update_simulator(body: MockSimUpdateRequest, request: Request) -> Live
         house_base_w=body.house_base_w,
         sauna_spike_w=body.sauna_spike_w,
     )
-    return await controller.run_once()
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.get("/events")

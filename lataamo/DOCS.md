@@ -12,6 +12,12 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
    - MQTT is optional. Existing configurations continue to work. Enabling both integrations can create duplicate entities.
    - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
 
+## Household access
+
+Enable **Show in sidebar** on the app page. The panel is available to all Home Assistant users. Regular users can select vehicles and charging modes, change charge targets and schedules, and view prices and session history. Settings, diagnostics, charger current and phase limits, home battery controls and session edits are reserved for administrators. The add-on relies on the user ID and groups supplied by Supervisor. If an administrator cannot see Settings, update Supervisor and sign in again. Standalone password access is unchanged.
+
+Update the Lataamo app and the HACS integration together. Restart Home Assistant Core and reload the dashboard in each browser or companion app. If an old Min+PV button remains, check for a manually added duplicate Lovelace resource. The integration registers the bundled card automatically.
+
 ## Dashboard
 
 The status at the top explains what the charger is doing. **Simulation mode** means the mock charger is selected. In **Shadow mode**, Lataamo observes your equipment and calculates what it would do without sending commands.

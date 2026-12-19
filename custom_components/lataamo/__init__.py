@@ -1,6 +1,7 @@
 """Lataamo controller integration."""
 
 import base64
+import hashlib
 import logging
 from datetime import timedelta
 from pathlib import Path
@@ -72,7 +73,11 @@ class Coordinator(DataUpdateCoordinator):
         await self.async_refresh()
 
 
-async def _async_register_card(hass, version: str = "1") -> None:
+def _card_revision() -> str:
+    return hashlib.sha256(CARD_PATH.read_bytes()).hexdigest()[:16]
+
+
+async def _async_register_card(hass) -> None:
     """Serve and auto-register the bundled Lovelace dashboard card when HA frontend is active."""
     store = hass.data.setdefault(DOMAIN, {})
     if store.get("card_registered"):
@@ -88,7 +93,9 @@ async def _async_register_card(hass, version: str = "1") -> None:
     await hass.http.async_register_static_paths(
         [StaticPathConfig(CARD_URL, str(CARD_PATH), False)]
     )
-    add_extra_js_url(hass, f"{CARD_URL}?v={version}")
+    # The controller and the bundled HACS card can be updated in either order.
+    revision = await hass.async_add_executor_job(_card_revision)
+    add_extra_js_url(hass, f"{CARD_URL}?v={revision}")
     store["card_registered"] = True
 
 
@@ -103,7 +110,7 @@ async def async_setup_entry(hass, entry):
     )
     await coordinator.async_config_entry_first_refresh()
     entry.runtime_data = coordinator
-    await _async_register_card(hass, str(coordinator.data.get("version") or "1"))
+    await _async_register_card(hass)
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)
     return True
 

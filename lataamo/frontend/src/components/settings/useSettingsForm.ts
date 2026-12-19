@@ -3,7 +3,7 @@ import { api } from "../../api/client";
 import { gridPairHint, validGridPair } from "../../gridMeter";
 import type { AppSettings, HaEntityItem, LiveSnapshot, SetupHints, VehicleProfile } from "../../types/api";
 
-export type Section = Exclude<keyof AppSettings, "vehicles" | "ha_supervisor_managed">;
+export type Section = Exclude<keyof AppSettings, "vehicles" | "ha_supervisor_managed" | "can_admin" | "has_grid_meter">;
 export type Patch = <K extends Section>(section: K, partial: Partial<AppSettings[K]>) => void;
 export type SectionProps = {
   form: AppSettings;

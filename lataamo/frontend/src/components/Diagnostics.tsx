@@ -13,7 +13,7 @@ const tone = (error: boolean) => error
   ? "border-rose-500/35 bg-rose-500/10 text-rose-800 dark:text-rose-200"
   : "border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200";
 
-export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => void }) {
+export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen?: () => void }) {
   const prominent = snapshot.alerts.filter(a =>
     a.severity === "error" || a.code === "charger_waiting" || a.code === "deadline_warning" ||
     (a.code === "price_missing" && snapshot.mode === "smart")
@@ -31,9 +31,9 @@ export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => vo
           <p className="mt-1">{action}</p>
         </div>
       </div>
-      <button type="button" className="rounded-xl border border-current/30 px-3 py-2 font-semibold" onClick={onOpen}>
+      {onOpen && <button type="button" className="rounded-xl border border-current/30 px-3 py-2 font-semibold" onClick={onOpen}>
         {fi ? "Avaa diagnostiikka" : "View diagnostics"}
-      </button>
+      </button>}
     </div>
   );
 }

@@ -18,6 +18,7 @@ try {
       "2026-12-15T21:00:00Z": 0.5,
     },
     estimated_cost: 0.42,
+    estimated_grid_cost: 0.37, estimated_savings: 0.12, strategy: "cheapest",
     awaiting_tomorrow_prices: true,
   };
   const render = (overrides = {}, smart = true) => renderToStaticMarkup(

@@ -153,6 +153,7 @@ class HomeAssistantSettings(BaseModel):
     solar_forecast_entity: str = ""
     solar_forecast_tomorrow_entity: str = ""
     co2_entity: str = ""
+    notify_deadline: bool = False
     poll_fallback_s: int = Field(default=30, ge=5, le=300)
 
     @property
@@ -191,6 +192,7 @@ class TariffSettings(BaseModel):
     # Feed-in / Export tariff (for true solar economics & negative-price dumping)
     feedin_mode: Literal["fixed", "spot"] = "spot"
     feedin_fixed_c: float = Field(default=0.0, ge=-50.0, le=100.0)
+    feedin_includes_vat: bool = False
     feedin_deduction_c: float = Field(
         default=0.30, ge=0.0, le=20.0
     )  # Seller commission + export transfer
@@ -407,6 +409,8 @@ class ChargerState(BaseModel):
     meter_available: bool = True
     meter_total_wh: float = 0.0
     transaction_id: int | str | None = None
+    waiting_for_power_s: int | None = None
+    profile_retried: bool = False
     requested_current_a: int | None = None
     acknowledged_current_a: int | None = None
     measured_current_a: float | None = None
@@ -459,6 +463,7 @@ class StrategyEstimate(BaseModel):
 class ChargePlan(StrategyEstimate):
     generated_at: datetime
     configured_power_kw: float | None = None
+    next_three_hours_c_kwh: float | None = None
     estimated_grid_cost: float = 0.0
     efficiency: EfficiencyEstimate | None = None
     departure_at: datetime | None = None
@@ -534,6 +539,7 @@ class SessionSummary(BaseModel):
     total_cost: float = 0.0
     planned_grid_cost: float | None = None
     planned_kwh: float | None = None
+    forecast: list[tuple[datetime, float]] = Field(default_factory=list)
     avg_price_c_kwh: float = 0.0
     baseline_immediate_cost: float = 0.0
     estimated_savings: float = 0.0

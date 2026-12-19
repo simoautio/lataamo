@@ -32,6 +32,8 @@ class Commands:
         self.failures = 0
         self.profile_status = None
         self.ack_at = 0.0
+        self.wait_since = None
+        self.profile_retried = False
         self.start_until = self.stop_until = self.unlock_until = 0.0
         self.start_ok_at = 0.0
         self.profile_timeouts = 0
@@ -41,7 +43,15 @@ class Commands:
         self.generation = 0
         self.uncertain = False
 
+    def reset_wait(self):
+        self.wait_since = None
+        self.profile_retried = False
+
+    def waiting_seconds(self):
+        return None if self.wait_since is None else int(monotonic() - self.wait_since)
+
     def on_attach(self):
+        self.reset_wait()
         self.handler.state.acknowledged_current_a = None
         self.profile_status = None
         self.start_until = self.stop_until = 0.0
@@ -80,7 +90,7 @@ class Commands:
                 future.set_result(ok)
 
     async def send(
-        self, capability, payload, valid=lambda: True, update_capability=True
+        self, capability, payload, valid=lambda: True, update_capability=True, *, amps=None, retry=True
     ):
         action = type(payload).__name__
         if self.capabilities[capability] is False and capability != "configure":
@@ -146,10 +156,12 @@ class Commands:
             self.last_result = dict(
                 action=action, status=status, latency_ms=elapsed, ok=ok
             )
-            self.handler.log.add("out", action, f"{status} · {elapsed} ms", key=status)
+            summary = status if amps is None else f"{status} · {amps} A"
+            self.handler.log.add("out", action, f"{summary} · {elapsed} ms", key=summary)
             # A lost reply to a start/stop doesn't mean the station didn't act.
             if (
-                status != "Timeout"
+                not retry
+                or status != "Timeout"
                 or attempt
                 or capability in ("start", "stop")
                 or self.timeout >= self.retry_below_s
@@ -188,6 +200,7 @@ class Commands:
         ):
             return False
         if previous != target:
+            self.reset_wait()
             self.generation += 1
         state.requested_current_a = target
         generation = self.generation
@@ -233,6 +246,19 @@ class Commands:
                 and not mismatch_unheeded
                 and not (start and now >= self.start_until)
             ):
+                # A profile acknowledgement does not guarantee power delivery. Reapply only
+                # that same limit, once, without restarting or unlocking the transaction.
+                if (
+                    self.wait_since is not None and now - self.wait_since >= 180
+                    and target > 0 and not self.profile_retried and tx is not None
+                    and state.status == Status.SUSPENDED_EVSE and state.status_known
+                    and state.vehicle_plugged and state.measured_current_a == 0
+                    and state.power_w == 0 and h._last_meter_mono > self.wait_since
+                    and not pending_stop and not h.station_fault
+                ):
+                    self.profile_retried = True
+                    await self.send("profile", h.profile(target), valid, update_capability=False,
+                                    amps=target, retry=False)
                 return True
             if (
                 not urgent
@@ -276,6 +302,8 @@ class Commands:
                 state.acknowledged_current_a = target
                 self.uncertain = False
                 self.ack_at = monotonic()
+                if target and state.status == Status.SUSPENDED_EVSE and state.power_w == 0:
+                    self.wait_since = self.ack_at
             if not valid():
                 return False
             if start and not auto_start and state.transaction_id is None and monotonic() >= self.start_until:
@@ -307,7 +335,7 @@ class Commands:
     async def send_profile(self, target, valid):
         h = self.handler
         ok = await self.send(
-            "profile", h.profile(target), valid, update_capability=False
+            "profile", h.profile(target), valid, update_capability=False, amps=target
         )
         if ok:
             self.capabilities["profile"] = True
@@ -324,7 +352,7 @@ class Commands:
             before = h.stack_level, h.force_default
             h.stack_level, h.force_default = level, default
             if await self.send(
-                "profile", h.profile(target), valid, update_capability=False
+                "profile", h.profile(target), valid, update_capability=False, amps=target
             ):
                 self.capabilities["profile"] = True
                 h.profile_variants_failed = False

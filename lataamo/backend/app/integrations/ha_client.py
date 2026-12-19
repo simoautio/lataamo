@@ -543,6 +543,8 @@ class HomeAssistantClient:
             resp = await self._http.post(endpoint, headers=self._headers(ha.token), json=data)
             if resp.status_code not in (200, 201):
                 return False
+            if domain == "persistent_notification":
+                return True
             entity = data["entity_id"]
             for delay in (0, 0.3, 0.7):
                 if delay:

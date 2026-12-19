@@ -10,6 +10,13 @@ const server = await createServer({
 try {
   const { PriceBars, PlanAheadChart, buildHourlyBuckets, buildQuarterBuckets } =
     await server.ssrLoadModule("/src/components/PriceBars.tsx");
+  const { PriceBreakdown } = await server.ssrLoadModule("/src/components/PlanAheadChart.tsx");
+  const fees = renderToStaticMarkup(createElement(PriceBreakdown, {
+    fi: true, prices: { tariff: { supplier_margin_c: 0.4, electricity_tax_c: 2.79, vat_percent: 25.5,
+      feedin_mode: "spot", feedin_deduction_c: 0 } },
+    slot: { spot: 2.4, total: 8.8, fees: 6.4, feedin: 1.912, known: true },
+  }));
+  assert.match(fees, /ilman ALV:tä.*1.91.*Ostomarginaali.*0.40.*Sähkönsiirto.*3.21.*Sähkövero.*2.79.*8.80.*Myyntihinta.*1.91/);
   const start = Date.parse("2026-12-15T00:00:00Z");
   const slots = (price, { knownHours = 48, planned = [] } = {}) =>
     Array.from({ length: 192 }, (_, k) => {

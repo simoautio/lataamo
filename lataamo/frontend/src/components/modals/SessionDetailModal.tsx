@@ -3,6 +3,7 @@ import { CalendarClock, Gauge, Leaf, Save, Trash2, Zap } from "lucide-react";
 import { api } from "../../api/client";
 import { formatDuration, formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
+import { PlanProgress } from "../PlanProgress";
 import { ModalShell } from "./ModalShell";
 import type { SessionSample, SessionSummary, VehicleProfile } from "../../types/api";
 
@@ -177,6 +178,8 @@ export function SessionDetailModal({
             </p>
           </div>
         )}
+
+        {!loadingSamples && samples.length > 0 && <PlanProgress session={session} samples={samples} timeZone={timeZone} />}
 
         {/* Interval Breakdown Chart */}
         <div className="evcc-inset rounded-xl p-3.5">

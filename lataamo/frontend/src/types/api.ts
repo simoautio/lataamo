@@ -127,6 +127,8 @@ export interface ChargerState {
   energy_session_wh: number;
   meter_total_wh: number;
   transaction_id: string | number | null;
+  waiting_for_power_s?: number | null;
+  profile_retried?: boolean;
   requested_current_a: number | null;
   acknowledged_current_a: number | null;
   measured_current_a: number | null;
@@ -161,6 +163,7 @@ export interface PlanPreview extends ChargePlan {
 
 export interface ChargePlan {
   configured_power_kw?: number | null;
+  next_three_hours_c_kwh?: number | null;
   charge_by: string | null;
   departure_margin_min: number;
   margin_reduced: boolean;
@@ -243,6 +246,7 @@ export interface SessionSummary {
   total_cost: number;
   planned_grid_cost: number | null;
   planned_kwh: number | null;
+  forecast?: [string, number][];
   avg_price_c_kwh: number;
   baseline_immediate_cost: number;
   estimated_savings: number;
@@ -351,6 +355,8 @@ export interface SolarReport extends SolarError {
 }
 
 export interface PricesResponse {
+  tariff?: Pick<AppSettings["tariff"], "vat_percent" | "supplier_margin_c" | "electricity_tax_c" |
+    "feedin_mode" | "feedin_deduction_c" | "feedin_includes_vat">;
   solar_accuracy?: { current: SolarReport; ahead: SolarReport };
   currency: string;
   timezone: string;
@@ -374,6 +380,12 @@ export interface SessionsResponse {
   stats: PeriodStats;
   savings_periods: Record<"today" | "30d" | "365d" | "total", PeriodStats>;
   chart_series: SessionChartPoint[];
+  by_vehicle?: (PeriodStats & {
+    vehicle_id: string | null;
+    vehicle_name: string | null;
+    distance_km: number | null;
+    cost_per_100km: number | null;
+  })[];
   sessions: SessionSummary[];
 }
 
@@ -414,6 +426,7 @@ export interface AppSettings {
     solar_forecast_entity: string;
     solar_forecast_tomorrow_entity: string;
     co2_entity: string;
+    notify_deadline: boolean;
     poll_fallback_s: number;
   };
   tariff: {
@@ -435,6 +448,7 @@ export interface AppSettings {
     fallback_night_price_c: number;
     feedin_mode: "fixed" | "spot";
     feedin_fixed_c: number;
+    feedin_includes_vat: boolean;
     feedin_deduction_c: number;
     smart_feedin_negative_price: boolean;
   };

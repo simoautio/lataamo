@@ -336,6 +336,11 @@ class Station:
         s = self.state
         if s.status != status:
             self.unlock_blocked = False
+            # A station may alternate SuspendedEV / SuspendedEVSE after a profile.
+            # Do not rearm the retry until actual draw resumes or the target changes.
+            self.commands.wait_since = (
+                monotonic() if status == Status.SUSPENDED_EVSE and s.acknowledged_current_a else None
+            )
         s.status_known = True
         s.status = status
         s.vehicle_plugged = s.transaction_id is not None or status in (
@@ -429,6 +434,7 @@ class Station:
                     and s.status != Status.FAULTED
                     and not (s.status_known and s.status == Status.UNAVAILABLE)
                 ):
+                    self.commands.reset_wait()
                     self.set_status(Status.CHARGING)
                 ack = s.acknowledged_current_a
                 s.current_mismatch = (
@@ -507,6 +513,8 @@ class Station:
     def build_charger_state(self, default_phases):
         self.check_meter()
         s = self.state.model_copy()
+        s.waiting_for_power_s = self.commands.waiting_seconds()
+        s.profile_retried = self.commands.profile_retried
         if self.station_fault:
             s.status = self.station_fault
         if s.meter_start_wh is not None:

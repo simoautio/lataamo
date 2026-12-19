@@ -2,11 +2,12 @@ from __future__ import annotations
 
 import csv
 import io
-from datetime import timedelta
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
+
+from app.db.repository import session_period_start
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
@@ -30,11 +31,7 @@ async def list_sessions(
     repo = controller.repo
     now = controller.clock.now()
 
-    since = None
-    if period == "30d":
-        since = now - timedelta(days=30)
-    elif period == "365d":
-        since = now - timedelta(days=365)
+    since = session_period_start(period, now, controller.settings.site.timezone)
 
     veh_filter = vehicle_id if vehicle_id and vehicle_id != "all" else None
     sessions = await repo.list_sessions(
@@ -44,13 +41,14 @@ async def list_sessions(
     tz = controller.settings.site.timezone
     savings_periods = await repo.get_savings_periods(now, tz)
     chart_series = await repo.get_session_chart_series(
-        period=period if period in ("30d", "365d") else "all",
+        period=period,
         vehicle_id=veh_filter,
         now_utc=now,
         tz=tz,
     )
     return {
         "stats": stats,
+        "by_vehicle": await repo.vehicle_costs(since, veh_filter),
         "savings_periods": savings_periods,
         "chart_series": chart_series,
         "sessions": [s.model_dump(mode="json") for s in sessions],
@@ -99,14 +97,9 @@ async def export_sessions_csv(
     period: str = "all",
     vehicle_id: str | None = None,
 ) -> Response:
-    safe_period = period if period in ("30d", "365d", "all") else "all"
     controller = request.app.state.controller
-    now = controller.clock.now()
-    since = None
-    if safe_period == "30d":
-        since = now - timedelta(days=30)
-    elif safe_period == "365d":
-        since = now - timedelta(days=365)
+    since = session_period_start(period, controller.clock.now(), controller.settings.site.timezone)
+    safe_period = period if since else "all"
 
     veh_filter = vehicle_id if vehicle_id and vehicle_id != "all" else None
     sessions = await controller.repo.list_sessions(

@@ -26,6 +26,45 @@ export interface TimelineBucket {
   batterySoc: number | null;
 }
 
+export function PriceBreakdown({ prices, slot, fi }: {
+  prices: Pick<PricesResponse, "tariff" | "price_source">;
+  slot: Pick<TimelineBucket, "known" | "fees" | "spot" | "total" | "feedin">;
+  fi: boolean;
+}) {
+  const tariff = prices.tariff;
+  if (!tariff || !slot.known) return null;
+  const fixed = prices.price_source === "fixed";
+  const margin = fixed ? 0 : tariff.supplier_margin_c;
+  const transfer = slot.fees - tariff.electricity_tax_c - margin;
+  const buy: [string, number][] = [
+    [fi ? "Energia ilman ALV:tä" : "Energy excl. VAT", slot.spot / (1 + tariff.vat_percent / 100)],
+    [fi ? "Energia sis. ALV" : "Energy incl. VAT", slot.spot],
+    [fi ? "Ostomarginaali" : "Buying margin", margin],
+    [fi ? "Sähkönsiirto" : "Grid transfer", transfer],
+    [fi ? "Sähkövero" : "Electricity tax", tariff.electricity_tax_c],
+    [fi ? "Ostohinta" : "Buy price", slot.total],
+  ];
+  const sell: [string, number][] = [];
+  if (slot.feedin != null) {
+    if (tariff.feedin_mode === "spot") {
+      const basis = tariff.feedin_includes_vat
+        ? (fi ? "Pörssi sis. ALV" : "Spot incl. VAT") : (fi ? "Pörssi ilman ALV:tä" : "Spot excl. VAT");
+      sell.push([basis, slot.feedin + tariff.feedin_deduction_c],
+        [fi ? "Myyntimarginaali" : "Selling fee", -tariff.feedin_deduction_c]);
+    }
+    sell.push([fi ? "Myyntihinta" : "Export price", slot.feedin]);
+  }
+  return <div className="grid w-full gap-3 border-t border-[var(--evcc-border)] pt-2 sm:grid-cols-2">
+    {[buy, sell].map((rows, i) => <dl key={i} className="space-y-1">
+      {rows.map(([name, value], j) => (
+        <div key={name} className={`flex justify-between gap-2 ${j === rows.length - 1 ? "font-bold" : ""}`}>
+          <dt>{name}</dt><dd>{value.toFixed(2)}</dd>
+        </div>
+      ))}
+    </dl>)}
+  </div>;
+}
+
 function slotPlannedSolarKw(s: PriceSlot): number {
   const plannedW = Math.max(0, s.planned_w ?? 0);
   if (plannedW <= 0) return 0;
@@ -219,6 +258,7 @@ export function PlanAheadChart({
   const container = useRef<HTMLElement>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const expandButton = useRef<HTMLButtonElement>(null);
+  const [showFees, setShowFees] = useState(false);
   const [reservedHeight, setReservedHeight] = useState<number | null>(null);
   const expanded = reservedHeight !== null;
 
@@ -501,6 +541,10 @@ export function PlanAheadChart({
     });
   }
 
+  const priceHeight = expanded ? "h-[clamp(10rem,26dvh,23rem)]"
+    : embedded ? "h-36" : "h-36 min-[68rem]:h-[clamp(9rem,24dvh,15rem)]";
+  const powerHeight = expanded ? "h-[clamp(9rem,23dvh,20rem)]"
+    : embedded ? "h-28" : "h-28 min-[68rem]:h-[clamp(7rem,20dvh,12rem)]";
   const wrapperClass = embedded || expanded
     ? "space-y-3"
     : "evcc-card space-y-3 rounded-2xl p-4 sm:p-6";
@@ -603,8 +647,12 @@ export function PlanAheadChart({
       <div className="evcc-inset flex flex-wrap items-center justify-between gap-x-4 gap-y-1.5 rounded-xl px-3 py-2 text-xs tabular-nums">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
           <span>
-            <strong className="text-base font-semibold">{shown.total.toFixed(1)}</strong>{" "}
-            <span className="text-[var(--evcc-muted)]">{unit}</span>
+            <button type="button" disabled={!prices.tariff || !shown.known}
+              aria-expanded={showFees && shown.known} onClick={() => setShowFees(v => !v)}
+              className="rounded text-left enabled:cursor-pointer enabled:underline enabled:decoration-dotted enabled:underline-offset-4">
+              <strong className="text-base font-semibold">{shown.total.toFixed(1)}</strong>{" "}
+              {unit} {prices.tariff && shown.known && (fi ? "· Erittely" : "· Breakdown")}
+            </button>
             {!shown.known && <span className="ml-1 text-[var(--evcc-muted)]">≈</span>}
             <span className="ml-2 text-[var(--evcc-muted)]">
               {dayTime(shown.start)}
@@ -612,7 +660,7 @@ export function PlanAheadChart({
               {shown.known && (
                 <>
                   {" "}
-                  · {fi ? "pörssi" : "spot"} {shown.spot.toFixed(1)} + {shown.fees.toFixed(1)}
+                  · {prices.price_source === "fixed" ? (fi ? "energia" : "energy") : (fi ? "pörssi" : "spot")} {shown.spot.toFixed(1)} + {shown.fees.toFixed(1)}
                 </>
               )}
               {hasFeedin && shown.feedin !== null && (
@@ -695,6 +743,7 @@ export function PlanAheadChart({
             </span>
           )}
         </div>
+        {showFees && <PriceBreakdown prices={prices} slot={shown} fi={fi} />}
       </div>
 
       {/* BAND 1: Electricity Price & Planned Charging Windows */}
@@ -714,7 +763,7 @@ export function PlanAheadChart({
           </div>
 
           <div
-            className={`relative flex-1 touch-pan-y select-none ${expanded ? "h-[clamp(10rem,26dvh,23rem)]" : "h-36"}`}
+            className={`relative flex-1 touch-pan-y select-none ${priceHeight}`}
             role="slider"
             tabIndex={0}
             aria-label={fi ? "Tarkastele hintaa" : "Inspect price"}
@@ -753,6 +802,14 @@ export function PlanAheadChart({
               />
             ))}
 
+            {bars[currentIndex]?.current && (
+              <span className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-sky-500"
+                style={{ left: `${100 * currentIndex / bars.length}%` }}>
+                <span className="absolute -top-4 rounded bg-sky-700 px-1 text-[10px] font-semibold text-white">
+                  {fi ? "Nyt" : "Now"}
+                </span>
+              </span>
+            )}
             {/* Price bars */}
             <div className={`absolute inset-0 flex ${mode === "15m" ? "gap-px" : "gap-[2px]"}`}>
               {bars.map((bar, k) => {
@@ -852,7 +909,7 @@ export function PlanAheadChart({
 
             {/* Power & SoC SVG plot */}
             <div
-              className={`relative flex-1 touch-pan-y select-none rounded-lg ${expanded ? "h-[clamp(9rem,23dvh,20rem)]" : "h-28"}`}
+              className={`relative flex-1 touch-pan-y select-none rounded-lg ${powerHeight}`}
               role="img"
               aria-label={
                 fi

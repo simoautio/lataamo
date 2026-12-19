@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Coins, Download, Edit3, Leaf, RefreshCw, Sparkles, Zap } from "lucide-react";
 import { api } from "../api/client";
 import { formatTime } from "../i18n/formatReason";
@@ -16,23 +16,27 @@ export function SessionHistory({
 }) {
   const { t, lang, locale } = useI18n();
   const fi = lang === "fi";
-  const [period, setPeriod] = useState<"30d" | "365d" | "all">("30d");
+  const [period, setPeriod] = useState("30d");
   const [vehicleId, setVehicleId] = useState("all");
   const [data, setData] = useState<SessionsResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [selectedSession, setSelectedSession] = useState<SessionSummary | null>(null);
 
+  const revision = useRef(0);
   const load = useCallback(async () => {
+    const current = ++revision.current;
     setLoading(true);
     try {
-      setData(await api.getSessions(period, vehicleId));
+      const result = await api.getSessions(period, vehicleId);
+      if (revision.current === current) setData(result);
     } finally {
-      setLoading(false);
+      if (revision.current === current) setLoading(false);
     }
   }, [period, vehicleId]);
 
   useEffect(() => {
-    load();
+    void load();
+    return () => { revision.current++; };
   }, [load]);
 
   const stats = data?.stats;
@@ -62,11 +66,15 @@ export function SessionHistory({
       {/* Filter Toolbar + CSV Export */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="evcc-card flex gap-1 rounded-xl p-1 text-xs font-semibold">
+          <div className="evcc-card flex flex-wrap gap-1 rounded-xl p-1 text-xs font-semibold">
             {(
               [
+                { id: "day", label: fi ? "Tänään" : "Today" },
+                { id: "week", label: fi ? "Tämä viikko" : "This week" },
+                { id: "month", label: fi ? "Tämä kuukausi" : "This month" },
+                { id: "year", label: fi ? "Tämä vuosi" : "This year" },
                 { id: "30d", label: fi ? "30 pv" : "30 days" },
-                { id: "365d", label: fi ? "12 kk" : "Year" },
+                { id: "365d", label: fi ? "365 pv" : "365 days" },
                 { id: "all", label: fi ? "Kaikki" : "All" },
               ] as const
             ).map((p) => (
@@ -187,7 +195,30 @@ export function SessionHistory({
         </div>
       </div>
 
-      {/* Stacked Solar vs Grid Energy Bar Chart */}
+      {stats && stats.session_count > 0 && (
+        <details className="evcc-card rounded-2xl p-4 text-xs tabular-nums">
+          <summary className="cursor-pointer font-semibold">
+            {fi ? "Autokohtaiset kulut ja vertailu" : "Vehicle costs and comparison"} · {fi ? "Heti ladattuna" : "Immediate charging"} €{stats.baseline_immediate_cost.toFixed(2)}
+          </summary>
+          <p className="mt-3 text-[var(--evcc-muted)]">{fi
+            ? "Vertailu arvioi saman energiamäärän hinnan täydellä teholla heti kytkennästä. Jakso määräytyy latauksen aloitusajan mukaan."
+            : "The comparison prices the same energy at full power from plug-in. Sessions are grouped by start time."}</p>
+          {data?.by_vehicle?.map(row => (
+            <div key={row.vehicle_id ?? "unknown"} className="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 border-t border-[var(--evcc-border)] pt-3">
+              <strong>{vehicles.find(v => v.id === row.vehicle_id)?.name ?? row.vehicle_name ?? (fi ? "Tuntematon" : "Unknown")}</strong>
+              <span>{row.total_kwh.toFixed(1)} kWh · €{row.total_cost.toFixed(2)}</span>
+              <span>{row.avg_price_c_kwh.toFixed(2)} {fi ? "snt" : "c"}/kWh</span>
+              <span>{fi ? "Aurinko" : "Solar"} {row.solar_share_pct}%</span>
+              <span>{fi ? "Säästö" : "Savings"} €{row.estimated_savings.toFixed(2)}</span>
+              {row.cost_per_100km != null && <strong>{row.cost_per_100km.toFixed(2)} €/100 km · {row.distance_km?.toFixed(0)} km</strong>}
+            </div>
+          ))}
+          <p className="mt-3 text-[var(--evcc-muted)]">{fi
+            ? "€/100 km on arvio Lataamoon kirjatuista latauksista jakson ensimmäisen ja viimeisen matkamittarilukeman välillä. Lisää lukemat latauskerran tiedoissa."
+            : "€/100 km uses recorded charges between the first and last odometer readings in this period. Add readings in session details."}</p>
+        </details>
+      )}
+
       {chart.length > 0 && (
         <section className="evcc-card rounded-2xl p-4 sm:p-5">
           <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
@@ -206,14 +237,14 @@ export function SessionHistory({
             </div>
           </div>
 
-          <div className="flex h-40 items-end gap-2 border-b border-[var(--evcc-border)] pb-1">
+          <div className="flex h-40 items-end gap-2 overflow-x-auto border-b border-[var(--evcc-border)] pb-1">
             {chart.map((pt) => {
               const solH = (pt.solar_kwh / maxBarKwh) * 100;
               const grdH = (pt.grid_kwh / maxBarKwh) * 100;
               return (
                 <div
                   key={pt.label}
-                  className="group flex h-full flex-1 flex-col items-center justify-end gap-1.5"
+                  className="group flex h-full min-w-14 flex-1 flex-col items-center justify-end gap-1.5"
                   title={`${pt.label}: ${pt.total_kwh} kWh (${pt.solar_kwh} kWh solar, €${pt.total_cost})`}
                 >
                   <span className="font-mono text-[10px] font-medium text-[var(--evcc-muted)] opacity-0 transition group-hover:opacity-100 tabular-nums">
@@ -234,7 +265,7 @@ export function SessionHistory({
                     )}
                   </div>
                   <span className="truncate font-mono text-caption text-[var(--evcc-muted)]">
-                    {pt.label.slice(-5)}
+                    {pt.label.length === 7 ? pt.label : pt.label.slice(-5)}
                   </span>
                 </div>
               );

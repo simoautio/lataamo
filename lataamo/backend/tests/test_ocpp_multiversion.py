@@ -1239,3 +1239,49 @@ async def test_notsupported_profile_tries_fallbacks_and_subsecond_stop(station):
             )
         )["transactionId"]
         assert tx3 > tx2
+
+
+async def test_suspended_station_reapplies_same_limit_once_after_three_minutes(station, monkeypatch):
+    from app.drivers.ocpp import common
+
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        tx = (await cp.call("StartTransaction", connectorId=1, idTag="tag", meterStart=0,
+                            timestamp=stamp()))["transactionId"]
+        await cp.call("StatusNotification", connectorId=1, status="SuspendedEVSE", errorCode="NoError")
+        assert await driver.set_current_limit(13)
+        h = driver._station
+        initial = cp.requests.count("SetChargingProfile")
+        h.commands.wait_since -= 135
+        await cp.call("MeterValues", connectorId=1, transactionId=tx, meterValue=[{
+            "timestamp": stamp(),
+            "sampledValue": [{"value": "0", "measurand": "Current.Import", "unit": "A"}],
+        }])
+        assert await driver.set_current_limit(13)
+        assert cp.requests.count("SetChargingProfile") == initial
+        h.commands.wait_since -= 46
+        with monkeypatch.context() as patch:
+            patch.setattr(common, "time", lambda: h.state.last_meter_at.timestamp() + 120)
+            assert not await driver.set_current_limit(13)
+            assert cp.requests.count("SetChargingProfile") == initial
+        await cp.call("MeterValues", connectorId=1, transactionId=tx, meterValue=[{
+            "timestamp": stamp(1),
+            "sampledValue": [{"value": "0", "measurand": "Current.Import", "unit": "A"}],
+        }])
+        assert await driver.set_current_limit(13)
+        assert await driver.set_current_limit(13)
+        assert cp.requests.count("SetChargingProfile") == initial + 1
+        assert (await driver.get_state()).profile_retried
+        for status in ("SuspendedEV", "SuspendedEVSE"):
+            await cp.call("StatusNotification", connectorId=1, status=status, errorCode="NoError")
+        h.commands.wait_since -= 181
+        await cp.call("MeterValues", connectorId=1, transactionId=tx, meterValue=[{
+            "timestamp": stamp(2),
+            "sampledValue": [{"value": "0", "measurand": "Current.Import", "unit": "A"}],
+        }])
+        assert await driver.set_current_limit(13)
+        assert cp.requests.count("SetChargingProfile") == initial + 1
+        assert "RemoteStartTransaction" not in cp.requests
+        assert "RemoteStopTransaction" not in cp.requests
+        await cp.call("StatusNotification", connectorId=1, status="Charging", errorCode="NoError")
+        assert (await driver.get_state()).waiting_for_power_s is None

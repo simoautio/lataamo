@@ -51,6 +51,10 @@ const messages: Record<string, { en: Message; fi: Message }> = {
     en: ["Plan blocked", "Check the vehicle charge level, target and departure time."],
     fi: ["Suunnitelma estynyt", "Tarkista auton varaustaso, tavoite ja lähtöaika."],
   },
+  charger_waiting: {
+    fi: ["Lataus ei ole käynnistynyt", "Laturi hyväksyi virtarajan yli kolme minuuttia sitten. Tarkista laturin tila ja auton ajastus."],
+    en: ["Charging has not started", "The charger accepted the limit over three minutes ago. Check the station and vehicle schedule."],
+  },
   deadline_warning: {
     en: ["Target at risk", "Review the energy shortfall and adjust the target or departure time."],
     fi: ["Tavoite vaarassa", "Tarkista puuttuva energiamäärä ja muuta tavoitetta tai lähtöaikaa."],

@@ -15,7 +15,8 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
   /** Settings mode only; resolves with the number of sensors filled in. */
   onAutodetect?: () => Promise<number>;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const fi = lang === "fi";
   const ha = form.home_assistant;
   const [validation, setValidation] = useState<HaValidationResult | null>(null);
   const [testing, setTesting] = useState(false);
@@ -75,6 +76,10 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
     <div className="space-y-4">
       {!wizard && <CheckField {...t.fields.haEnabled} checked={ha.enabled}
         onChange={(v) => patch("home_assistant", { enabled: v })} />}
+      {!wizard && ha.enabled && <CheckField
+        label={fi ? "Ilmoita Home Assistantissa, jos lataustavoite on vaarassa" : "Notify Home Assistant if charging may miss departure"}
+        checked={ha.notify_deadline}
+        onChange={v => patch("home_assistant", { notify_deadline: v })} />}
       {managed && (connected ? status : (
         <p className="text-sm text-[var(--evcc-muted)]">{t.setup.haManaged}</p>
       ))}

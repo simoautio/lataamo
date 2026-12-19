@@ -25,6 +25,7 @@ import {
   ocppAdviceText,
   formatStatusReason,
 } from "../i18n/formatReason";
+import { PriceBreakdown } from "./PlanAheadChart";
 import { PlanPanel } from "./PlanPanel";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
@@ -45,6 +46,7 @@ export function LoadpointCard({
 }) {
   const { lang, locale, t } = useI18n();
   const fi = lang === "fi";
+  const [showCost, setShowCost] = useState(false);
   const [busy, setBusy] = useState(false);
   const [showQuickDrawer, setShowQuickDrawer] = useState(false);
 
@@ -115,7 +117,11 @@ export function LoadpointCard({
   const isCharging = snapshot.control_state === "charging" && snapshot.charger.power_w > 0;
   const waitingForPower = snapshot.control_state === "charging" && !isCharging && !snapshot.shadow_mode;
   const noMeter = settings && !isMock && !hasGridMeter(settings.home_assistant);
-  const statusText = waitingForPower
+  const wait = snapshot.charger.waiting_for_power_s;
+  const statusText = waitingForPower && wait != null
+    ? (fi ? `Laturi hyväksyi ${snapshot.charger.acknowledged_current_a} A · odotettu ${wait} s`
+      : `Charger accepted ${snapshot.charger.acknowledged_current_a} A · waiting ${wait} s`)
+    : waitingForPower
     ? (fi ? "Odotetaan latauksen alkamista" : "Waiting for charging to start")
     : noMeter && snapshot.reason_code === "standby_smart_waiting"
       ? (fi ? "Aseta lähtöaika älylatausta varten" : "Set a departure time for Smart charging")
@@ -204,7 +210,11 @@ export function LoadpointCard({
           }`} />
           <p role="status" className={`text-lg font-semibold tracking-tight [overflow-wrap:anywhere] sm:text-xl ${
             isFault ? "text-rose-700 dark:text-rose-300" : ""
-          }`}>{statusText}</p>
+          }`}>{statusText}
+            {waitingForPower && snapshot.charger.profile_retried && (
+              <span className="block text-xs font-normal">{fi ? "Virtaraja lähetettiin uudelleen" : "Current limit sent again"}</span>
+            )}
+          </p>
         </div>
 
         {ocppAdviceText(snapshot.ocpp_diagnostics?.advice, fi) && (
@@ -283,9 +293,11 @@ export function LoadpointCard({
               {snapshot.current_price && (
                 <>
                   <span className="text-[var(--evcc-muted)]">×</span>
-                  <strong className="text-xl font-bold">
+                  <button type="button" className="text-xl font-bold enabled:underline enabled:decoration-dotted enabled:underline-offset-4"
+                    aria-label={fi ? "Näytä nykyhinnan erittely" : "Show current price breakdown"}
+                    aria-expanded={showCost} disabled={!settings} onClick={() => setShowCost(!showCost)}>
                     {snapshot.current_price.total_price_c_kwh.toFixed(1)}
-                  </strong>
+                  </button>
                   <span className="text-xs text-[var(--evcc-muted)]">
                     {fi ? "snt/kWh" : "c/kWh"}
                   </span>
@@ -307,6 +319,14 @@ export function LoadpointCard({
                     snapshot.current_price.total_price_c_kwh - 0.1 &&
                   (fi ? " (aurinko huomioitu)" : " (solar included)")}
               </span>
+            )}
+            {showCost && settings && snapshot.current_price && (
+              <div className="w-full text-xs">
+                <PriceBreakdown fi={fi} prices={{ tariff: settings.tariff, price_source: settings.tariff.price_source }}
+                  slot={{ known: true, spot: snapshot.current_price.spot_price_c_kwh,
+                    fees: snapshot.current_price.fees_c_kwh, total: snapshot.current_price.total_price_c_kwh,
+                    feedin: snapshot.current_price.feedin_price_c_kwh ?? null }} />
+              </div>
             )}
           </div>
         )}

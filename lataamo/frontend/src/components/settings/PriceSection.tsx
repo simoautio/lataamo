@@ -1,3 +1,4 @@
+import type { PriceSlot } from "../../types/api";
 import { useState } from "react";
 import { useI18n } from "../../i18n/I18nContext";
 import { EntityPicker } from "../EntityPicker";
@@ -43,7 +44,10 @@ function HourSelect({ value, onChange }: { value: number; onChange: (h: number) 
   );
 }
 
-export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
+export function PriceSection({ form, patch, entities, wizard, currentPrice, savedTariff }: SectionProps & {
+  savedTariff?: AppSettings["tariff"];
+  currentPrice?: PriceSlot | null;
+}) {
   const { t, lang } = useI18n();
   const fi = lang === "fi";
   const unit = fi ? "snt/kWh" : "c/kWh";
@@ -66,7 +70,28 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
   const needsNightHours = !sameTransfer || (isFixed && !sameFixed);
 
   const vatFactor = 1 + tf.vat_percent / 100;
-  const sampleSpotExVat = 5.0;
+  const saved = savedTariff ?? tf;
+  const originalFactor = 1 + saved.vat_percent / 100;
+  let liveSpot: number | null = null;
+  if (currentPrice && currentPrice.known !== false) {
+    if (currentPrice.source !== "fixed") {
+      liveSpot = currentPrice.spot_price_c_kwh / originalFactor;
+    } else if (currentPrice.feedin_price_c_kwh != null && saved.feedin_mode === "spot") {
+      liveSpot = (currentPrice.feedin_price_c_kwh + saved.feedin_deduction_c)
+        / (saved.feedin_includes_vat ? originalFactor : 1);
+    }
+  }
+  const sampleSpotExVat = liveSpot ?? 5;
+  const sellBase = sampleSpotExVat * (tf.feedin_includes_vat ? vatFactor : 1);
+  const sampleLabel = liveSpot == null
+    ? (fi ? "Esimerkki" : "Example")
+    : (fi ? "Nykyisellä pörssihinnalla" : "At current spot");
+  const hour = Number(new Intl.DateTimeFormat("en-GB", {
+    timeZone: form.site.timezone, hour: "2-digit", hourCycle: "h23",
+  }).format(new Date(currentPrice?.slot_start ?? Date.now())));
+  const night = tf.night_start_hour > tf.night_end_hour
+    ? hour >= tf.night_start_hour || hour < tf.night_end_hour
+    : hour >= tf.night_start_hour && hour < tf.night_end_hour;
   const fixedDayVat =
     (tf.fixed_price_day_c ?? 8) * (tf.fixed_price_includes_vat === false ? vatFactor : 1);
   const fixedNightVat =
@@ -85,7 +110,7 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
       tf.grid_transfer_night_c +
       tf.electricity_tax_c;
   const sampleSell = spotSell
-    ? sampleSpotExVat - tf.feedin_deduction_c
+    ? sellBase - tf.feedin_deduction_c
     : tf.feedin_fixed_c;
 
   const contractChoices: {
@@ -330,14 +355,14 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
             </div>
           ) : (
             <div>
-              {fi ? "Esimerkki 5,0 snt verottomalla pörssihinnalla" : "Example at 5.0 c ex-VAT spot"}:{" "}
+              {sampleLabel} · {sampleSpotExVat.toFixed(2)} {fi ? "ilman ALV:tä" : "excl. VAT"} →{" "}
               {(sampleSpotExVat * vatFactor).toFixed(2)} ({fi ? "ALV" : "VAT"}{" "}
               {tf.vat_percent}%) + {tf.supplier_margin_c.toFixed(2)}{" "}
-              {fi ? "marg." : "margin"} + {tf.grid_transfer_day_c.toFixed(2)}{" "}
+              {fi ? "marg." : "margin"} + {(night ? tf.grid_transfer_night_c : tf.grid_transfer_day_c).toFixed(2)}{" "}
               {fi ? "siirto" : "transfer"} + {tf.electricity_tax_c.toFixed(2)}{" "}
               {fi ? "vero" : "tax"} ={" "}
               <strong className="text-[var(--evcc-text)]">
-                {sampleBuyDay.toFixed(2)} {unit}
+                {(night ? sampleBuyNight : sampleBuyDay).toFixed(2)} {unit}
               </strong>
             </div>
           )}
@@ -462,6 +487,13 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
               />
             </Field>
           </div>
+          {spotSell && <CheckField
+            label={fi ? "Käytä myynnissä verollista pörssihintaa" : "Use VAT-inclusive spot for export"}
+            help={fi ? "Valitse sopimuksesi mukaan. Oletuksena käytetään verotonta hintaa." :
+              "Match your contract. The default uses spot before VAT."}
+            checked={tf.feedin_includes_vat}
+            onChange={(v) => patch("tariff", { feedin_includes_vat: v })}
+          />}
           <CheckField
             {...t.fields.absorbNegative}
             checked={tf.smart_feedin_negative_price}
@@ -470,8 +502,7 @@ export function PriceSection({ form, patch, entities, wizard }: SectionProps) {
           <div className="evcc-inset rounded-xl px-3.5 py-2.5 text-xs text-[var(--evcc-muted)] tabular-nums">
             {spotSell ? (
               <>
-                {fi ? "Myyntihinta 5,0 snt verottomalla pörssihinnalla" : "Sell price at 5.0 c ex-VAT spot"}:{" "}
-                {sampleSpotExVat.toFixed(2)} − {tf.feedin_deduction_c.toFixed(2)} ={" "}
+                {sampleLabel} · {fi ? "Myynti" : "Export"} {sellBase.toFixed(2)} − {tf.feedin_deduction_c.toFixed(2)} ={" "}
                 <strong className="text-[var(--evcc-text)]">
                   {sampleSell.toFixed(2)} {unit}
                 </strong>

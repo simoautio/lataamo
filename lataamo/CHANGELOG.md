@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.19.0
+- The dashboard places charging controls and prices side by side on wide screens. Phones keep the single-column layout.
+- Tap a price to inspect energy, VAT, transfer, electricity tax and margins. Price settings preview the current spot price when available. Spot export still excludes VAT by default. Choose VAT-inclusive spot only if your contract uses it.
+- If an OCPP station accepts a positive limit but remains in SuspendedEVSE, Lataamo shows the wait time. After three minutes it can resend the same limit once for an active transaction with fresh zero-current readings. Reconnecting still requires fresh meter data.
+- Plan details show price comparisons, scheduling changes and the latest feasible start. New Smart sessions can compare delivered energy with the first feasible schedule recorded before charging.
+- Enable departure risk notifications under **Settings → Connections** to receive persistent Home Assistant alerts. This option is off by default.
+- Session history adds calendar periods and per-vehicle costs, savings and solar share. Cost per 100 km uses recorded charges between increasing odometer readings for the same vehicle.
+
 ## 0.16.6
 - With separate grid import and export sensors, Smart and immediate grid charging can continue when the export sensor stops reporting, as long as import readings stay fresh. Missing or stale import readings still trigger the configured fallback current.
 - Solar surplus charging waits for both sensors to recover. Lataamo ignores old export readings when calculating grid power.

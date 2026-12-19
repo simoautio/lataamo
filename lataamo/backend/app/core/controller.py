@@ -58,6 +58,22 @@ from app.integrations.supervisor import apply_supervisor_autoconfig
 logger = logging.getLogger(__name__)
 
 
+def forecast_points(plan: ChargePlan) -> list[tuple[str, float]]:
+    """Cumulative wall energy. Include flat stretches between charging windows."""
+    points = [(plan.generated_at.isoformat(), 0.0)]
+    total = 0.0
+    for slot, energy in sorted(plan.energy_by_slot.items()):
+        start = max(slot, plan.generated_at)
+        end = slot + timedelta(minutes=15)
+        if plan.estimated_finish_at:
+            end = min(end, plan.estimated_finish_at)
+        if start.isoformat() != points[-1][0]:
+            points.append((start.isoformat(), round(total, 4)))
+        total += energy
+        points.append((end.isoformat(), round(total, 4)))
+    return points
+
+
 class ChargingController:
     """
     Async orchestrator connecting:
@@ -103,6 +119,9 @@ class ChargingController:
         self._efficiency: EfficiencyEstimate | None = None
         self._last_record = None
         self._schedule_change = ""
+        self._notification_task: asyncio.Task | None = None
+        self._notified_deadline: datetime | None = None
+        self._notify_after: datetime | None = None
         self._price_slots: list[PriceSlot] = []
         self._spot_feedin_by_slot: dict[datetime, float] = {}
         self._last_snapshot: LiveSnapshot | None = None
@@ -244,6 +263,10 @@ class ChargingController:
         if self.mqtt_bridge is not None:
             await self.mqtt_bridge.stop()
         await self.nordpool_client.stop()
+        if self._notification_task:
+            self._notification_task.cancel()
+            await asyncio.gather(self._notification_task, return_exceptions=True)
+            self._notification_task = None
         await self.ha_client.stop()
         if self.ocpp_driver is not None:
             await self.ocpp_driver.stop()
@@ -691,6 +714,7 @@ class ChargingController:
                     self._active_session.id,
                     plan.estimated_grid_cost,
                     round(sum(plan.energy_by_slot.values()), 3),
+                    forecast_points(plan),
                 )
 
             should_flush = (
@@ -714,16 +738,16 @@ class ChargingController:
                 self.settings = await self.repo.save_settings(updated)
             await self._close_session(now, charger, telemetry, current_price)
 
+    def _baseline_power(self, charger: ChargerState | None) -> float:
+        cfg = self.settings.charger
+        phases = cfg.phases_configured or (charger.active_phases if charger else cfg.default_phases)
+        return self.state_machine.charge_limit_a(self.settings) * self.settings.site.nominal_voltage_v * phases / 1000
+
     async def _close_session(self, now, charger=None, telemetry=None, current_price=None):
         if self._active_session is None:
             return
         await self._flush_pending_sample(now, charger, telemetry, current_price)
-        max_kw = (
-            self.settings.charger.max_current_a
-            * self.settings.site.nominal_voltage_v
-            * self.settings.charger.default_phases
-            / 1000.0
-        )
+        max_kw = self._baseline_power(charger)
         baseline = compute_immediate_baseline_cost(
             started_at=self._active_session.started_at,
             total_kwh=self._active_session.total_kwh,
@@ -752,12 +776,7 @@ class ChargingController:
     ) -> None:
         if self._active_session is None or self._pending_sample_kwh <= 0:
             return
-        max_kw = (
-            self.settings.charger.max_current_a
-            * self.settings.site.nominal_voltage_v
-            * (charger.active_phases if charger else self.settings.charger.default_phases)
-            / 1000.0
-        )
+        max_kw = self._baseline_power(charger)
         new_total_kwh = self._active_session.total_kwh + self._pending_sample_kwh
         baseline = compute_immediate_baseline_cost(
             started_at=self._active_session.started_at,
@@ -954,6 +973,37 @@ class ChargingController:
         if not any(v.id == smart.active_vehicle_id for v in self.settings.vehicles):
             smart.active_vehicle_id = self.settings.vehicles[0].id if self.settings.vehicles else "guest"
 
+    def _notify_risk(self, snap: LiveSnapshot) -> None:
+        ha = self.settings.home_assistant
+        plan = snap.plan
+        if not (ha.enabled and ha.notify_deadline and snap.telemetry.ha_connected
+                and not snap.shadow_mode and snap.mode == ChargeMode.SMART
+                and self.settings.charger.driver != ChargerDriverType.MOCK
+                and plan and plan.departure_at and snap.charger.vehicle_plugged):
+            return
+        if not plan.deadline_warning or self._notified_deadline == plan.departure_at:
+            return
+        if self._notification_task and not self._notification_task.done():
+            return
+        if self._notify_after and snap.timestamp < self._notify_after:
+            return
+        departure = plan.departure_at
+        stamp = departure.astimezone(ZoneInfo(self.settings.site.timezone)).strftime("%H:%M")
+        fi = self.settings.site.language == "fi"
+        payload = {
+            "notification_id": "lataamo_deadline",
+            "title": "Lataamo · Lataustavoite vaarassa" if fi else "Lataamo · Charging target at risk",
+            "message": (f"Tarkista lataussuunnitelma ennen lähtöä klo {stamp}." if fi
+                        else f"Check the charging plan before departure at {stamp}."),
+        }
+
+        async def send():
+            if await self.ha_client.call_service("persistent_notification", "create", payload):
+                self._notified_deadline = departure
+
+        self._notify_after = snap.timestamp + timedelta(minutes=5)
+        self._notification_task = asyncio.create_task(send())
+
     async def run_once(self) -> LiveSnapshot:
         async with self._tick_lock:
             now = self.clock.now()
@@ -1034,10 +1084,21 @@ class ChargingController:
                 previous = self._last_snapshot.plan if self._last_snapshot else None
                 if not previous or previous.departure_at != plan.departure_at:
                     self._schedule_change = "departure"
+                elif previous.target_value != plan.target_value or previous.target_type != plan.target_type:
+                    self._schedule_change = "target"
+                elif previous.strategy != plan.strategy:
+                    self._schedule_change = "strategy"
+                elif previous.configured_power_kw != plan.configured_power_kw:
+                    self._schedule_change = "power"
                 elif previous.awaiting_tomorrow_prices and not plan.awaiting_tomorrow_prices:
                     self._schedule_change = "prices"
-                elif previous.amps_by_slot != plan.amps_by_slot:
-                    self._schedule_change = "capacity" if plan.deadline_warning else "energy"
+                elif previous.deadline_warning != plan.deadline_warning:
+                    self._schedule_change = "capacity" if plan.deadline_warning else "recovered"
+                elif (previous.estimated_finish_at and plan.estimated_finish_at
+                      and plan.estimated_finish_at > previous.estimated_finish_at + timedelta(minutes=1)):
+                    self._schedule_change = "later"
+                elif {k: v for k, v in previous.amps_by_slot.items() if k >= floor_to_slot(now)} != plan.amps_by_slot:
+                    self._schedule_change = "energy"
 
             decision = self.state_machine.evaluate(
                 now=now,
@@ -1223,6 +1284,7 @@ class ChargingController:
             )
             previous = self._last_snapshot
             snapshot.alerts = active_alerts(snapshot, self.settings, previous)
+            self._notify_risk(snapshot)
             before = {a.code: a for a in previous.alerts} if previous else {}
             after = {a.code: a for a in snapshot.alerts}
             for code in sorted(before.keys() ^ after.keys()):

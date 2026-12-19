@@ -25,6 +25,11 @@ def active_alerts(
     ha_down = settings.home_assistant.enabled and not snap.telemetry.ha_connected
     if snap.control_state == ControlState.FAULT and snap.reason_code != "sensor_stale":
         add(snap.reason_code, error=True)
+    if (
+        not snap.shadow_mode and snap.target_current_a > 0
+        and (snap.charger.waiting_for_power_s or 0) >= 180 and snap.charger.power_w == 0
+    ):
+        add("charger_waiting")
     if not snap.charger.connected:
         if settings.charger.driver == ChargerDriverType.OCPP:
             add("ocpp_offline", error=True)

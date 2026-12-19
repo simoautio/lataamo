@@ -45,6 +45,7 @@ export function SettingsView({
   const [tab, setTab] = useState<Tab>("charger");
   const {
     form,
+    saved,
     dirty,
     reset,
     loadError,
@@ -221,7 +222,7 @@ export function SettingsView({
       )}
 
       {tab === "grid" && <GridSection form={form} patch={patch} entities={haEntities} />}
-      {tab === "price" && <PriceSection form={form} patch={patch} entities={haEntities} />}
+      {tab === "price" && <PriceSection savedTariff={saved?.tariff} currentPrice={snapshot?.current_price} form={form} patch={patch} entities={haEntities} />}
       {tab === "solar" && (
         <div className="space-y-5">
           <SolarSection form={form} patch={patch} entities={haEntities} snapshot={snapshot} />

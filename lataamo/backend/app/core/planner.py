@@ -590,9 +590,13 @@ def compute_charge_plan(
                 else allocation[last] / (amps[last] * kw_per_a)
             )
             finish = max(now_utc, last) + timedelta(hours=hours)
+    future = [prices.get(start + i * step) for i in range(1, 13)]
     return ChargePlan(
         generated_at=now_utc,
         configured_power_kw=peak_kw,
+        next_three_hours_c_kwh=(
+            sum(p.total_price_c_kwh for p in future) / len(future) if all(future) else None
+        ),
         departure_at=goal.departure_utc,
         charge_by=charge_by,
         departure_margin_min=goal.departure_margin_min,

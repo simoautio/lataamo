@@ -118,10 +118,10 @@ def parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
 def compute_feedin_c_kwh(spot_c_with_vat: float, tariff: TariffSettings) -> float:
     if tariff.feedin_mode == "fixed":
         return round(tariff.feedin_fixed_c, 3)
-    # Strip VAT from spot price to approximate wholesale export rate, minus export fee/commission
+    # Apply the contract deduction after choosing the export VAT basis.
     vat_factor = 1.0 + (tariff.vat_percent / 100.0)
-    spot_ex_vat = spot_c_with_vat / vat_factor if vat_factor > 0 else spot_c_with_vat
-    return round(spot_ex_vat - tariff.feedin_deduction_c, 3)
+    base = spot_c_with_vat if tariff.feedin_includes_vat else spot_c_with_vat / vat_factor
+    return round(base - tariff.feedin_deduction_c, 3)
 
 
 def _expand_to_15min_slots(

@@ -219,10 +219,14 @@ export default function App() {
     </>
   );
 
+  const chartPrices = prices?.slots.length ? prices : null;
+  const wideDashboard = page === "dashboard" && chartPrices !== null;
+  const pageWidth = wideDashboard ? "max-w-4xl lg:max-w-[100rem]" : "max-w-4xl lg:max-w-6xl";
+
   return (
     <div className="min-h-screen pb-10">
       <header className="evcc-glass sticky top-0 z-20 border-b border-[var(--evcc-border)]">
-        <div className="mx-auto flex max-w-4xl items-center justify-between gap-1.5 px-2 py-1.5 sm:px-5 md:gap-2 md:py-2.5">
+        <div className={`mx-auto flex ${pageWidth} items-center justify-between gap-1.5 px-2 py-1.5 sm:px-5 md:gap-2 md:py-2.5`}>
           <button
             type="button"
             onClick={() => setPage("dashboard")}
@@ -299,8 +303,7 @@ export default function App() {
         </div>
       </header>
 
-      {/* Main Content — Clean, airy evcc single-column focal design */}
-      <main className="mx-auto max-w-4xl px-2.5 py-3 sm:px-5 sm:py-6">
+      <main className={`mx-auto ${pageWidth} px-2.5 py-3 sm:px-5 sm:py-6`}>
         {error && (
           <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-600 dark:text-rose-300">
             <AlertTriangle className="size-4 shrink-0 text-rose-500" />
@@ -325,11 +328,13 @@ export default function App() {
         )}
 
         {page === "dashboard" && snapshot && (
-          <div className={`space-y-5 transition-opacity ${stale ? "opacity-55" : ""}`}>
+          <div className={`space-y-5 transition-opacity ${stale ? "opacity-55" : ""} ${chartPrices
+            ? "min-[68rem]:grid min-[68rem]:grid-cols-[minmax(0,9fr)_minmax(0,11fr)] min-[68rem]:items-start min-[68rem]:gap-5 min-[68rem]:space-y-0"
+            : ""}`}>
             {snapshot.shadow_mode && (
               <div
                 role="status"
-                className="flex items-center gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
+                className="col-span-full flex items-center gap-2.5 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-3 text-xs font-medium text-amber-800 dark:text-amber-200"
               >
                 <Eye className="size-4 shrink-0 text-amber-500" />
                 <span>
@@ -349,9 +354,9 @@ export default function App() {
               onOpenPlanModal={() => setModal("plan")}
               onOpenSavingsModal={() => setModal("savings")}
             />
-            {prices && prices.slots.length > 0 && (
+            {chartPrices && (
               <PlanAheadChart
-                prices={prices}
+                prices={chartPrices}
                 plan={snapshot.plan}
                 targetSocPct={
                   snapshot.plan?.target_type === "soc"

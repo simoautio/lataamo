@@ -14,7 +14,10 @@ const tone = (error: boolean) => error
   : "border-amber-500/35 bg-amber-500/10 text-amber-900 dark:text-amber-200";
 
 export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => void }) {
-  const prominent = snapshot.alerts.filter(a => a.severity === "error" || !a.code.endsWith("_sensor"));
+  const prominent = snapshot.alerts.filter(a =>
+    a.severity === "error" || a.code === "charger_waiting" || a.code === "deadline_warning" ||
+    (a.code === "price_missing" && snapshot.mode === "smart")
+  );
   const first = prominent[0];
   if (!first) return null;
   const [title, action] = alertMessage(first.code, fi, snapshot.telemetry);

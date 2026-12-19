@@ -20,7 +20,21 @@ Use **Set schedule** to choose a target and departure. Select **Smart** to follo
 
 On phones, open **More** for alerts, energy flow, forecast, theme and language. Use the expand button on **Plan ahead** for a full-screen chart. Tap or drag across the chart to inspect a time, or focus the price bars and use the arrow keys. Press Escape or the collapse button to return.
 
+On wide displays the charger and price chart sit side by side. Select **Breakdown** for the selected interval or tap the live price. The VAT-inclusive energy price already contains VAT. Grid transfer, electricity tax and the buying margin are added separately. Fixed energy prices include the buying margin. In **Settings → Electricity price**, spot export uses the price before VAT by default. Choose VAT-inclusive spot only if your contract uses it. Set the selling fee to zero for a commission-free contract. Fixed export prices are unaffected.
+
+Tap the estimated plan cost to compare it with immediate charging, see the latest feasible start and inspect the original schedule alongside measured energy. The comparison uses the first feasible Smart schedule recorded before energy delivery. Older sessions without that schedule have no comparison line. The controller recalculates the remaining schedule as time, energy readings and prices change.
+
+## Session history
+
+Select today, this week, this month or this year for a calendar period in the site time zone. Weeks start on Monday. Rolling 30-day and 365-day periods are also available. Totals and CSV filters use the session start time. The immediate grid comparison prices the same energy at full configured power from plug-in, using the fallback price for missing slots.
+
+Open **Vehicle costs and comparison** for per-car totals. The cost per 100 km estimate uses charging costs from the first session with an odometer reading up to, but excluding, the last session with a reading. The last charge is for subsequent driving. A decreasing reading restarts the comparison. Guest sessions and cars without two increasing readings have no distance estimate. Charging elsewhere and differences in battery level affect this estimate.
+
 ## Charging diagnostics and alerts
+
+When an OCPP charger acknowledges a positive limit but remains in SuspendedEVSE, the dashboard shows the wait time. After three minutes Lataamo warns and can repeat the same limit once for an active transaction with a fresh zero-current report. This does not start a second transaction. After reconnecting, Lataamo still requires fresh meter data before resuming.
+
+Enable **Settings → Connections → Notify Home Assistant if charging may miss departure** for a persistent notification if a plugged-in Smart plan cannot meet its deadline. This is off by default and disabled in simulation and shadow mode.
 
 Open **Activity & Alerts** from the bell or the phone's **More** menu. When an alert appears on the dashboard, choose **View diagnostics** to see all active issues, suggested checks and start times. **Alerts** in the history shows when issues appeared and cleared, including changes between two faults. Each active issue keeps its start time while the controller runs. Restarting the controller starts a new observation period.
 

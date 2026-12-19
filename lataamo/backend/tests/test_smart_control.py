@@ -989,3 +989,63 @@ async def test_quiet_sensor_refresh_never_overwrites_a_newer_websocket_event(con
     assert telemetry.grid_power_w == 4200
     assert telemetry.solar_valid
     assert all(sensor.status == "fresh" for sensor in telemetry.sensor_health)
+
+
+async def test_forecast_points_survive_replanning_and_notification_is_opt_in(controller):
+    c = controller
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_state.return_value = plugged()
+    driver.get_diagnostics = lambda: {}
+    c.settings.home_assistant.enabled = True
+    c.ha_client._connected = True
+    c.ha_client.call_service = AsyncMock(return_value=True)
+    c.settings.smart.planner_departure_time = "07:30"
+    c._price_slots = _make_slots(NOW, [20, 15, 10, 5] + [10] * 9)
+    first = await c.run_once()
+    assert first.plan.next_three_hours_c_kwh == 10
+    assert first.active_session.forecast[-1][1] == pytest.approx(first.active_session.planned_kwh, abs=0.001)
+    c.settings.smart.planner_target_value = 40
+    second = await c.run_once()
+    assert second.schedule_change == "target" and second.plan.deadline_warning
+    assert second.active_session.forecast == first.active_session.forecast
+    c.ha_client.call_service.assert_not_called()
+    c.settings.home_assistant.notify_deadline = True
+    await c.run_once()
+    await c._notification_task
+    await c.run_once()
+    c.ha_client.call_service.assert_awaited_once()
+    assert c.ha_client.call_service.call_args.args[:2] == ("persistent_notification", "create")
+
+
+def test_export_vat_basis_respects_fee_and_negative_spot():
+    from app.integrations.price_parser import compute_feedin_c_kwh
+
+    tariff = planned().tariff
+    tariff.feedin_deduction_c = 0
+    assert compute_feedin_c_kwh(2.51, tariff) == 2
+    tariff.feedin_includes_vat = True
+    assert compute_feedin_c_kwh(2.51, tariff) == 2.51
+    tariff.feedin_deduction_c = 0.3
+    assert compute_feedin_c_kwh(-2.51, tariff) == -2.81
+
+
+async def test_missed_quarter_moves_energy_to_next_slot_and_preserves_original(controller):
+    c = controller
+    c.settings.smart.planner_departure_time = "08:00"
+    c.settings.charger.max_current_a = 13
+    c.settings.charger.driver = ChargerDriverType.OCPP
+    driver = c.ocpp_driver = AsyncMock()
+    driver.name = "ocpp"
+    driver.get_state.return_value = plugged()
+    driver.get_diagnostics = lambda: {}
+    c._price_slots = _make_slots(NOW, [2, 4, 6, 8, 10, 12])
+    first = await c.run_once()
+    assert first.plan.amps_by_slot == {NOW: 13}
+    c.clock.advance(900)
+    second = await c.run_once()
+    assert second.plan.amps_by_slot == {NOW + timedelta(minutes=15): 13}
+    assert second.schedule_change == "later"
+    assert second.active_session.forecast == first.active_session.forecast
+    assert second.plan.estimated_finish_at == first.plan.estimated_finish_at + timedelta(minutes=15)

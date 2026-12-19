@@ -326,3 +326,39 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert client.get("/api/home-assistant").json()["state"]["mode"] == "off"
     assert len(keys) == 2 and keys[0] == keys[1]
     assert (tmp_path / "integration.key").stat().st_mode & 0o077 == 0
+
+
+async def test_calendar_periods_and_distance_costs() -> None:
+    from datetime import UTC, datetime, timedelta
+
+    from app.db.database import Database
+    from app.db.models import ChargingSessionRow
+    from app.db.repository import Repository, session_period_start
+
+    tz = "Europe/Helsinki"
+    now = datetime(2026, 12, 14, 12, tzinfo=UTC)
+    since = session_period_start("week", now, tz)
+    assert since == session_period_start("day", now, tz) == datetime(2026, 12, 13, 22, tzinfo=UTC)
+    assert session_period_start("month", now, tz) == datetime(2026, 11, 30, 22, tzinfo=UTC)
+    assert session_period_start("year", now, tz) == datetime(2025, 12, 31, 22, tzinfo=UTC)
+    db = Database(":memory:")
+    await db.init()
+    repo = Repository(db)
+    try:
+        async with db.session_factory() as session:
+            for i, (car, meter, cost) in enumerate([
+                ("a", 900, 12), ("a", 1000, 3), ("b", 50, 20), ("a", None, 2), ("a", 1250, 50)
+            ]):
+                session.add(ChargingSessionRow(
+                    started_at=now - timedelta(hours=15 - i), vehicle_id=car, driver="mock",
+                    odometer_km=meter, total_cost=cost, total_kwh=20, grid_kwh=20, mode_at_start="smart",
+                ))
+            await session.commit()
+        a, b = await repo.vehicle_costs(since, None)
+        assert a["cost_per_100km"] == 2 and a["distance_km"] == 250
+        assert b["cost_per_100km"] is None
+        assert (await repo.vehicle_costs(since, "b")) == [b]
+        chart = await repo.get_session_chart_series("day", "a", now, tz)
+        assert [r["label"] for r in chart] == ["00:00", "02:00", "03:00"]
+    finally:
+        await db.close()

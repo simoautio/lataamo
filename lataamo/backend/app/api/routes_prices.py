@@ -120,6 +120,10 @@ async def get_prices(request: Request) -> dict:
         "currency": settings.tariff.currency,
         "timezone": settings.site.timezone,
         "price_source": settings.tariff.price_source,
+        "tariff": settings.tariff.model_dump(include={
+            "vat_percent", "supplier_margin_c", "electricity_tax_c", "feedin_mode",
+            "feedin_deduction_c", "feedin_includes_vat",
+        }),
         "solar_forecast_enabled": settings.smart.solar_forecast_enabled,
         "solar_accuracy": controller.profiles.solar_accuracy,
         "today_solar_kwh": round(today_solar_kwh, 1),

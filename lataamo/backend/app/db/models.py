@@ -49,6 +49,7 @@ class ChargingSessionRow(Base):
     grid_kwh: Mapped[float] = mapped_column(Float, default=0.0)
     total_cost: Mapped[float] = mapped_column(Float, default=0.0)
     planned_grid_cost: Mapped[float | None] = mapped_column(Float)
+    forecast_json: Mapped[str | None] = mapped_column(Text)
     planned_kwh: Mapped[float | None] = mapped_column(Float)
     baseline_immediate_cost: Mapped[float] = mapped_column(Float, default=0.0)
 

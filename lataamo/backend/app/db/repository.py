@@ -86,10 +86,23 @@ def _row_to_session_summary(row: ChargingSessionRow) -> SessionSummary:
         total_cost=round(row.total_cost, 3),
         planned_grid_cost=row.planned_grid_cost,
         planned_kwh=row.planned_kwh,
+        forecast=json.loads(row.forecast_json or "[]"),
         avg_price_c_kwh=round(avg_price, 2),
         baseline_immediate_cost=round(row.baseline_immediate_cost, 3),
         estimated_savings=round(savings, 3),
     )
+
+
+def session_period_start(period: str, now: datetime, tz: str) -> datetime | None:
+    local = now.astimezone(ZoneInfo(tz)).replace(hour=0, minute=0, second=0, microsecond=0)
+    return {
+        "day": local,
+        "week": local - timedelta(days=local.weekday()),
+        "month": local.replace(day=1),
+        "year": local.replace(month=1, day=1),
+        "30d": now - timedelta(days=30),
+        "365d": now - timedelta(days=365),
+    }.get(period)
 
 
 def _summarize(
@@ -350,6 +363,7 @@ class Repository:
                     if row.total_kwh == 0:
                         row.planned_grid_cost = None
                         row.planned_kwh = None
+                        row.forecast_json = None
                 row.vehicle_id = vehicle_id
             if vehicle_name is not None:
                 row.vehicle_name = vehicle_name
@@ -362,13 +376,14 @@ class Repository:
             return _row_to_session_summary(row)
 
     async def record_session_forecast(
-        self, session_id: int, grid_cost: float, kwh: float
+        self, session_id: int, grid_cost: float, kwh: float, forecast: list | None = None
     ) -> SessionSummary:
         async with self.db.session_factory() as session:
             row = await session.get_one(ChargingSessionRow, session_id)
             if row.planned_grid_cost is None and row.total_kwh == 0 and row.status == "active":
                 row.planned_grid_cost = grid_cost
                 row.planned_kwh = kwh
+                row.forecast_json = json.dumps(forecast or [])
                 await session.commit()
             return _row_to_session_summary(row)
 
@@ -516,6 +531,40 @@ class Repository:
             "total": await self.get_lifetime_stats(),
         }
 
+    async def vehicle_costs(self, since: datetime | None, vehicle_id: str | None) -> list[dict]:
+        c = ChargingSessionRow
+        query = select(c.vehicle_id, c.vehicle_name, c.odometer_km, c.total_cost, c.total_kwh,
+                       c.solar_kwh, c.grid_kwh, c.baseline_immediate_cost).order_by(c.started_at, c.id)
+        if since:
+            query = query.where(c.started_at >= _ensure_utc(since))
+        if vehicle_id:
+            query = query.where(c.vehicle_id == vehicle_id)
+        async with self.db.session_factory() as session:
+            rows = (await session.execute(query)).all()
+        groups = defaultdict(list)
+        for row in rows:
+            groups[row.vehicle_id].append(row)
+        result = []
+        for key, items in groups.items():
+            first = last = None
+            for i, item in enumerate(items):
+                if not key or key == "guest" or item.odometer_km is None or item.odometer_km < 0:
+                    continue
+                if last is None or item.odometer_km < items[last].odometer_km:
+                    first = i
+                last = i
+            km = cost = None
+            if first is not None and last is not None:
+                km = items[last].odometer_km - items[first].odometer_km
+                if km > 0:
+                    cost = round(sum(s.total_cost for s in items[first:last]) * 100 / km, 2)
+            totals = _summarize(len(items), *(sum(getattr(s, col) for s in items) for col in (
+                "total_kwh", "solar_kwh", "grid_kwh", "total_cost", "baseline_immediate_cost"
+            )))
+            result.append(dict(vehicle_id=key, vehicle_name=items[-1].vehicle_name, distance_km=km,
+                               cost_per_100km=cost, **totals))
+        return result
+
     async def get_session_chart_series(
         self,
         period: str = "30d",
@@ -525,22 +574,26 @@ class Repository:
     ) -> list[dict[str, Any]]:
         now = now_utc or datetime.now(UTC)
         zone = ZoneInfo(tz)
-        if period == "30d":
-            since = now - timedelta(days=30)
+        since = session_period_start(period, now, tz)
+        bucket_fmt = "%Y-%m"
+        if period == "day":
+            bucket_fmt = "%H:00"
+        elif period in ("week", "month", "30d"):
             bucket_fmt = "%Y-%m-%d"
-        elif period == "365d":
-            since = now - timedelta(days=365)
-            bucket_fmt = "%Y-%m"
-        else:
-            since = None
-            bucket_fmt = "%Y-%m"
-
-        sessions = await self.list_sessions(limit=5000, since_utc=since, vehicle_id=vehicle_id)
+        c = ChargingSessionRow
+        query = select(c.started_at, c.solar_kwh, c.grid_kwh, c.total_cost,
+                       (c.baseline_immediate_cost - c.total_cost).label("estimated_savings"))
+        if since:
+            query = query.where(c.started_at >= _ensure_utc(since))
+        if vehicle_id:
+            query = query.where(c.vehicle_id == vehicle_id)
+        async with self.db.session_factory() as session:
+            sessions = (await session.execute(query)).all()
         buckets: dict[str, dict[str, float]] = defaultdict(
             lambda: {"solar_kwh": 0.0, "grid_kwh": 0.0, "total_cost": 0.0, "savings": 0.0}
         )
         for s in sessions:
-            key = s.started_at.astimezone(zone).strftime(bucket_fmt)
+            key = _ensure_utc(s.started_at).astimezone(zone).strftime(bucket_fmt)
             buckets[key]["solar_kwh"] += s.solar_kwh
             buckets[key]["grid_kwh"] += s.grid_kwh
             buckets[key]["total_cost"] += s.total_cost

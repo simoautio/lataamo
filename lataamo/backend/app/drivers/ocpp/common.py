@@ -292,6 +292,9 @@ class Station:
             if timed_out:
                 return
 
+        if self.settings.charger.solar_phase_switch and hasattr(self, "probe_phase_switch"):
+            await self.commands.submit("phase-switch", self.probe_phase_switch)
+
     @on("Heartbeat")
     async def heartbeat(self, **kwargs):
         self.touch("Heartbeat")
@@ -361,6 +364,7 @@ class Station:
             s.meter_start_wh = None
             s.last_meter_at = None
             s.offered_current_a = 0
+            s.requested_phases = None
             s.active_phases = self.settings.charger.default_phases
             s.meter_stale = False
             self.draw_since = None
@@ -512,6 +516,14 @@ class Station:
 
     def build_charger_state(self, default_phases):
         self.check_meter()
+        # A station may accept a profile but keep drawing on multiple phases.
+        if self.state.requested_phases == 1:
+            currents = self.state.phase_currents_a or ()
+            max_w = self.settings.charger.max_current_a * self.settings.site.nominal_voltage_v
+            above_single_phase = self.state.power_w > 1.5 * max_w
+            if sum(a > 0.5 for a in currents) > 1 or above_single_phase:
+                self.state.phase_switch_supported = False
+                self.state.active_phases = default_phases
         s = self.state.model_copy()
         s.waiting_for_power_s = self.commands.waiting_seconds()
         s.profile_retried = self.commands.profile_retried
@@ -527,9 +539,9 @@ class Station:
             s.offered_current_a = s.acknowledged_current_a or 0
         return s
 
-    async def apply_current_limit(self, amps, urgent=False):
+    async def apply_current_limit(self, amps, urgent=False, phases=None):
         self.check_meter()
-        return await self.commands.limit(amps, urgent)
+        return await self.commands.limit(amps, urgent, phases=phases)
 
     async def run_diagnostic_command(self, action):
         c = self.commands

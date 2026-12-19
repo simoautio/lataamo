@@ -110,7 +110,7 @@ async def exercise(hass, url, token):
             key,
             entry.runtime_data.data["state"][key],
         )
-    assert hass.states.get(ids["mode"]).attributes["options"] == ["off", "pv", "min_pv", "smart", "now"]
+    assert hass.states.get(ids["mode"]).attributes["options"] == ["off", "pv", "schedule", "smart", "now"]
     assert await hass.config_entries.async_unload(entry.entry_id)
     print(
         f"Home Assistant loaded {len(ids)} entities, exercised {len(controls)} controls and unloaded."

@@ -170,7 +170,7 @@ class Commands:
                 return ok
             await asyncio.sleep(0.25)
 
-    async def limit(self, amps, urgent=False):
+    async def limit(self, amps, urgent=False, phases=None):
         h = self.handler
         state = h.state
         config = h.settings.charger
@@ -199,7 +199,21 @@ class Commands:
             and f"limit-{self.generation}" in self.pending
         ):
             return False
-        if previous != target:
+        phase_change = target and phases != state.requested_phases
+        switching = phases != (state.requested_phases or state.active_phases)
+
+        def phase_allowed():
+            return phases is None or (
+                phases in (1, 3) and state.solar_switch_enabled(h.settings)
+                and (not switching or state.at_rest())
+            )
+
+        if target and not phase_allowed():
+            return False
+        if phase_change:
+            state.requested_phases = phases
+            state.acknowledged_current_a = None
+        if previous != target or phase_change:
             self.reset_wait()
             self.generation += 1
         state.requested_current_a = target
@@ -213,7 +227,7 @@ class Commands:
             reduction = True
 
         def valid():
-            return generation == self.generation and (not target or not h.check_meter())
+            return generation == self.generation and (not target or (phase_allowed() and not h.check_meter()))
 
         async def apply():
             if not valid():
@@ -268,7 +282,8 @@ class Commands:
                 and now - self.ack_at < h.settings.control.min_profile_interval_s
             ):
                 return True
-            auto_start = config.ocpp_auto_start
+            # For a phase change the new profile must precede remote start.
+            auto_start = config.ocpp_auto_start and not (phases and switching)
             if start and auto_start and now >= self.start_until:
                 # An unlock must not depend on the current limit being accepted first: a
                 # charger that waits for authorization rejects the limit until it starts.
@@ -297,14 +312,21 @@ class Commands:
                     ok = await self.stop(tx, valid)
             if not ok:
                 self.uncertain = True
+                if phases and generation == self.generation:
+                    # Do not retry a refused phase profile as an ordinary start.
+                    state.phase_switch_supported = False
+                    state.requested_phases = None
+                    state.active_phases = config.default_phases
                 return False
+            # The station can resume drawing before its acknowledgement arrives.
+            # Only sending the phase profile requires it to be at rest.
             if state.transaction_id == profile_tx:
                 state.acknowledged_current_a = target
                 self.uncertain = False
                 self.ack_at = monotonic()
                 if target and state.status == Status.SUSPENDED_EVSE and state.power_w == 0:
                     self.wait_since = self.ack_at
-            if not valid():
+            if generation != self.generation or (target and h.check_meter()):
                 return False
             if start and not auto_start and state.transaction_id is None and monotonic() >= self.start_until:
                 self.start_until = monotonic() + 60

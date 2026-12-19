@@ -41,7 +41,7 @@ def test_min_soc_emergency_and_limit_soc_cutoff() -> None:
     clock = ManualClock(datetime(2026, 12, 12, 18, 0, tzinfo=UTC))
     sm = ControlStateMachine()
     settings = AppSettings()
-    settings.smart.active_mode = ChargeMode.PV  # No solar at night!
+    settings.smart.active_mode = ChargeMode.SMART  # No solar at night!
     veh = settings.get_active_vehicle()
     veh.min_soc_pct = 25
     veh.limit_soc_pct = 80
@@ -73,7 +73,7 @@ def test_home_battery_priority_and_boost() -> None:
     clock = ManualClock(datetime(2026, 6, 15, 11, 0, tzinfo=UTC))
     sm = ControlStateMachine()
     settings = AppSettings()
-    settings.smart.active_mode = ChargeMode.PV
+    settings.smart.active_mode = ChargeMode.SMART
     settings.control.enable_delay_s = 0
     settings.battery.enabled = True
     settings.battery.priority_soc_pct = 60
@@ -243,7 +243,7 @@ def test_battery_buffer_start_soc_hysteresis() -> None:
     clock = ManualClock(datetime(2026, 6, 15, 19, 0, tzinfo=UTC))
     sm = ControlStateMachine()
     settings = AppSettings()
-    settings.smart.active_mode = ChargeMode.PV
+    settings.smart.active_mode = ChargeMode.SMART
     settings.battery.enabled = True
     settings.battery.buffer_soc_pct = 80
     settings.battery.buffer_start_soc_pct = 90

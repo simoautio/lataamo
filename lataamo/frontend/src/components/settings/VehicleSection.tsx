@@ -7,7 +7,7 @@ import { VEHICLE_ICONS, VehicleIcon } from "../VehicleIcon";
 import { Advanced, Field, inputCls } from "./Field";
 import type { ChargeMode, HaEntityItem, VehicleProfile } from "../../types/api";
 
-const MODES: ChargeMode[] = ["off", "pv", "min_pv", "smart", "now"];
+const MODES: ChargeMode[] = ["off", "pv", "schedule", "smart", "now"];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
 
 export function newVehicle(name: string): VehicleProfile {

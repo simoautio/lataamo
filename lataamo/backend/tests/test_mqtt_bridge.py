@@ -37,7 +37,7 @@ def test_mqtt_discovery_payloads_cover_controls_and_sensors() -> None:
 
     mode_cfg = payloads["homeassistant/select/lataamo/mode/config"]
     assert mode_cfg["command_topic"] == "lataamo/set/mode"
-    assert set(mode_cfg["options"]) == {"off", "pv", "min_pv", "smart", "now"}
+    assert set(mode_cfg["options"]) == {"off", "pv", "schedule", "smart", "now"}
     assert mode_cfg["availability_topic"] == "lataamo/availability"
 
 

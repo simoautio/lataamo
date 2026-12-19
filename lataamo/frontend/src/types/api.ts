@@ -1,4 +1,4 @@
-export type ChargeMode = "off" | "pv" | "min_pv" | "smart" | "now";
+export type ChargeMode = "off" | "pv" | "schedule" | "smart" | "now";
 
 export type ControlState =
   | "disconnected"
@@ -60,6 +60,8 @@ export interface HomeBatterySettings {
   discharge_lock_entity: string;
   grid_charge_lock: boolean;
 }
+
+export interface ChargingWindow { weekdays: number[]; start: string; end: string }
 
 export interface PriceSlot {
   slot_start: string;
@@ -123,6 +125,8 @@ export interface ChargerState {
   power_w: number;
   phase_currents_a: [number, number, number] | null;
   active_phases: number;
+  phase_switch_supported?: boolean | null;
+  requested_phases?: 1 | 3 | null;
   offered_current_a: number;
   energy_session_wh: number;
   meter_total_wh: number;
@@ -320,6 +324,7 @@ export interface LiveSnapshot {
   control_state: ControlState;
   target_current_a: number;
   pv_surplus_a: number;
+  pv_surplus_w: number;
   reason: string;
   reason_code: string;
   reason_params: Record<string, string | number | boolean | null>;
@@ -467,6 +472,7 @@ export interface AppSettings {
     min_current_a: number;
     max_current_a: number;
     default_phases: number;
+    solar_phase_switch: boolean;
     phases_configured?: 0 | 1 | 3;
     ocpp_charge_point_id: string;
     ocpp_protocol: "auto" | "ocpp1.6" | "ocpp2.0.1" | "ocpp2.1";
@@ -493,6 +499,7 @@ export interface AppSettings {
   smart: {
     shadow_mode: boolean;
     active_mode: ChargeMode;
+    schedule: ChargingWindow[];
     guest_plan_enabled: boolean;
     guest_hours: number;
     guest_departure_time: string;

@@ -121,7 +121,7 @@ def test_unmetered_charger_stops_at_plan_target(driver):
     assert decision.pv_surplus_a == 0
 
 
-@pytest.mark.parametrize("mode", [ChargeMode.NOW, ChargeMode.MIN_PV, ChargeMode.PV])
+@pytest.mark.parametrize("mode", [ChargeMode.NOW, ChargeMode.SCHEDULE, ChargeMode.PV])
 def test_preview_does_not_raise_vehicle_limit(mode):
     cfg = planned()
     cfg.smart.active_mode = mode

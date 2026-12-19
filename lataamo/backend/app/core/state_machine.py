@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 from datetime import datetime
 from typing import Any, Literal
+from zoneinfo import ZoneInfo
 
 from app.core.models import (
     AppSettings,
@@ -23,7 +24,7 @@ from app.core.planner import floor_to_slot
 class ControlStateMachine:
     """
     Deterministic evcc-parity EV charging state machine:
-    - Modes: Off, PV, Min+PV, Smart, Now
+    - Modes: Off, PV, Schedule, Smart, Now
     - Per-vehicle Min SoC (emergency floor) & Limit SoC / Limit kWh cutoff
     - Home Battery coordination (priority SoC, buffer SoC, Battery Boost)
     - Negative feed-in price protection
@@ -36,8 +37,9 @@ class ControlStateMachine:
         self._enable_since: datetime | None = None
         self._disable_since: datetime | None = None
         self._buffer_start_active: bool = False
+        self._three_phase_since: datetime | None = None
         self._last_charge_source: Literal[
-            "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+            "none", "pv", "price", "co2", "now", "schedule", "min_soc", "battery_boost", "precondition"
         ] = "none"
 
     def reset_timers(self) -> None:
@@ -87,7 +89,18 @@ class ControlStateMachine:
             return 0.0
         voltage = settings.site.nominal_voltage_v
         active_phases = self._effective_phases(settings, charger)
-        available_w = charger.power_w - telemetry.grid_power_w + settings.control.residual_grid_w
+        solar_only = settings.smart.active_mode == ChargeMode.PV
+        if solar_only and not simulated_grid and (not telemetry.ha_connected or telemetry.grid_import_only):
+            return 0.0
+        reserve = settings.control.residual_grid_w
+        available_w = charger.power_w - telemetry.grid_power_w + (min(0, reserve) if solar_only else reserve)
+        if solar_only:
+            # Never treat battery discharge or energy imported to charge it as PV.
+            if settings.battery.enabled:
+                available_w -= max(0, telemetry.battery_power_w)
+            if telemetry.solar_valid:
+                available_w = min(available_w, telemetry.solar_power_w)
+            return max(0, available_w) / (voltage * active_phases)
 
         bat = settings.battery
         if bat.enabled and telemetry.battery_soc_pct is not None:
@@ -124,13 +137,19 @@ class ControlStateMachine:
         vehicle = settings.get_active_vehicle()
         limit_a = self.charge_limit_a(settings)
         pv_surplus_a = self.compute_pv_surplus_a(settings, telemetry, charger)
-        pv_start_threshold_a = min_a * (settings.control.min_solar_share_pct / 100.0)
+        watts = pv_surplus_a * self._effective_phases(settings, charger) * settings.site.nominal_voltage_v
+        solar_only = mode == ChargeMode.PV
+        pv_start_threshold_a = min_a if solar_only else min_a * (settings.control.min_solar_share_pct / 100.0)
+        if not solar_only or not charger.vehicle_plugged or watts < 3 * min_a * settings.site.nominal_voltage_v:
+            self._three_phase_since = None
         pv_enough = pv_surplus_a >= pv_start_threshold_a - 1e-6
         threshold_display = (
             int(pv_start_threshold_a)
             if abs(pv_start_threshold_a - round(pv_start_threshold_a)) < 1e-6
             else round(pv_start_threshold_a, 1)
         )
+
+        requested = None
 
         def make_decision(
             next_state: ControlState,
@@ -140,7 +159,7 @@ class ControlStateMachine:
             reason_params: dict[str, Any] | None = None,
             urgent: bool = False,
             source: Literal[
-                "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+                "none", "pv", "price", "co2", "now", "schedule", "min_soc", "battery_boost", "precondition"
             ] = "none",
             countdown_s: int = 0,
         ) -> ControlDecision:
@@ -154,12 +173,14 @@ class ControlStateMachine:
                 state=next_state,
                 previous_state=prev_state,
                 target_current_a=target_a,
+                pv_surplus_w=round(watts, 1),
                 pv_surplus_a=round(pv_surplus_a, 2),
                 reason=reason,
                 reason_code=reason_code,
                 reason_params=reason_params or {},
                 urgent=urgent,
                 charge_source=source,
+                solar_phases=requested if target_a and source == "pv" else None,
                 enable_timer_s=round(self._elapsed(self._enable_since, now), 1),
                 disable_timer_s=round(self._elapsed(self._disable_since, now), 1),
                 countdown_s=max(0, countdown_s),
@@ -246,11 +267,20 @@ class ControlStateMachine:
         ha = settings.home_assistant
         import_only = ha.grid_meter_mode == "split" and telemetry.grid_import_only
         net_stale = telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
+        if mode == ChargeMode.SCHEDULE:
+            self.reset_timers()
+            local = now.astimezone(ZoneInfo(settings.site.timezone))
+            if not any(window.includes(local) for window in settings.smart.schedule):
+                return make_decision(
+                    ControlState.CONNECTED_STANDBY, 0, "Outside charging schedule",
+                    "standby_schedule" if settings.smart.schedule else "schedule_empty",
+                    urgent=charger.offered_current_a > 0,
+                )
         if ha.grid_entities and (not ha.enabled or (net_stale and not import_only)):
             self.reset_timers()
             failsafe_a = (
                 min(limit_a, settings.site.failsafe_current_a)
-                if settings.home_assistant.enabled
+                if settings.home_assistant.enabled and not solar_only
                 else 0
             )
             if 0 < failsafe_a < min_a:
@@ -264,6 +294,14 @@ class ControlStateMachine:
                 urgent=True,
             )
 
+        if mode == ChargeMode.SCHEDULE:
+            return make_decision(
+                ControlState.VEHICLE_FULL if charger.status == ChargerHardwareStatus.SUSPENDED_EV
+                else ControlState.CHARGING,
+                limit_a, f"Scheduled charging at {limit_a}A", "charging_schedule",
+                {"amps": limit_a}, source="schedule",
+            )
+
         # Update home battery buffer-start hysteresis (evcc bufferStartSoc)
         bat = settings.battery
         if bat.enabled and telemetry.battery_soc_pct is not None and bat.buffer_start_soc_pct > 0:
@@ -274,19 +312,20 @@ class ControlStateMachine:
         else:
             self._buffer_start_active = False
 
-        # 6. Determine immediate charging triggers (Min SoC, Preconditioning, Plan, Battery Boost/Buffer, Now, Min+PV, Smart price/CO2/negative feed-in)
+        # 6. Determine immediate charging triggers (Min SoC, Preconditioning, Plan, Battery Boost/Buffer, Now, Schedule, Smart price/CO2/negative feed-in)
         immediate_wanted = False
         immediate_source: Literal[
-            "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+            "none", "pv", "price", "co2", "now", "schedule", "min_soc", "battery_boost", "precondition"
         ] = "none"
         immediate_reason = ""
         immediate_code = "charging_now"
         immediate_params: dict[str, Any] = {"amps": limit_a}
         immediate_target_a = limit_a
 
-        # 6a. Min SoC emergency floor (highest priority when mode != OFF)
+        # Only Smart/Now may override a solar shortfall to reach the minimum SoC.
         if (
-            telemetry.vehicle_soc_pct is not None
+            not solar_only
+            and telemetry.vehicle_soc_pct is not None
             and vehicle.min_soc_pct > 0
             and telemetry.vehicle_soc_pct < vehicle.min_soc_pct
         ):
@@ -352,7 +391,8 @@ class ControlStateMachine:
                 immediate_reason = f"Departure plan at {immediate_target_a}A"
         # 6b. Home Battery Boost override
         elif (
-            settings.battery.enabled
+            not solar_only
+            and settings.battery.enabled
             and settings.battery.boost_active
             and telemetry.battery_soc_pct is not None
             and telemetry.battery_soc_pct > settings.battery.boost_min_soc_pct
@@ -373,16 +413,6 @@ class ControlStateMachine:
             immediate_code = "charging_now"
             immediate_params = {"amps": limit_a}
             immediate_reason = f"Fast mode (Now) at {limit_a}A"
-        elif mode == ChargeMode.MIN_PV:
-            immediate_wanted = True
-            immediate_source = "min_pv"
-            desired_a = max(min_a, math.floor(pv_surplus_a))
-            immediate_target_a = min(desired_a, limit_a)
-            immediate_code = "charging_min_pv"
-            immediate_params = {"amps": immediate_target_a, "pv_a": round(pv_surplus_a, 1)}
-            immediate_reason = (
-                f"Min+PV charging at {immediate_target_a}A (PV surplus {pv_surplus_a:.1f}A)"
-            )
         elif mode == ChargeMode.SMART:
             neg_feedin_hit = (
                 settings.tariff.smart_feedin_negative_price
@@ -411,18 +441,6 @@ class ControlStateMachine:
                     "amps": immediate_target_a,
                 }
                 immediate_reason = f"Home battery buffer start active at {immediate_target_a}A"
-        elif mode == ChargeMode.PV and self._buffer_start_active and telemetry.battery_soc_pct is not None:
-            immediate_wanted = True
-            immediate_source = "battery_boost"
-            immediate_target_a = min(limit_a, max(min_a, math.floor(pv_surplus_a)))
-            immediate_code = "charging_battery_buffer"
-            immediate_params = {
-                "battery_soc": round(telemetry.battery_soc_pct, 0),
-                "buffer_soc": bat.buffer_soc_pct,
-                "amps": immediate_target_a,
-            }
-            immediate_reason = f"Home battery buffer start active at {immediate_target_a}A"
-
         # 8. Execute immediate modes
         if immediate_wanted:
             self._enable_since = None
@@ -451,12 +469,40 @@ class ControlStateMachine:
             )
 
         # Never extend a solar session on unverified export during the usual cloud delay.
-        if import_only:
+        if import_only and not solar_only:
             self.reset_timers()
             return make_decision(
                 ControlState.CONNECTED_STANDBY, 0, "Waiting for confirmed solar surplus", "standby",
                 urgent=charger.offered_current_a > 0,
             )
+
+        if solar_only:
+            phases = self._effective_phases(settings, charger)
+            if not charger.solar_switch_enabled(settings):
+                self._three_phase_since = None
+            else:
+                # The station owns phase switching. Request changes only at rest.
+                enough_for_three = watts >= 3 * min_a * settings.site.nominal_voltage_v
+                current = charger.requested_phases or phases
+                if current == 1 and enough_for_three:
+                    self._three_phase_since = self._three_phase_since or now
+                else:
+                    self._three_phase_since = None
+                upgrade = self._elapsed(self._three_phase_since, now) >= 120
+                requested = 3 if enough_for_three and (current != 1 or upgrade) else 1
+                if (requested != current and watts >= min_a * settings.site.nominal_voltage_v
+                        and not charger.at_rest()):
+                    self.reset_timers()
+                    return make_decision(ControlState.CONNECTED_STANDBY, 0, "Waiting for zero current",
+                                         "phase_pause", urgent=True)
+                pv_surplus_a = watts / (requested * settings.site.nominal_voltage_v)
+                pv_enough = pv_surplus_a >= min_a
+            if not pv_enough:
+                self.reset_timers()
+                return make_decision(
+                    ControlState.CONNECTED_STANDBY, 0, "Waiting for solar surplus", "standby_pv",
+                    {"pv_a": round(pv_surplus_a, 1), "min_a": min_a}, urgent=charger.offered_current_a > 0,
+                )
 
         # 9. PV Surplus logic (used by PV mode and Smart mode outside cheap slots)
         pv_amps = math.floor(pv_surplus_a)
@@ -464,7 +510,7 @@ class ControlStateMachine:
             ControlState.CHARGING,
             ControlState.DISABLE_PENDING,
             ControlState.VEHICLE_FULL,
-        )
+        ) and (not solar_only or self._last_charge_source == "pv")
 
         # Exit price/CO2 slot immediately when it ends at night (avoid 180s peak grid draw)
         if was_charging and self._last_charge_source in ("price", "co2", "precondition") and not pv_enough:
@@ -488,7 +534,7 @@ class ControlStateMachine:
                         "vehicle_full",
                         source="pv",
                     )
-                urgent = target_a < charger.offered_current_a and target_a == limit_a
+                urgent = target_a < charger.offered_current_a and (solar_only or target_a == limit_a)
                 return make_decision(
                     ControlState.CHARGING,
                     target_a,

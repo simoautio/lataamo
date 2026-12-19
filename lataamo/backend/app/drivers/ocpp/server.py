@@ -217,9 +217,9 @@ class OcppChargerDriver(ChargerDriver):
             )
         return handler.build_charger_state(charger.default_phases)
 
-    async def set_current_limit(self, amps: int, urgent: bool = False) -> bool:
+    async def set_current_limit(self, amps: int, urgent: bool = False, phases=None) -> bool:
         handler = self._active_handler()
-        return await handler.apply_current_limit(amps, urgent) if handler else False
+        return await handler.apply_current_limit(amps, urgent, phases=phases) if handler else False
 
     async def run_diagnostic_command(self, action: str) -> dict[str, Any]:
         handler = self._active_handler()

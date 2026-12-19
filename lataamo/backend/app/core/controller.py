@@ -409,6 +409,7 @@ class ChargingController:
                 old_charger.driver != new_settings.charger.driver
                 and new_settings.charger.driver == ChargerDriverType.OCPP
             )
+            or old_charger.solar_phase_switch != new_settings.charger.solar_phase_switch
             or old_charger.ocpp_meter_interval_s != new_settings.charger.ocpp_meter_interval_s
         ):
             reconfigure = getattr(self.ocpp_driver, "reconfigure", None)
@@ -1079,7 +1080,8 @@ class ChargingController:
                     self._efficiency = estimate_efficiency(self.settings, history)
                 self._profile_hour = profile_hour
             plan: ChargePlan | None = None
-            if resolve_active_goal(now, self.settings) is not None:
+            if (self.settings.smart.active_mode not in (ChargeMode.PV, ChargeMode.SCHEDULE)
+                    and resolve_active_goal(now, self.settings) is not None):
                 plan = self._plan(now, self.settings, telemetry, charger, session_kwh)
                 previous = self._last_snapshot.plan if self._last_snapshot else None
                 if not previous or previous.departure_at != plan.departure_at:
@@ -1120,7 +1122,7 @@ class ChargingController:
                     and battery.enabled
                     and battery.grid_charge_lock
                     and bool(battery.discharge_lock_entity)
-                    and decision.charge_source in ("price", "co2", "precondition")
+                    and decision.charge_source in ("price", "co2", "precondition", "schedule")
                     and decision.target_current_a > 0
                 )
                 if not await self._battery_lock(lock):
@@ -1136,7 +1138,8 @@ class ChargingController:
                 if charger.connected:
                     try:
                         accepted = await driver.set_current_limit(
-                            decision.target_current_a, urgent=decision.urgent
+                            decision.target_current_a, urgent=decision.urgent,
+                            **({"phases": decision.solar_phases} if decision.solar_phases else {}),
                         )
                     except Exception:
                         logger.exception("Charger command failed")
@@ -1257,6 +1260,7 @@ class ChargingController:
                 mode=self.settings.smart.active_mode,
                 control_state=decision.state,
                 target_current_a=decision.target_current_a,
+                pv_surplus_w=decision.pv_surplus_w,
                 pv_surplus_a=decision.pv_surplus_a,
                 reason=decision.reason,
                 reason_code=decision.reason_code,

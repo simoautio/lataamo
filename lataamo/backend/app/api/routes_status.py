@@ -11,6 +11,7 @@ from pydantic import BaseModel, Field
 from app.core.log_buffer import memory_log_handler
 from app.core.models import (
     ChargeMode,
+    ChargingWindow,
     LiveSnapshot,
     PlannerTargetType,
     PlanPreview,
@@ -22,6 +23,10 @@ from app.core.replay import replay
 from app.integrations.mqtt_bridge import build_discovery_payloads, build_state_payload
 
 router = APIRouter(prefix="/api", tags=["status"])
+
+
+class ScheduleRequest(BaseModel):
+    windows: list[ChargingWindow] = Field(max_length=28)
 
 
 class ModeUpdateRequest(BaseModel):
@@ -124,6 +129,15 @@ async def home_assistant(request: Request) -> dict:
         _, platform, _, key, _ = topic.rsplit("/", 4)
         entities[key] = {"platform": platform, **{k: config[k] for k in fields if k in config}}
     return {"version": request.app.version, "entities": entities, "state": build_state_payload(snapshot, settings)}
+
+
+@router.put("/schedule", response_model=LiveSnapshot)
+async def set_schedule(body: ScheduleRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    updated = controller.settings.model_copy(deep=True)
+    updated.smart.schedule = body.windows
+    await controller.update_settings(updated)
+    return await controller.run_once()
 
 
 @router.post("/mode", response_model=LiveSnapshot)

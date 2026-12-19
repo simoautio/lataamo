@@ -7,8 +7,10 @@ from app.core.models import (
     AppSettings,
     ChargeMode,
     ChargePlan,
+    ChargerDriverType,
     ChargerHardwareStatus,
     ChargerState,
+    ChargingWindow,
     ControlState,
     PriceSlot,
     SiteTelemetry,
@@ -50,7 +52,7 @@ def _charger(
 def test_pv_enable_and_disable_hysteresis() -> None:
     clock = ManualClock(datetime(2026, 6, 15, 10, 0, tzinfo=UTC))
     sm = ControlStateMachine()
-    settings = _base_settings(ChargeMode.PV)
+    settings = _base_settings(ChargeMode.SMART)
 
     # Surplus = 5000W export (~7.2A on 3P 230V) -> enters ENABLE_PENDING, still 0A
     tel_surplus = SiteTelemetry(timestamp=clock.now(), grid_power_w=-5000.0, solar_power_w=6000.0, house_power_w=1000.0)
@@ -218,7 +220,7 @@ def test_partial_solar_charging_with_min_solar_share() -> None:
     """3-phase 6A (4.14 kW) starts at 6A when 4 kW array leaves 3.2 kW surplus and share=60%."""
     clock = ManualClock(datetime(2026, 6, 15, 12, 0, tzinfo=UTC))
     sm = ControlStateMachine()
-    settings = _base_settings(ChargeMode.PV)
+    settings = _base_settings(ChargeMode.SMART)
     settings.control.min_solar_share_pct = 60  # 6A * 60% = 3.6A (~2.48 kW)
 
     # 3200 W export (~4.64 A): below 6A pure solar, but above 3.6A (60%)
@@ -269,7 +271,7 @@ def test_partial_solar_charging_with_min_solar_share() -> None:
     assert d6.target_current_a == 0
     assert d6.reason_code == "pv_paused_deficit"
 
-    # Next tick in standby reports the effective 3.6A threshold; nighttime (0W solar) never starts
+    # Nighttime (0W solar) never starts
     tel_night = SiteTelemetry(
         timestamp=clock.now(), grid_power_w=800.0, solar_power_w=0.0, house_power_w=800.0
     )
@@ -277,8 +279,7 @@ def test_partial_solar_charging_with_min_solar_share() -> None:
     d7 = sm.evaluate(clock.now(), settings, tel_night, _charger())
     assert d7.state == ControlState.CONNECTED_STANDBY
     assert d7.target_current_a == 0
-    assert d7.reason_code == "standby_pv"
-    assert d7.reason_params["min_a"] == 3.6
+    assert d7.reason_code == "standby_smart_waiting"
 
 
 def test_negative_feedin_uses_min_solar_share() -> None:
@@ -303,3 +304,96 @@ def test_negative_feedin_uses_min_solar_share() -> None:
     assert d.state == ControlState.CHARGING
     assert d.target_current_a == 6
     assert d.reason_code == "charging_negative_feedin"
+
+
+def test_local_schedule_and_overnight_boundaries():
+    s = _base_settings(ChargeMode.SCHEDULE)
+    s.site.timezone = "Europe/Helsinki"
+    s.charger.max_current_a = 13
+    s.get_active_vehicle().min_soc_pct = 30
+    now = datetime(2026, 12, 18, 20, tzinfo=UTC)  # Fri 22:00 local
+    t = SiteTelemetry(timestamp=now, vehicle_soc_pct=10, grid_power_w=-11000)
+    sm = ControlStateMachine()
+
+    def tick(minutes):
+        return sm.evaluate(now + timedelta(minutes=minutes), s, t, _charger(offered_a=13))
+
+    assert tick(0).reason_code == "schedule_empty"
+    s.smart.schedule = [ChargingWindow(start="22:00", end="06:00", weekdays=[4]),
+                        ChargingWindow(start="09:00", end="10:00", weekdays=[5, 6])]
+    assert tick(-1).target_current_a == 0
+    assert tick(0).target_current_a == 13
+    assert tick(479).target_current_a == 13
+    assert tick(480).target_current_a == 0 and tick(480).urgent
+    assert tick(660).target_current_a == 13
+    assert tick(720).target_current_a == 0
+    assert tick(1440).target_current_a == 0
+    t.vehicle_soc_pct = 90
+    assert tick(0).reason_code == "limit_soc_reached"
+
+
+def test_legacy_min_pv_migrates_to_off():
+    settings = AppSettings.model_validate({
+        "smart": {"active_mode": "min_pv"},
+        "vehicles": [{"id": "test", "name": "Car", "default_mode": "min_pv"}],
+    })
+    assert settings.smart.active_mode == settings.vehicles[0].default_mode == ChargeMode.OFF
+
+
+def test_solar_uses_whole_amps_and_pauses_instead_of_importing():
+    s = _base_settings()
+    s.charger.max_current_a = 13
+    s.control.enable_delay_s = 0
+    s.control.min_solar_share_pct = 25
+    s.control.residual_grid_w = 2000
+    s.get_active_vehicle().min_soc_pct = 50
+    now = datetime(2026, 6, 15, 10, tzinfo=UTC)
+    sm = ControlStateMachine()
+    t = SiteTelemetry(timestamp=now, vehicle_soc_pct=15)
+    for watts, target in [(0, 0), (4139, 0), (4140, 6), (5000, 7), (8970, 13), (11200, 13)]:
+        t.grid_power_w = -watts
+        assert sm.evaluate(now, s, t, _charger()).target_current_a == target
+    t.grid_power_w = 5000
+    d = sm.evaluate(now, s, t, _charger(power_w=8970, offered_a=13))
+    assert d.target_current_a == 0 and d.urgent
+    s.battery.enabled = True
+    t.grid_power_w = -5100
+    t.battery_power_w = 1100
+    assert sm.evaluate(now, s, t, _charger()).target_current_a == 0
+    t.battery_power_w = 0
+    t.solar_valid = True
+    t.solar_power_w = 1300
+    assert sm.evaluate(now, s, t, _charger()).target_current_a == 0
+
+
+def test_solar_phase_switch_requires_support_and_pauses_before_change():
+    s = _base_settings()
+    s.charger.driver = ChargerDriverType.OCPP
+    s.charger.max_current_a = 13
+    s.home_assistant.enabled = True
+    s.home_assistant.grid_power_entity = "sensor.grid"
+    s.control.enable_delay_s = 0
+    now = datetime(2026, 6, 15, 10, tzinfo=UTC)
+    sm = ControlStateMachine()
+    c = _charger()
+    c.protocol_version = "ocpp1.6"
+    t = SiteTelemetry(timestamp=now, ha_connected=True, grid_power_w=-2300)
+    assert sm.evaluate(now, s, t, c).target_current_a == 0
+    s.charger.solar_phase_switch = True
+    assert sm.evaluate(now, s, t, c).target_current_a == 0
+    c.phase_switch_supported = True
+    d = sm.evaluate(now, s, t, c)
+    assert (d.target_current_a, d.solar_phases) == (10, 1)
+    c.requested_phases = c.active_phases = 1
+    c.power_w, c.offered_current_a = 2300, 10
+    t.grid_power_w = -2700
+    assert sm.evaluate(now, s, t, c).solar_phases == 1
+    later = now + timedelta(seconds=121)
+    assert sm.evaluate(later, s, t, c).reason_code == "phase_pause"
+    c.power_w, c.offered_current_a = 0, 0
+    t.grid_power_w = -5000
+    d = sm.evaluate(later, s, t, c)
+    assert (d.target_current_a, d.solar_phases) == (7, 3)
+    t.sensor_age_s = 90
+    s.site.failsafe_current_a = 6
+    assert sm.evaluate(later, s, t, c).target_current_a == 0

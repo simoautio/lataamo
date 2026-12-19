@@ -54,7 +54,7 @@ const hassTagged = {
   states: {
     "select.autotalli_tila": {
       state: "smart",
-      attributes: { lataamo_key: "mode", options: ["off", "pv", "min_pv", "smart", "now"] },
+      attributes: { lataamo_key: "mode", options: ["off", "pv", "schedule", "smart", "now"] },
     },
     "sensor.autotalli_state": { state: "charging", attributes: { lataamo_key: "control_state" } },
     "binary_sensor.autotalli_plug": { state: "on", attributes: { lataamo_key: "vehicle_connected" } },
@@ -89,7 +89,7 @@ const hassFallback = {
   states: {
     "select.lataamo_charging_mode": {
       state: "pv",
-      attributes: { options: ["off", "pv", "min_pv", "smart", "now"] },
+      attributes: { options: ["off", "pv", "schedule", "smart", "now"] },
     },
     "sensor.lataamo_controller_state": { state: "connected_standby", attributes: {} },
     "sensor.lataamo_ev_charging_power": { state: "0", attributes: {} },

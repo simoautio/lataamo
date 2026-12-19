@@ -10,7 +10,7 @@ const CARD_VERSION = "1.1.0";
 const MODES = [
   { id: "off", tone: "off" },
   { id: "pv", tone: "pv" },
-  { id: "min_pv", tone: "min_pv" },
+  { id: "schedule", tone: "schedule" },
   { id: "smart", tone: "smart" },
   { id: "now", tone: "now" },
 ];
@@ -44,7 +44,7 @@ const SUFFIX_HINTS = {
 
 const TEXT = {
   fi: {
-    modes: { off: "Pois", pv: "Aurinko", min_pv: "Min+PV", smart: "Äly", now: "Nyt" },
+    modes: { off: "Pois", pv: "Aurinko", schedule: "Ajastus", smart: "Äly", now: "Nyt" },
     states: {
       charging: "Ladataan",
       enable_pending: "Käynnistyy",
@@ -93,7 +93,7 @@ const TEXT = {
     editorPrefix: "Entiteetin etuliite (valinnainen, esim. lataamo)",
   },
   en: {
-    modes: { off: "Off", pv: "Solar", min_pv: "Min+PV", smart: "Smart", now: "Now" },
+    modes: { off: "Off", pv: "Solar", schedule: "Timer", smart: "Smart", now: "Now" },
     states: {
       charging: "Charging",
       enable_pending: "Starting",
@@ -460,7 +460,7 @@ const CARD_STYLES = `
     border-color: rgba(245, 158, 11, 0.45);
     color: #f59e0b;
   }
-  .mode-btn.active.tone-min_pv {
+  .mode-btn.active.tone-schedule {
     background: rgba(132, 204, 22, 0.18);
     border-color: rgba(132, 204, 22, 0.45);
     color: #84cc16;

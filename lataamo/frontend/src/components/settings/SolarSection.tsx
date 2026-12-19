@@ -32,7 +32,19 @@ export function SolarSection({ form, patch, entities, wizard, snapshot }: Sectio
       </div>
       {!wizard && (
         <>
+          <p className="text-sm">{fi
+            ? "Aurinko käyttää talon kulutuksen jälkeen jäävän ylijäämän. Kun teho ei riitä minimivirtaan, lataus keskeytyy. Verkkosähkön osuus ja lopetusviive koskevat vain Äly-tilaa."
+            : "Solar uses surplus after household consumption and pauses below minimum current. Grid top-up and stop delay apply only to Smart."}</p>
+          {form.charger.driver === "ocpp" && (
+            <CheckField checked={!!form.charger.solar_phase_switch}
+              label={fi ? "Aurinko · automaattinen vaiheenvaihto 1 ↔ 3" : "Solar · automatic phase switching 1 ↔ 3"}
+              help={fi
+                ? "Ota käyttöön vain, jos auto ja laturi tukevat vaihtoa molempiin suuntiin. Vaatii automaattisen vaihevalinnan, kolmen vaiheen oletuksen ja laturin vahvistuksen OCPP 1.6 -yhteydellä."
+                : "Enable only if both car and charger support switching in both directions. Requires automatic phases, three-phase default and charger confirmation over OCPP 1.6."}
+              onChange={v => patch("charger", { solar_phase_switch: v })} />
+          )}
           <div className="evcc-inset space-y-2.5 rounded-xl p-3.5">
+            <strong>{fi ? "Äly-tila" : "Smart mode"}</strong>
             <Field {...t.fields.minSolarShare}>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="w-24">

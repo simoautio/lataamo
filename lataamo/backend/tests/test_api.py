@@ -139,6 +139,10 @@ def test_settings_save_keeps_dashboard_owned_fields(tmp_path, monkeypatch) -> No
         client.auth = ("lataamo", "test")
         stale_form = client.get("/api/settings").json()
         client.post("/api/mode", json={"mode": "now"})
+        window = {"start": "22:00", "end": "06:00", "weekdays": [0, 4]}
+        assert client.put("/api/schedule", json={"windows": [window]}).status_code == 200
+        for bad in [{"start": "24:01"}, {"end": "22:00"}, {"weekdays": [7]}, {"weekdays": []}]:
+            assert client.put("/api/schedule", json={"windows": [window | bad]}).status_code == 422
         stale_form["smart"]["expected_house_baseload_w"] = 1234
         stale_form["battery"]["boost_active"] = True
         saved = client.put("/api/settings", json=stale_form)
@@ -146,6 +150,7 @@ def test_settings_save_keeps_dashboard_owned_fields(tmp_path, monkeypatch) -> No
         body = saved.json()
         assert body["smart"]["active_mode"] == "now"
         assert body["smart"]["expected_house_baseload_w"] == 1234
+        assert body["smart"]["schedule"] == [window]
         assert body["battery"]["boost_active"] is False
 
 

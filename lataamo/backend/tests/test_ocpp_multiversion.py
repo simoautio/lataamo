@@ -1285,3 +1285,48 @@ async def test_suspended_station_reapplies_same_limit_once_after_three_minutes(s
         assert "RemoteStopTransaction" not in cp.requests
         await cp.call("StatusNotification", connectorId=1, status="Charging", errorCode="NoError")
         assert (await driver.get_state()).waiting_for_power_s is None
+
+
+async def test_solar_phase_probe_profile_and_ignored_request():
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from app.core.models import AppSettings
+    from app.drivers.ocpp.common import OcppLogBuffer
+    from app.drivers.ocpp.v16 import WallboxOcpp16Handler
+
+    s = AppSettings()
+    s.charger.solar_phase_switch = True
+    h = WallboxOcpp16Handler("cp", None, lambda: s, OcppLogBuffer(), None)
+    h.call = AsyncMock(return_value=SimpleNamespace(configuration_key=[]))
+    assert not await h.probe_phase_switch()
+    key = "ConnectorSwitch3to1PhaseSupported"
+    h.call.return_value = SimpleNamespace(configuration_key=[{"key": key, "value": "true"}])
+    assert await h.probe_phase_switch()
+    assert h.call.call_args.args[0].key == [key]
+    from app.core.models import ChargeMode, ChargerDriverType
+
+    s.smart.active_mode = ChargeMode.PV
+    s.charger.driver = ChargerDriverType.OCPP
+    h.state.power_w = 5000
+    assert not await h.apply_current_limit(6, phases=1)
+    h.state.power_w = 0
+    h.call.return_value = SimpleNamespace(status="Accepted")
+
+    async def immediate(key, operation, priority):
+        return await operation()
+
+    h.commands.submit = immediate
+    assert await h.apply_current_limit(6, phases=1)
+    assert h.state.requested_phases == 1
+    for target, expected in [(0, None), (6, 1)]:
+        profile = h.profile(target).cs_charging_profiles
+        assert profile["charging_schedule"]["charging_schedule_period"][0]["number_phases"] == expected
+    h.state.phase_currents_a = (6, 6, 6)
+    assert not h.build_charger_state(3).phase_switch_supported
+    h.state.phase_switch_supported = True
+    h.state.phase_currents_a = (0, 0, 0)
+    h.call.return_value = SimpleNamespace(status="Rejected")
+    assert not await h.apply_current_limit(7, phases=3)
+    assert h.state.requested_phases is None
+    assert not h.state.phase_switch_supported

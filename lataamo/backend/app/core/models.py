@@ -11,7 +11,7 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 class ChargeMode(StrEnum):
     OFF = "off"
     PV = "pv"
-    MIN_PV = "min_pv"
+    SCHEDULE = "schedule"
     SMART = "smart"
     NOW = "now"
 
@@ -83,8 +83,36 @@ class VehicleProfile(BaseModel):
     min_soc_pct: int = Field(default=0, ge=0, le=80)
     limit_soc_pct: int = Field(default=80, ge=20, le=100)
     default_mode: ChargeMode | None = None
+
+    @field_validator("default_mode", mode="before")
+    @classmethod
+    def migrate_old_default(cls, value):
+        return "off" if value == "min_pv" else value
+
     min_current_a: int | None = Field(default=None, ge=6, le=16)
     max_current_a: int | None = Field(default=None, ge=6, le=32)
+
+
+class ChargingWindow(BaseModel):
+    weekdays: list[int] = Field(min_length=1, max_length=7)
+    start: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+    end: str = Field(pattern=r"^(?:[01][0-9]|2[0-3]):[0-5][0-9]$")
+
+    @model_validator(mode="after")
+    def validate_window(self):
+        if self.start == self.end or len(set(self.weekdays)) != len(self.weekdays):
+            raise ValueError("Choose distinct times and weekdays")
+        if any(day not in range(7) for day in self.weekdays):
+            raise ValueError("Invalid weekday")
+        return self
+
+    def includes(self, local: datetime) -> bool:
+        clock = local.strftime("%H:%M")
+        day = local.weekday()
+        if self.start < self.end:
+            return day in self.weekdays and self.start <= clock < self.end
+        return ((day in self.weekdays and clock >= self.start)
+                or ((day - 1) % 7 in self.weekdays and clock < self.end))
 
 
 class RepeatingPlan(BaseModel):
@@ -234,6 +262,7 @@ class ChargerSettings(BaseModel):
     # Send a remote start as soon as charging is wanted and the cable is in, even when the
     # charger waits for authorization and rejects the current limit until then.
     ocpp_auto_start: bool = True
+    solar_phase_switch: bool = False
     # Fallback Home Assistant charger entities
     ha_switch_entity: str = ""
     ha_current_entity: str = ""
@@ -255,6 +284,13 @@ class ControlSettings(BaseModel):
 class SmartSettings(BaseModel):
     shadow_mode: bool = False
     active_mode: ChargeMode = ChargeMode.SMART
+    schedule: list[ChargingWindow] = Field(default_factory=list, max_length=28)
+
+    @field_validator("active_mode", mode="before")
+    @classmethod
+    def migrate_old_mode(cls, value):
+        return "off" if value == "min_pv" else value
+
     planner_enabled: bool = False
     planner_target_type: PlannerTargetType = PlannerTargetType.SOC
     planner_target_value: float = Field(default=80.0, ge=1.0, le=150.0)
@@ -411,6 +447,8 @@ class ChargerState(BaseModel):
     transaction_id: int | str | None = None
     waiting_for_power_s: int | None = None
     profile_retried: bool = False
+    phase_switch_supported: bool | None = None
+    requested_phases: Literal[1, 3] | None = None
     requested_current_a: int | None = None
     acknowledged_current_a: int | None = None
     measured_current_a: float | None = None
@@ -427,6 +465,21 @@ class ChargerState(BaseModel):
     firmware_version: str | None = None
     protocol_version: str | None = None
     last_seen_at: datetime | None = None
+
+    def solar_switch_enabled(self, settings: AppSettings) -> bool:
+        config = settings.charger
+        return (
+            settings.smart.active_mode == ChargeMode.PV and config.driver == ChargerDriverType.OCPP
+            and config.solar_phase_switch and not config.phases_configured and config.default_phases == 3
+            and self.phase_switch_supported is True and self.protocol_version == "ocpp1.6"
+        )
+
+    def at_rest(self) -> bool:
+        return (
+            self.power_w == 0 and not self.offered_current_a
+            and (self.measured_current_a == 0 or (self.measured_current_a is None
+                 and self.transaction_id is None and self.status != ChargerHardwareStatus.CHARGING))
+        )
 
 
 class EfficiencyEstimate(BaseModel):
@@ -498,17 +551,19 @@ class PlanPreview(ChargePlan):
 
 
 class ControlDecision(BaseModel):
+    solar_phases: Literal[1, 3] | None = None
     timestamp: datetime
     state: ControlState
     previous_state: ControlState
     target_current_a: int
     pv_surplus_a: float
+    pv_surplus_w: float = 0
     reason: str
     reason_code: str = "standby"
     reason_params: dict[str, Any] = Field(default_factory=dict)
     urgent: bool = False
     charge_source: Literal[
-        "none", "pv", "price", "co2", "now", "min_pv", "min_soc", "battery_boost", "precondition"
+        "none", "pv", "price", "co2", "now", "schedule", "min_soc", "battery_boost", "precondition"
     ] = "none"
     enable_timer_s: float = 0.0
     disable_timer_s: float = 0.0
@@ -565,6 +620,7 @@ class LiveSnapshot(BaseModel):
     control_state: ControlState
     target_current_a: int
     pv_surplus_a: float
+    pv_surplus_w: float = 0
     reason: str
     reason_code: str = "standby"
     reason_params: dict[str, Any] = Field(default_factory=dict)

@@ -58,6 +58,8 @@ export type ReplayRun = {
 export const api = {
   replay: () => apiFetch<{runs:ReplayRun[]}>("./api/replay?days=28"),
   getStatus: () => apiFetch<LiveSnapshot>("./api/status"),
+  updateSchedule: (windows: AppSettings["smart"]["schedule"]) =>
+    apiFetch<LiveSnapshot>("./api/schedule", { method: "PUT", body: JSON.stringify({ windows }) }),
   setMode: (mode: ChargeMode) =>
     apiFetch<LiveSnapshot>("./api/mode", {
       method: "POST",

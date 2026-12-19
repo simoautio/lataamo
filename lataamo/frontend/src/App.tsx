@@ -345,6 +345,7 @@ export default function App() {
               </div>
             )}
             <LoadpointCard
+              prices={prices}
               snapshot={snapshot}
               settings={settings}
               onUpdated={(next) => {

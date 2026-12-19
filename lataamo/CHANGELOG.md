@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.20.0
+- **Upgrade note** — Timer replaces Min+PV. Existing Min+PV selections and vehicle defaults switch to Off. Update both the app and Home Assistant integration, and change automations using `min_pv` to `schedule` after saving your charging windows.
+- Set weekly charging windows with weekday groups, multiple periods per day and overnight support. Timer uses the maximum allowed current during those windows regardless of price. An empty schedule keeps charging paused.
+- Solar follows measured surplus after household use and requests a pause when surplus falls below minimum current. Smart retains the configurable grid top-up and stop delay.
+- A dashboard hint compares current export revenue with the cheapest known hour of electricity including fees in the next 24 hours. It does not interrupt solar charging.
+- Optional OCPP 1.6 phase switching is off by default. Enable it only if both the car and charger support switching in both directions. Lataamo checks the station capability and requests changes at rest.
+
 ## 0.19.0
 - The dashboard places charging controls and prices side by side on wide screens. Phones keep the single-column layout.
 - Tap a price to inspect energy, VAT, transfer, electricity tax and margins. Price settings preview the current spot price when available. Spot export still excludes VAT by default. Choose VAT-inclusive spot only if your contract uses it.

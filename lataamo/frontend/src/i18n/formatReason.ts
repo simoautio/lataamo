@@ -128,8 +128,10 @@ export function formatStatusReason(
         return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
       case "charging_now":
         return `Pikalataus käynnissä • ${p.amps ?? 0} A`;
-      case "charging_min_pv":
-        return `Min+PV-lataus • ${p.amps ?? 0} A (aurinko ${p.pv_a ?? 0} A)`;
+      case "charging_schedule": return `Ajastettu lataus • ${p.amps ?? 0} A`;
+      case "standby_schedule": return `Odotetaan seuraavaa latausaikaa`;
+      case "schedule_empty": return `Lisää latausaika aloittaaksesi`;
+      case "phase_pause": return `Lataus tauolla vaiheenvaihtoa varten`;
       case "charging_plan_slot":
         return `Ladataan suunnitelman mukaan · ${p.amps ?? 0} A`;
       case "charging_negative_feedin":
@@ -192,8 +194,10 @@ export function formatStatusReason(
       return `Preconditioning before departure (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
     case "charging_now":
       return `Fast charging • ${p.amps ?? 0} A`;
-    case "charging_min_pv":
-      return `Min+PV charging • ${p.amps ?? 0} A (solar ${p.pv_a ?? 0} A)`;
+    case "charging_schedule": return `Scheduled charging • ${p.amps ?? 0} A`;
+    case "standby_schedule": return `Waiting for next charging window`;
+    case "schedule_empty": return `Add a charging window to start`;
+    case "phase_pause": return `Paused for phase switching`;
     case "charging_plan_slot":
       return `Charging as scheduled · ${p.amps ?? 0} A`;
     case "charging_negative_feedin":

@@ -4,7 +4,7 @@ import {
   FlaskConical,
   ChevronRight,
   Clock,
-  CloudSun,
+  CalendarClock,
   Flame,
   Gauge,
   Plug,
@@ -29,16 +29,19 @@ import { PriceBreakdown } from "./PlanAheadChart";
 import { PlanPanel } from "./PlanPanel";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
-import type { AppSettings, ChargeMode, LiveSnapshot } from "../types/api";
+import { SchedulePanel, SolarPanel } from "./ModePanels";
+import type { AppSettings, ChargeMode, LiveSnapshot, PricesResponse } from "../types/api";
 
 export function LoadpointCard({
   snapshot,
+  prices,
   settings,
   onUpdated,
   onOpenPlanModal,
   onOpenSavingsModal,
 }: {
   snapshot: LiveSnapshot;
+  prices?: PricesResponse | null;
   settings: AppSettings | null;
   onUpdated: (s: LiveSnapshot) => void;
   onOpenPlanModal: () => void;
@@ -72,7 +75,7 @@ export function LoadpointCard({
   const modes: { id: ChargeMode; label: string; icon: typeof Power }[] = [
     { id: "off", label: t.modes.off, icon: Power },
     { id: "pv", label: t.modes.pv, icon: Sun },
-    { id: "min_pv", label: t.modes.min_pv, icon: CloudSun },
+    { id: "schedule", label: t.modes.schedule, icon: CalendarClock },
     { id: "smart", label: t.modes.smart, icon: Sparkles },
     { id: "now", label: t.modes.now, icon: Zap },
   ];
@@ -245,7 +248,11 @@ export function LoadpointCard({
           </div>
         )}
 
-        <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />
+        {snapshot.mode === "schedule" ? (
+          settings && <SchedulePanel windows={settings.smart.schedule ?? []} zone={timeZone} onUpdated={onUpdated} />
+        ) : snapshot.mode === "pv" ? (
+          settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
+        ) : <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />}
 
         {/* Interactive VehicleSoC Battery Bar */}
         <div className="mt-4 sm:mt-5">
@@ -264,7 +271,7 @@ export function LoadpointCard({
                 disabled={busy}
                 aria-pressed={active}
                 onClick={() => handleMode(m.id)}
-                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition max-[359px]:text-[11px] sm:px-2 sm:text-sm ${
+                className={`flex min-h-11 items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition max-[359px]:text-[11px] sm:px-1 sm:text-[13px] ${
                   active
                     ? m.id === "off"
                       ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
@@ -274,7 +281,7 @@ export function LoadpointCard({
                     : "text-[var(--evcc-muted)] hover:bg-[var(--evcc-surface)]/60 hover:text-[var(--evcc-text)]"
                 }`}
               >
-                <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block" />
+                <Icon className="hidden h-3.5 w-3.5 shrink-0 sm:block lg:max-xl:hidden" />
                 <span>{m.label}</span>
               </button>
             );

@@ -1,3 +1,4 @@
+import asyncio
 from time import monotonic
 
 from ocpp.routing import on
@@ -208,6 +209,21 @@ class WallboxOcpp16Handler(Station, ChargePoint):
     def trigger_request(self):
         return call.TriggerMessage(requested_message="MeterValues", connector_id=1)
 
+    async def probe_phase_switch(self):
+        key = "ConnectorSwitch3to1PhaseSupported"
+        self.state.phase_switch_supported = False
+        try:
+            async with asyncio.timeout(self.commands.timeout):
+                result = await self.call(call.GetConfiguration(key=[key]), suppress=False)
+                self.state.phase_switch_supported = any(
+                    row.get("key") == key and str(row.get("value")).lower() == "true"
+                    for row in result.configuration_key or []
+                )
+        except Exception:
+            # Optional capability. Missing or unanswered means fixed phases.
+            return False
+        return self.state.phase_switch_supported
+
     def profile(self, target):
         tx = self.state.transaction_id
         tx_profile = tx is not None and not self.force_default
@@ -231,7 +247,8 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                             "limit": target,
                             # Left out unless set: a charger that cannot switch phases may
                             # not understand the field.
-                            "number_phases": self.settings.charger.phases_configured or None,
+                            "number_phases": self.settings.charger.phases_configured
+                            or (self.state.requested_phases if target else None),
                         }
                     ],
                 },

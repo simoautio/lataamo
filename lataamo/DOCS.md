@@ -16,7 +16,13 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
 
 The status at the top explains what the charger is doing. **Simulation mode** means the mock charger is selected. In **Shadow mode**, Lataamo observes your equipment and calculates what it would do without sending commands.
 
-Use **Set schedule** to choose a target and departure. Select **Smart** to follow the plan. Other modes show a preview and keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
+Use **Set schedule** to choose a target and departure. Select **Smart** to follow the plan. Off and Now show a preview. The other modes keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
+
+**Timer** replaces Min+PV. Select **Add time**, choose the start days, set start and end times and save. Add separate windows for different days or several windows on the same day. Friday 22:00–06:00 ends on Saturday morning. Times use the site time zone. The charger uses the maximum allowed current during the selected windows, subject to normal charge limits and meter protection. An empty schedule pauses charging. Saved Min+PV modes switch to Off on upgrade.
+
+**Solar** follows measured surplus after household consumption. It requires a working net grid meter or both import and export readings. It waits for the start delay, then uses whole amps up to the configured maximum. If surplus cannot cover the minimum, it requests a pause immediately. Actual power can lag meter readings and commands. Grid top-up, battery boost and minimum state of charge cannot force Solar to start. A selling suggestion compares current export revenue with the cheapest known consecutive four quarters of all-in purchase prices in the next 24 hours. It never changes charging.
+
+Optional phase switching is off by default. Enable it in Solar settings only for a car and charger that support both directions via OCPP 1.6 charging profiles. Set phases to Auto with a three-phase default. Lataamo checks the station's reported capability, requests a pause before changing phases under load and waits for two minutes of sufficient surplus before returning to three phases. Without confirmation the normal phase setting applies.
 
 On phones, open **More** for alerts, energy flow, forecast, theme and language. Use the expand button on **Plan ahead** for a full-screen chart. Tap or drag across the chart to inspect a time, or focus the price bars and use the arrow keys. Press Escape or the collapse button to return.
 

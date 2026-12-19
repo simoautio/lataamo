@@ -54,10 +54,11 @@ export function SessionHistory({
     const map: Record<ChargeMode, string> = {
       off: t.modes.off,
       pv: t.modes.pv,
-      min_pv: t.modes.min_pv,
+      schedule: t.modes.schedule,
       smart: t.modes.smart,
       now: t.modes.now,
     };
+    if (m === "min_pv") return "Min+PV";
     return map[m as ChargeMode] ?? m;
   };
 

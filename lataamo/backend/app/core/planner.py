@@ -318,7 +318,6 @@ def compute_charge_plan(
     current_limit_a: int | None = None,
     actual_surplus_w: float | None = None,
     calibrated: bool = False,
-    observed_power_kw: float | None = None,
     power_bands: list[PowerBand] | None = None,
 ) -> ChargePlan:
     goal = resolve_active_goal(now_utc, settings)
@@ -395,11 +394,8 @@ def compute_charge_plan(
 
     start = floor_to_slot(now_utc)
     step = timedelta(minutes=SLOT_MINUTES)
-    # Estimate energy at the observed rate, keeping configured current limits
-    # available to the charger if the car can draw more again.
     peak_kw = max_a * kw_per_a
-    if observed_power_kw is not None and 0 < observed_power_kw < peak_kw:
-        peak_kw = observed_power_kw
+    # Only historical replays supply saved power bands.
     learned = None
     if goal.target_type == PlannerTargetType.SOC and power_bands:
         learned = _battery_curve(
@@ -513,8 +509,7 @@ def compute_charge_plan(
             )
         )
 
-    simulate_acceptance = learned is not None or peak_kw < max_a * kw_per_a
-    if simulate_acceptance:
+    if learned is not None:
         remaining, _, simulated = _adaptive_allocation(
             curve,
             candidates,
@@ -541,7 +536,7 @@ def compute_charge_plan(
     grid_cost_c = 0.0
     grid_slots = []
     for ts, energy in sorted(allocation.items()):
-        if simulate_acceptance:
+        if learned is not None:
             _, solar_energy, amps[ts], _ = simulated[ts]
         else:
             required = max(min_a, math.ceil(energy / (durations[ts] * kw_per_a) - 1e-8))
@@ -589,15 +584,15 @@ def compute_charge_plan(
     if amps:
         last = max(amps)
         finish = min(charge_by, last + step)
-        if simulate_acceptance or goal.strategy == PlanStrategy.IMMEDIATE:
+        if learned is not None or goal.strategy == PlanStrategy.IMMEDIATE:
             hours = (
-                simulated[last][3] if simulate_acceptance
+                simulated[last][3] if learned is not None
                 else allocation[last] / (amps[last] * kw_per_a)
             )
             finish = max(now_utc, last) + timedelta(hours=hours)
     return ChargePlan(
         generated_at=now_utc,
-        observed_power_kw=observed_power_kw if peak_kw < max_a * kw_per_a else None,
+        configured_power_kw=peak_kw,
         departure_at=goal.departure_utc,
         charge_by=charge_by,
         departure_margin_min=goal.departure_margin_min,

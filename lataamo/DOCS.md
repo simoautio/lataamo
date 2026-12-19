@@ -75,11 +75,9 @@ Lataamo records at most one qualifying reading per 15-minute interval. It needs 
 
 The display shows the median power for three battery ranges, below 70%, 70% to below 90%, and 90% to full. Each range needs four qualifying readings from the last 28 days for the same vehicle, charger driver, phase count and current limit. Collection starts when you enable the option. The counts show how much data each estimate uses.
 
-Once a range between the current battery level and the target has sufficient history, Lataamo estimates uninterrupted charging time across those ranges. The estimate uses the configured battery capacity, effective charging efficiency and rated power for any range still missing data. Predictions are advisory by default. If the estimate exceeds the time reserved for charging, review the target, strategy or departure.
+Once a range between the current battery level and the target has sufficient history, Lataamo estimates uninterrupted charging time across those ranges. The estimate uses the configured battery capacity, effective charging efficiency and rated power for any range still missing data. Predictions are advisory. If the estimate exceeds the time reserved for charging, review the target, strategy or departure.
 
-To let Smart mode schedule around slower charging, enable **Use learned power for scheduling** under the prediction setting. All five strategies use the learned rates for percentage targets. If the car crosses into a slower range during a charging interval, the planner applies each rate for the corresponding part of the interval. The charger can still offer its full allowed current while the chart shows the lower expected draw. Vehicle and charger limits continue to apply.
-
-Look for **Uses learned charging power** in the preview and dashboard. With no relevant history the planner uses its usual limits. Turning off scheduling keeps the prediction visible. Turning off power prediction also disables learned scheduling. Replay uses the buffer and learned rates saved at the time of each new reading. Older recordings use no buffer or learned rates.
+Smart plans and previews use the lower of the charger and vehicle maximum currents. At 13 A on three phases at 230 V, the planner assumes 8.97 kW, or about 2.24 kWh from the wall per full 15-minute interval. Recent draw and learned power estimates do not change that assumption. The planner can still request less current for a partial interval or to match solar surplus. Historical replays retain any saved battery-level power bands.
 
 ## Solar forecast accuracy
 

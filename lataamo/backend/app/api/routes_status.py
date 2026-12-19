@@ -287,7 +287,7 @@ async def diagnostics_report(request: Request) -> dict:
             lines.append(
                 f"Plan: {plan.strategy.value} · remaining {plan.target_kwh_remaining} kWh"
                 f" · planned {plan.amps_by_slot.get(floor_to_slot(snap.timestamp), 0)} A"
-                f" · recent draw used for forecast (kW): {plan.observed_power_kw}"
+                f" · configured maximum (kW): {plan.configured_power_kw}"
             )
         lines.extend(f"{a.severity} {a.code} since {a.since.isoformat()}" for a in snap.alerts)
         lines.extend(

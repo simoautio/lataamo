@@ -6,7 +6,7 @@ export function ScheduleTiming({ plan, timeZone }: { plan: ChargePlan; timeZone?
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
   const margin = plan.departure_margin_min;
-  if (!plan.departure_at || !plan.charge_by || (!margin && !plan.learned_power_used)
+  if (!plan.departure_at || !plan.charge_by || !margin
     || (plan.target_kwh_remaining === 0 && !plan.shortfall_kwh)) return null;
 
   const minutes = Math.floor((Date.parse(plan.departure_at) - Date.parse(plan.charge_by)) / 60000);
@@ -21,11 +21,6 @@ export function ScheduleTiming({ plan, timeZone }: { plan: ChargePlan; timeZone?
             ? fi ? `Pelivaraa lyhennetty · ${minutes} min jäljellä` : `Buffer reduced · ${minutes} min left`
             : fi ? `${margin} min pelivaraa` : `${margin} min buffer`}
           {" · "}{fi ? "Aikatavoite" : "Aim to finish by"} <strong>{by}</strong>
-        </span>
-      )}
-      {plan.learned_power_used && (
-        <span className="font-medium text-emerald-700 dark:text-emerald-300">
-          {fi ? "Ajoituksessa käytetään opittua lataustehoa" : "Uses learned charging power"}
         </span>
       )}
     </div>

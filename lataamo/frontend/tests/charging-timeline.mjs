@@ -108,10 +108,10 @@ try {
   assert.match(summary, /42% → 80%/);
   assert.match(summary, /Start.*Ready by.*Departure/);
   const buffered = panel(true, true, {
-    departure_margin_min: 30, charge_by: "2026-12-15T21:40:00Z", learned_power_used: true,
+    departure_margin_min: 30, charge_by: "2026-12-15T21:40:00Z",
   });
   assert.match(buffered, /30 min buffer.*23:40/);
-  assert.match(buffered, /Uses learned charging power/);
+  assert.doesNotMatch(buffered, /Uses learned charging power/);
   const reduced = panel(true, true, {
     departure_margin_min: 30, charge_by: "2026-12-15T22:00:00Z", margin_reduced: true,
   });

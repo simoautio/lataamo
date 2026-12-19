@@ -12,11 +12,10 @@ try {
   const vehicle = { ...newVehicle("Cupra"), soc_entity: "sensor.saved" };
   assert.equal(vehicle.adaptive_charging, false);
   assert.equal(vehicle.predict_charging_power, false);
-  assert.equal(vehicle.schedule_with_learned_power, false);
   const learning = renderToStaticMarkup(createElement(VehicleFields, {
     vehicle: { ...vehicle, predict_charging_power: true }, entities: [], onChange() {},
   }));
-  assert.match(learning, /Use learned power for scheduling/);
+  assert.match(learning, /does not affect scheduling/);
   const sensors = [
     ["sensor.battery", "battery_soc"],
     ["number.target", "vehicle_target_soc"],

@@ -76,7 +76,6 @@ class VehicleProfile(BaseModel):
     capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
     adaptive_charging: bool = False
     predict_charging_power: bool = False
-    schedule_with_learned_power: bool = False
     soc_entity: str = ""
     target_soc_entity: str = ""
     range_entity: str = ""
@@ -457,7 +456,7 @@ class StrategyEstimate(BaseModel):
 
 class ChargePlan(StrategyEstimate):
     generated_at: datetime
-    observed_power_kw: float | None = None
+    configured_power_kw: float | None = None
     estimated_grid_cost: float = 0.0
     efficiency: EfficiencyEstimate | None = None
     departure_at: datetime | None = None

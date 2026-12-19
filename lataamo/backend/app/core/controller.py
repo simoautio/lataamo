@@ -103,8 +103,6 @@ class ChargingController:
         self._efficiency: EfficiencyEstimate | None = None
         self._last_record = None
         self._schedule_change = ""
-        self._observed_power_kw: float | None = None
-        self._underpowered_since: datetime | None = None
         self._price_slots: list[PriceSlot] = []
         self._spot_feedin_by_slot: dict[datetime, float] = {}
         self._last_snapshot: LiveSnapshot | None = None
@@ -374,13 +372,6 @@ class ChargingController:
             await self._close_session(self.clock.now())
             self._last_tick_at = None
             self.state_machine = ControlStateMachine()
-        if (
-            old_charger != new_settings.charger
-            or self.settings.get_active_vehicle() != new_settings.get_active_vehicle()
-            or shadow_changed
-        ):
-            self._observed_power_kw = None
-            self._underpowered_since = None
         new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
         self.settings = await self.repo.save_settings(new_settings)
         self.mock_driver.set_phases(
@@ -825,7 +816,6 @@ class ChargingController:
             vehicle=self.settings.smart.active_vehicle_id,
             driver=self.settings.charger.driver.value,
             requested_a=decision.target_current_a,
-            observed_power_kw=self._observed_power_kw,
             connected=charger.vehicle_plugged,
             soc=telemetry.vehicle_soc_pct,
             limit=self.state_machine.charge_limit_a(self.settings),
@@ -842,11 +832,9 @@ class ChargingController:
             and self.settings.smart.active_mode == ChargeMode.SMART
         ):
             solar, house, _ = self.profiles.predict(now, self.settings, telemetry)
-            bands = self.profiles.power_bands(self.settings, data["phases"]) if plan.learned_power_used else []
             data.update(
                 departure=plan.departure_at.isoformat(),
                 departure_margin_min=plan.departure_margin_min,
-                power_bands=[band.model_dump() for band in bands],
                 target=plan.target_value,
                 kind=plan.target_type.value,
                 strategy=plan.strategy.value,
@@ -913,9 +901,7 @@ class ChargingController:
                  - max(ts, plan.generated_at)).total_seconds()
                 for ts in plan.amps_by_slot
             )
-            estimate.schedule_risk = (
-                plan.deadline_warning if plan.learned_power_used else estimate.charge_minutes * 60 > available
-            )
+            estimate.schedule_risk = estimate.charge_minutes * 60 > available
         return estimate
 
     def _plan(self, now, settings, telemetry, charger, session_kwh, *, preview=False):
@@ -925,8 +911,6 @@ class ChargingController:
         phases = settings.charger.phases_configured or charger.active_phases
         guest = settings.smart.active_vehicle_id == "guest"
         estimate = None if guest else self._efficiency
-        vehicle = settings.get_active_vehicle()
-        bands = self.profiles.power_bands(settings, phases) if vehicle.schedule_with_learned_power else None
 
         def build(strategy):
             smart = settings.smart.model_copy()
@@ -942,8 +926,6 @@ class ChargingController:
                 phases,
                 solar,
                 house_by_slot=house,
-                observed_power_kw=self._observed_power_kw,
-                power_bands=bands,
                 current_limit_a=limit,
                 actual_surplus_w=surplus * settings.site.nominal_voltage_v * phases,
                 calibrated=True,
@@ -1046,32 +1028,6 @@ class ChargingController:
                     )
                     self._efficiency = estimate_efficiency(self.settings, history)
                 self._profile_hour = profile_hour
-            if (
-                not charger.vehicle_plugged
-                or self._last_snapshot
-                and floor_to_slot(self._last_snapshot.timestamp) != floor_to_slot(now)
-            ):
-                self._observed_power_kw = None
-                self._underpowered_since = None
-            # A low draw at a full offer can predict slower charging. A deliberately
-            # reduced offer tells us nothing about the car's maximum acceptance.
-            limit = self.state_machine.charge_limit_a(self.settings)
-            if (
-                charger.vehicle_plugged and charger.power_w > 1000
-                and charger.offered_current_a >= limit and not smart.shadow_mode
-                and not charger.meter_stale and not charger.current_mismatch
-            ):
-                phases = self.settings.charger.phases_configured or charger.active_phases
-                measured = charger.power_w / (phases * self.settings.site.nominal_voltage_v)
-                if measured + 1.5 < limit:
-                    self._underpowered_since = self._underpowered_since or now
-                    if now - self._underpowered_since >= timedelta(seconds=60):
-                        self._observed_power_kw = charger.power_w / 1000
-                else:
-                    self._underpowered_since = None
-                    self._observed_power_kw = None
-            else:
-                self._underpowered_since = None
             plan: ChargePlan | None = None
             if resolve_active_goal(now, self.settings) is not None:
                 plan = self._plan(now, self.settings, telemetry, charger, session_kwh)

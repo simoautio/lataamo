@@ -23,7 +23,6 @@ export interface VehicleProfile {
   capacity_kwh: number;
   adaptive_charging: boolean;
   predict_charging_power: boolean;
-  schedule_with_learned_power: boolean;
   soc_entity: string;
   target_soc_entity: string;
   range_entity: string;
@@ -160,11 +159,10 @@ export interface PlanPreview extends ChargePlan {
 }
 
 export interface ChargePlan {
-  observed_power_kw?: number | null;
+  configured_power_kw?: number | null;
   charge_by: string | null;
   departure_margin_min: number;
   margin_reduced: boolean;
-  learned_power_used: boolean;
   estimated_grid_cost: number;
   efficiency: { value: number; sample_count: number; learned: boolean } | null;
   generated_at: string;

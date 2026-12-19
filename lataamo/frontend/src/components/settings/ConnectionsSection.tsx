@@ -29,7 +29,9 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
     setTesting(true);
     try {
       const res = await api.validateHa(ha.url, ha.token, {
-        grid_power: ha.grid_power_entity,
+        ...(ha.grid_meter_mode === "split"
+          ? { grid_import: ha.grid_import_entity, grid_export: ha.grid_export_entity }
+          : { grid_power: ha.grid_power_entity }),
         solar_power: ha.solar_power_entity,
         spot_price: ha.price_entity,
         solar_forecast_today: ha.solar_forecast_entity,

@@ -57,6 +57,8 @@ const messages: Record<string, { en: Message; fi: Message }> = {
 
 export const sensorNames: Record<string, [string, string]> = {
   grid: ["Grid power", "Verkkoteho"],
+  grid_import: ["Power from grid", "Teho verkosta"],
+  grid_export: ["Power to grid", "Teho verkkoon"],
   solar: ["Solar power", "Aurinkoteho"],
   vehicle_soc: ["Vehicle charge", "Auton varaustaso"],
   battery_soc: ["Home battery charge", "Kotiakun varaustaso"],

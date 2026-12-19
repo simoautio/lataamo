@@ -83,7 +83,7 @@ export interface PriceSlot {
 }
 
 export interface SensorHealth {
-  key: "grid" | "solar" | "vehicle_soc" | "battery_power" | "battery_soc" | "charger_power";
+  key: "grid" | "grid_import" | "grid_export" | "solar" | "vehicle_soc" | "battery_power" | "battery_soc" | "charger_power";
   status: "fresh" | "stale" | "unavailable" | "unknown" | "offline";
   age_s: number | null;
   limit_s: number;
@@ -99,6 +99,8 @@ export interface SiteTelemetry {
   sensor_health: SensorHealth[];
   timestamp: string;
   grid_power_w: number;
+  grid_import_w: number | null;
+  grid_export_w: number | null;
   solar_power_w: number;
   house_power_w: number;
   battery_power_w: number;
@@ -158,6 +160,7 @@ export interface PlanPreview extends ChargePlan {
 }
 
 export interface ChargePlan {
+  observed_power_kw?: number | null;
   charge_by: string | null;
   departure_margin_min: number;
   margin_reduced: boolean;
@@ -400,6 +403,9 @@ export interface AppSettings {
     url: string;
     token: string;
     grid_power_entity: string;
+    grid_meter_mode: "net" | "split";
+    grid_import_entity: string;
+    grid_export_entity: string;
     grid_power_inverted: boolean;
     grid_power_unit: "W" | "kW";
     solar_power_entity: string;

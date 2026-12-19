@@ -15,6 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { api } from "../api/client";
+import { hasGridMeter } from "../gridMeter";
 import { useI18n } from "../i18n/I18nContext";
 import {
   formatChargerStatus,
@@ -113,7 +114,7 @@ export function LoadpointCard({
   const timeZone = settings?.site.timezone;
   const isCharging = snapshot.control_state === "charging" && snapshot.charger.power_w > 0;
   const waitingForPower = snapshot.control_state === "charging" && !isCharging && !snapshot.shadow_mode;
-  const noMeter = settings && !isMock && !settings.home_assistant.grid_power_entity;
+  const noMeter = settings && !isMock && !hasGridMeter(settings.home_assistant);
   const statusText = waitingForPower
     ? (fi ? "Odotetaan latauksen alkamista" : "Waiting for charging to start")
     : noMeter && snapshot.reason_code === "standby_smart_waiting"

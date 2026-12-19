@@ -80,7 +80,10 @@ class ControlStateMachine:
         # that would count all ongoing grid charging as solar generation.
         ha = settings.home_assistant
         simulated_grid = settings.charger.driver == ChargerDriverType.MOCK and not ha.enabled
-        if not simulated_grid and not ha.grid_power_entity:
+        if not simulated_grid and (
+            not ha.grid_entities or not ha.enabled
+            or telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
+        ):
             return 0.0
         voltage = settings.site.nominal_voltage_v
         active_phases = self._effective_phases(settings, charger)
@@ -240,7 +243,7 @@ class ControlStateMachine:
         # 5. Stale grid sensor fail-safe
         # Only when a grid sensor is configured: without one Lataamo does not follow the
         # house load and charges from the charger limits and the plan alone.
-        ha_grid_monitored = bool(settings.home_assistant.grid_power_entity)
+        ha_grid_monitored = bool(settings.home_assistant.grid_entities)
         if ha_grid_monitored and (
             telemetry.sensor_age_s > settings.control.stale_sensor_timeout_s
             or not settings.home_assistant.enabled

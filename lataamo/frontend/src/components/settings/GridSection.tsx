@@ -1,4 +1,5 @@
 import { useI18n } from "../../i18n/I18nContext";
+import { gridPairHint, hasGridMeter } from "../../gridMeter";
 import { EntityPicker } from "../EntityPicker";
 import { NumberField } from "../NumberField";
 import { Advanced, Card, CheckField, Field, inputCls } from "./Field";
@@ -12,25 +13,54 @@ export function realCharger(form: AppSettings): boolean {
 
 /** ok: grid power sensor set; noMeter: missing. */
 export function meterStatus(form: AppSettings): "ok" | "noMeter" {
-  return form.home_assistant.grid_power_entity ? "ok" : "noMeter";
+  return hasGridMeter(form.home_assistant) ? "ok" : "noMeter";
 }
 
 export function GridSection({ form, patch, entities, wizard }: SectionProps) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const fi = lang === "fi";
   const ha = form.home_assistant;
+  const split = ha.grid_meter_mode === "split";
   const status = meterStatus(form);
   const warn = "rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-400";
 
   return (
     <Card title={t.settings.sections.grid.title} purpose={t.settings.sections.grid.purpose}>
       <div className="space-y-2">
-        <EntityPicker {...t.fields.gridPower} required value={ha.grid_power_entity} entities={entities}
-          categories={["power"]} placeholder="sensor.shelly_3em_total_power"
-          onChange={(v) => patch("home_assistant", { grid_power_entity: v })} />
-        <CheckField {...t.fields.gridInverted} checked={ha.grid_power_inverted}
-          onChange={(v) => patch("home_assistant", { grid_power_inverted: v })} />
+        <Field label={fi ? "Mittarin anturit" : "Meter sensors"}>
+          <select className={inputCls} value={ha.grid_meter_mode ?? "net"}
+            onChange={(e) => patch("home_assistant", { grid_meter_mode: e.target.value === "split" ? "split" : "net" })}>
+            <option value="net">{fi ? "Yksi anturi – nettoteho" : "One sensor – net power"}</option>
+            <option value="split">{fi ? "Kaksi anturia – osto ja myynti" : "Two sensors – import and export"}</option>
+          </select>
+        </Field>
+        {split ? (
+          <div className="space-y-3">
+            <p className="text-xs text-[var(--evcc-muted)]">
+              {fi ? "Valitse hetkelliset tehot (W tai kW). Molempien arvojen tulee olla vähintään nolla."
+                : "Choose live power readings in W or kW. Both values should be zero or positive."}
+            </p>
+            <EntityPicker label={fi ? "Teho verkosta" : "Power from grid"} required
+              value={ha.grid_import_entity} entities={entities} categories={["power"]}
+              placeholder="sensor.grid_import_power"
+              onChange={(v) => patch("home_assistant", { grid_import_entity: v })} />
+            <EntityPicker label={fi ? "Teho verkkoon" : "Power to grid"} required
+              value={ha.grid_export_entity} entities={entities} categories={["power"]}
+              placeholder="sensor.grid_export_power"
+              onChange={(v) => patch("home_assistant", { grid_export_entity: v })} />
+            {status === "noMeter" && <p className={warn}>{gridPairHint(fi)}</p>}
+          </div>
+        ) : (
+          <>
+            <EntityPicker {...t.fields.gridPower} value={ha.grid_power_entity} entities={entities}
+              categories={["power"]} placeholder="sensor.shelly_3em_total_power"
+              onChange={(v) => patch("home_assistant", { grid_power_entity: v })} />
+            <CheckField {...t.fields.gridInverted} checked={ha.grid_power_inverted}
+              onChange={(v) => patch("home_assistant", { grid_power_inverted: v })} />
+          </>
+        )}
       </div>
-      {status === "noMeter" && realCharger(form) && <p role="alert" className={warn}>{t.setup.warnNoMeter}</p>}
+      {!split && status === "noMeter" && realCharger(form) && <p role="alert" className={warn}>{t.setup.warnNoMeter}</p>}
 
       {!wizard && (
         <Advanced>

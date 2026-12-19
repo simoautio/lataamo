@@ -261,6 +261,9 @@ async def diagnostics_report(request: Request) -> dict:
     if snap:
         diag = dict(snap.ocpp_diagnostics)
         charger = snap.charger
+        vehicle = settings.get_active_vehicle()
+        min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
+        max_a = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
         plugged = charger.vehicle_plugged if charger.status_known else "unknown"
         status = charger.status if charger.status_known else "unknown"
         lines.append(
@@ -270,6 +273,8 @@ async def diagnostics_report(request: Request) -> dict:
         )
         lines += [
             "", "== Charging diagnostics ==",
+            f"Current range: {min_a}–{max_a} A · charger {settings.charger.min_current_a}–{settings.charger.max_current_a} A"
+            f" · vehicle min/max (A): {vehicle.min_current_a}/{vehicle.max_current_a}",
             f"Connected: {charger.connected} · last heartbeat: {charger.last_heartbeat_at}"
             f" · last meter: {charger.last_meter_at}",
             f"Current (A): requested {charger.requested_current_a} · acknowledged {charger.acknowledged_current_a}"
@@ -277,6 +282,13 @@ async def diagnostics_report(request: Request) -> dict:
             f"Power: {charger.power_w} W · phases: {charger.active_phases}",
             f"Active alerts: {len(snap.alerts)}",
         ]
+        if snap.plan:
+            plan = snap.plan
+            lines.append(
+                f"Plan: {plan.strategy.value} · remaining {plan.target_kwh_remaining} kWh"
+                f" · planned {plan.amps_by_slot.get(floor_to_slot(snap.timestamp), 0)} A"
+                f" · recent draw used for forecast (kW): {plan.observed_power_kw}"
+            )
         lines.extend(f"{a.severity} {a.code} since {a.since.isoformat()}" for a in snap.alerts)
         lines.extend(
             f"{s.key}: {s.status} · age (s): {s.age_s} · limit (s): {s.limit_s}"

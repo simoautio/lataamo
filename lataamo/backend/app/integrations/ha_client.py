@@ -224,7 +224,7 @@ class HomeAssistantClient:
         ha = cfg.home_assistant
         vehicle = cfg.get_active_vehicle()
         entities = {
-            ha.grid_power_entity, ha.solar_power_entity,
+            *ha.grid_entities, ha.solar_power_entity,
             vehicle.soc_entity or (ha.vehicle_soc_entity if vehicle.id != "guest" else ""),
         }
         if cfg.battery.enabled:
@@ -321,7 +321,7 @@ class HomeAssistantClient:
         ch = settings.charger
         bat = settings.battery
         candidates = [
-            ha.grid_power_entity,
+            *ha.grid_entities,
             ha.solar_power_entity,
             ha.price_entity,
             ha.vehicle_soc_entity,
@@ -686,7 +686,7 @@ class HomeAssistantClient:
                             continue
 
                         self._states[eid] = new_state or {}
-                        if eid == cur_settings.home_assistant.grid_power_entity:
+                        if eid in cur_settings.home_assistant.grid_entities:
                             if self._on_urgent_update is not None:
                                 await self._on_urgent_update()
                         elif eid == cur_settings.home_assistant.price_entity.strip():
@@ -711,29 +711,38 @@ class HomeAssistantClient:
         bat = settings.battery
         veh = settings.get_active_vehicle()
 
-        def read_watts(entity_id: str, unit: str = "W") -> float:
+        def watts(entity_id: str, unit: str = "W", *, directional: bool = False) -> float | None:
             st = self.get_entity_state(entity_id)
             if not st:
-                return 0.0
+                return None
             val = _parse_float(st.get("state"))
             if val is None:
-                return 0.0
+                return None
             attrs = st.get("attributes") or {}
-            u = str(attrs.get("unit_of_measurement") or unit).lower()
+            u = str(attrs.get("unit_of_measurement") or unit).strip().lower()
+            if directional and (val < 0 or u not in ("w", "kw")):
+                return None
             if u == "kw":
                 val *= 1000.0
-            return val
+            return val if math.isfinite(val) else None
 
-        grid_w = read_watts(ha.grid_power_entity, ha.grid_power_unit)
-        if ha.grid_power_inverted:
-            grid_w = -grid_w
-        solar_w = max(0.0, read_watts(ha.solar_power_entity, ha.solar_power_unit))
+        import_w = export_w = None
+        if ha.grid_meter_mode == "split":
+            import_w = watts(ha.grid_import_entity, ha.grid_power_unit, directional=True)
+            export_w = watts(ha.grid_export_entity, ha.grid_power_unit, directional=True)
+            # Never infer a surplus from an export reading alone.
+            grid_w = import_w - export_w if import_w is not None and export_w is not None else 0.0
+        else:
+            grid_w = watts(ha.grid_power_entity, ha.grid_power_unit) or 0.0
+            if ha.grid_power_inverted:
+                grid_w = -grid_w
+        solar_w = max(0.0, watts(ha.solar_power_entity, ha.solar_power_unit) or 0.0)
 
         battery_w = 0.0
         battery_soc: float | None = None
         if bat.enabled:
             if bat.power_entity:
-                battery_w = read_watts(bat.power_entity)
+                battery_w = watts(bat.power_entity) or 0.0
                 if bat.power_inverted:
                     battery_w = -battery_w
             if bat.soc_entity:
@@ -773,11 +782,13 @@ class HomeAssistantClient:
         health: list[SensorHealth] = []
         timeout = settings.control.stale_sensor_timeout_s
 
-        def check(key: str, entity: str, *, percent: bool = False) -> float:
+        def check(key: str, entity: str, *, percent: bool = False, valid: bool = True) -> float:
             if not entity:
                 return 9999
             state = self.get_entity_state(entity) or {}
             value = _percentage(state) if percent else _parse_float(state.get("state"))
+            if not valid:
+                value = None
             age = None
             try:
                 stamp = datetime.fromisoformat(state.get("last_reported") or state["last_updated"])
@@ -797,7 +808,13 @@ class HomeAssistantClient:
             # Preserve the controller's existing fail-safe sentinel and timing.
             return age if value is not None and age is not None else 9999
 
-        sensor_age_s = check("grid", ha.grid_power_entity)
+        if ha.grid_meter_mode == "split":
+            sensor_age_s = max(
+                check("grid_import", ha.grid_import_entity, valid=import_w is not None),
+                check("grid_export", ha.grid_export_entity, valid=export_w is not None),
+            )
+        else:
+            sensor_age_s = check("grid", ha.grid_power_entity)
         solar_age_s = check("solar", ha.solar_power_entity)
         check("vehicle_soc", soc_eid, percent=True)
         if bat.enabled:
@@ -810,6 +827,8 @@ class HomeAssistantClient:
             sensor_health=health,
             timestamp=now_utc,
             grid_power_w=round(grid_w, 1),
+            grid_import_w=import_w,
+            grid_export_w=export_w,
             solar_power_w=round(solar_w, 1),
             house_power_w=round(house_w, 1),
             battery_power_w=round(battery_w, 1),

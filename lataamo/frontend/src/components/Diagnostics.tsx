@@ -38,7 +38,8 @@ export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen: () => vo
 function reading(sensor: SensorHealth, { telemetry: t, charger }: LiveSnapshot) {
   if (sensor.status !== "fresh" && sensor.status !== "stale") return null;
   const value = {
-    grid: t.grid_power_w, solar: t.solar_power_w, vehicle_soc: t.vehicle_soc_pct,
+    grid: t.grid_power_w, grid_import: t.grid_import_w, grid_export: t.grid_export_w,
+    solar: t.solar_power_w, vehicle_soc: t.vehicle_soc_pct,
     battery_power: t.battery_power_w, battery_soc: t.battery_soc_pct, charger_power: charger.power_w,
   }[sensor.key];
   if (value == null) return null;
@@ -70,7 +71,12 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
     [fi ? "Tarjottu" : "Offered", c.connected ? c.offered_current_a : null],
     [fi ? "Mitattu" : "Measured", powerAvailable ? c.measured_current_a : null],
   ];
+  const minA = settings && Math.max(settings.charger.min_current_a, snapshot.active_vehicle?.min_current_a ?? 0);
+  const maxA = settings && Math.min(settings.charger.max_current_a, snapshot.active_vehicle?.max_current_a ?? Infinity);
+  const observed = snapshot.plan?.observed_power_kw;
   const rows = [
+    ...(settings ? [[fi ? "Asetettu virta-alue" : "Configured current range", `${minA}–${maxA} A`]] : []),
+    ...(observed != null ? [[fi ? "Ennusteessa käytetty teho" : "Recent draw used for forecast", formatPower(observed * 1000)]] : []),
     [fi ? "Laturi" : "Charger", c.connected
       ? c.status_known === false ? (fi ? "Odotetaan tilaa" : "Awaiting status") : formatChargerStatus(c.status, fi ? "fi" : "en")
       : statuses.offline],

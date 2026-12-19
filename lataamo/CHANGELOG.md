@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.4
+- **Grid meter** now supports either one signed net power sensor or two separate sensors for import and export. Existing installations keep their single sensor. In dual sensor mode, both readings must be fresh and valid. Check each reading in **Activity & Alerts**.
+- Smart charging uses recent draw to estimate how much energy the car can accept while keeping the configured current range available. A temporary drop in charging power no longer lowers the maximum current offered by the planner.
+- Diagnostics show the effective charger and vehicle current range and any recent power estimate used for planning.
+
 ## 0.16.3
 - Lataamo gives the charger time to complete its first OCPP exchange before configuration. If connector status is still missing after three requests, Lataamo continues retrying at a slower rate.
 - OCPP 1.6 retries alternate between asking for connector 1 and asking for all connectors. Station and connector reports now track timestamps separately.

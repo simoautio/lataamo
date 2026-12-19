@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { api } from "../../api/client";
+import { gridPairHint, validGridPair } from "../../gridMeter";
 import type { AppSettings, HaEntityItem, LiveSnapshot, SetupHints, VehicleProfile } from "../../types/api";
 
 export type Section = Exclude<keyof AppSettings, "vehicles" | "ha_supervisor_managed">;
@@ -84,6 +85,10 @@ export function useSettingsForm() {
 
   const save = async (next: AppSettings | null = form): Promise<AppSettings | null> => {
     if (!next) return null;
+    if (next.home_assistant.grid_meter_mode === "split" && !validGridPair(next.home_assistant)) {
+      setError(gridPairHint(next.site.language === "fi"));
+      return null;
+    }
     setSaving(true);
     setError(null);
     try {
@@ -108,6 +113,7 @@ export function useSettingsForm() {
     for (const key of keys ?? Object.keys(s)) {
       const target = SUGGESTION_FIELDS[key];
       if (!target || !s[key]) continue;
+      if (key === "grid_power_entity" && form.home_assistant.grid_meter_mode === "split") continue;
       const [section, field] = target;
       if (section === "battery" && !next.battery.enabled) continue;
       const current = next[section] as unknown as Record<string, unknown>;

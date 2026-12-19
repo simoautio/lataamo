@@ -615,20 +615,23 @@ def test_api_ingress_websocket_and_direct_access(monkeypatch):
     assert not authorized(connection("192.168.10.1", "/api/status"))
 
 
-def test_solar_shortfall_replans_with_measured_limit():
+def test_solar_shortfall_replans_without_capping_the_offer():
     cfg = planned()
-    cfg.smart.planner_target_value = 2.3
+    cfg.smart.planner_target_value = 1.98
+    cfg.charger.min_current_a = 8
+    cfg.charger.max_current_a = 13
     prices = _make_slots(NOW, [11, 25])
     forecast = {NOW + timedelta(minutes=15): 16000}
     initial = compute_charge_plan(NOW, cfg, prices, 0, None, 3, forecast)
     assert not initial.is_current_slot_planned
-    constrained = compute_charge_plan(NOW, cfg, prices, 0, None, 3, forecast, measured_limit_a=10)
+    constrained = compute_charge_plan(NOW, cfg, prices, 0, None, 3, forecast, observed_power_kw=5.52)
     assert constrained.is_current_slot_planned
-    assert max(constrained.amps_by_slot.values()) == 10
+    assert constrained.amps_by_slot[NOW] == 13
+    assert max(constrained.energy_by_slot.values()) == pytest.approx(1.38)
     last = compute_charge_plan(
         NOW + timedelta(minutes=15), cfg, prices, 0, None, 3, forecast, actual_surplus_w=0
     )
-    assert last.is_current_slot_planned and last.grid_kwh > 2.5
+    assert last.is_current_slot_planned and last.grid_kwh == pytest.approx(2.2)
     assert last.expected_solar_kwh == 0
 
 

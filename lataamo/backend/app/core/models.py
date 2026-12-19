@@ -5,7 +5,7 @@ from enum import StrEnum
 from typing import Any, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 class ChargeMode(StrEnum):
@@ -141,7 +141,10 @@ class HomeAssistantSettings(BaseModel):
     enabled: bool = False
     url: str = "http://homeassistant.local:8123"
     token: str = ""
+    grid_meter_mode: Literal["net", "split"] = "net"
     grid_power_entity: str = ""
+    grid_import_entity: str = ""
+    grid_export_entity: str = ""
     grid_power_inverted: bool = False
     grid_power_unit: Literal["W", "kW"] = "W"
     solar_power_entity: str = ""
@@ -152,6 +155,21 @@ class HomeAssistantSettings(BaseModel):
     solar_forecast_tomorrow_entity: str = ""
     co2_entity: str = ""
     poll_fallback_s: int = Field(default=30, ge=5, le=300)
+
+    @property
+    def grid_entities(self) -> tuple[str, ...]:
+        if self.grid_meter_mode == "split":
+            return (self.grid_import_entity.strip(), self.grid_export_entity.strip())
+        entity = self.grid_power_entity.strip()
+        return (entity,) if entity else ()
+
+    @model_validator(mode="after")
+    def validate_grid_pair(self):
+        if self.grid_meter_mode == "split":
+            source, sink = self.grid_entities
+            if not source or not sink or source == sink:
+                raise ValueError("Select distinct grid import and export power sensors")
+        return self
 
 
 class TariffSettings(BaseModel):
@@ -358,6 +376,8 @@ class SiteTelemetry(BaseModel):
     sensor_health: list[SensorHealth] = Field(default_factory=list)
     timestamp: datetime
     grid_power_w: float = 0.0  # > 0 import, < 0 export
+    grid_import_w: float | None = None
+    grid_export_w: float | None = None
     solar_power_w: float = 0.0  # >= 0
     house_power_w: float = 0.0  # non-EV house load >= 0
     battery_power_w: float = 0.0  # > 0 discharging, < 0 charging
@@ -437,6 +457,7 @@ class StrategyEstimate(BaseModel):
 
 class ChargePlan(StrategyEstimate):
     generated_at: datetime
+    observed_power_kw: float | None = None
     estimated_grid_cost: float = 0.0
     efficiency: EfficiencyEstimate | None = None
     departure_at: datetime | None = None

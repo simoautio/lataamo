@@ -80,6 +80,7 @@ def replay(rows, settings):
             calibrated=True,
             house_by_slot={slot + i * step: v for i, v in enumerate(d["load"])},
             current_limit_a=d["limit"],
+            observed_power_kw=d.get("observed_power_kw"),
             actual_surplus_w=surplus,
             power_bands=[PowerBand(**band) for band in d.get("power_bands", [])],
         )

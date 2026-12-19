@@ -152,7 +152,8 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 
 1. Open **Lataamo** from the Home Assistant sidebar → **Settings**, or use the setup wizard.
 2. Enter your entity IDs on the matching tabs:
-   - **Grid meter**: **Grid Power** (import positive, export negative — or check *Invert Grid Power sign*). Lataamo uses it to follow solar surplus. It is optional if you only charge by plan or at full power.
+   - Under **Grid meter**, choose **One sensor – net power** for a single signed reading. Import is positive and export is negative. Select **Invert** if your sensor uses the opposite sign. You can leave this field empty if you only charge by plan or at full power.
+   - Choose **Two sensors – import and export** for separate **Power from grid** and **Power to grid** readings. Select two distinct sensors reporting nonnegative instantaneous power in W or kW. Lataamo subtracts export from import, converting each unit separately. For example, 1.2 kW from the grid and 200 W to the grid gives 1,000 W net import. Both sensors must keep reporting, including zero when inactive. If either reading is missing, invalid or stale, the configured fallback current applies. Check each reading in **Activity & Alerts → Sensor health**.
    - **Solar & battery**: **Solar PV Production**, battery sensors, and **Solar Forecast Today / Tomorrow** (optional — Solcast `detailedForecast`, Forecast.Solar `wh_period`/`watts`, or Open-Meteo; used to estimate surplus and forgone export earnings in the Departure Planner)
    - **Electricity price**: **Spot Price Entity** (Nord Pool `raw_today`/`raw_tomorrow` or ENTSO-E `prices_today`/`prices_tomorrow`, 15-min or hourly)
    - **Vehicles**: vehicle SoC % (optional)

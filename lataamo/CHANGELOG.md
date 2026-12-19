@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.16.5
+- Smart charging plans and previews now assume the car can accept the lower of the charger and vehicle current limits. At 13 A on three phases at 230 V, that means 8.97 kW even if the car recently drew only 8 A.
+- Battery-level power predictions are now advisory only. The option to use learned power for scheduling has been removed. Previously enabled predictions remain visible.
+- Diagnostics show the configured maximum power alongside the current range.
+
 ## 0.16.4
 - **Grid meter** now supports either one signed net power sensor or two separate sensors for import and export. Existing installations keep their single sensor. In dual sensor mode, both readings must be fresh and valid. Check each reading in **Activity & Alerts**.
 - Smart charging uses recent draw to estimate how much energy the car can accept while keeping the configured current range available. A temporary drop in charging power no longer lowers the maximum current offered by the planner.

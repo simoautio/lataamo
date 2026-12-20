@@ -10,7 +10,7 @@ export function GeneralSection({ form, patch, wizard, onRunSetup }: SectionProps
   const { t, lang, setLang } = useI18n();
   const g = t.settings.sections.general;
   return (
-    <Card title={g.title} purpose={g.purpose}>
+    <Card plain={wizard} title={g.title} purpose={g.purpose}>
       <div className="grid gap-4 sm:grid-cols-2">
         <Field {...t.fields.language}>
           <select value={form.site.language ?? lang} className={inputCls}

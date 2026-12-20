@@ -24,7 +24,7 @@ from app.drivers.ocpp.commands import Commands
 from app.drivers.ocpp.server import OcppChargerDriver
 
 VERSIONS = ["ocpp1.6", "ocpp2.0.1", "ocpp2.1"]
-STATION = "wallbox-pulsar"
+STATION = "ev-charger"
 
 
 def stamp(seconds=0):

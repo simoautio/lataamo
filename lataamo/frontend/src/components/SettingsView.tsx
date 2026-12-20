@@ -17,9 +17,10 @@ import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
+import { chargerIssue } from "./settings/chargerSetup";
 import { ChargerSection } from "./settings/ChargerSection";
 import { VehicleSection, VehicleSensorList } from "./settings/VehicleSection";
-import { GridSection } from "./settings/GridSection";
+import { GridSection, realCharger } from "./settings/GridSection";
 import { ConnectionsSection } from "./settings/ConnectionsSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
@@ -64,14 +65,19 @@ export function SettingsView({
   } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
+  // Allow unrelated edits on older installations with incomplete entity mappings.
+  const issue = form && saved && (JSON.stringify(form.charger) !== JSON.stringify(saved.charger)
+    || form.smart.shadow_mode !== saved.smart.shadow_mode)
+    ? chargerIssue(form) : null;
   const doSave = useCallback(async () => {
+    if (issue) return;
     setSavedMsg(null);
     const updated = await save();
     if (updated) {
       onSettingsSaved(updated);
       setSavedMsg(t.settings.savedMsg);
     }
-  }, [save, onSettingsSaved, t.settings.savedMsg]);
+  }, [save, onSettingsSaved, t.settings.savedMsg, issue]);
 
   // Cmd/Ctrl+S keyboard shortcut & beforeunload warning for unsaved edits
   useEffect(() => {
@@ -107,8 +113,8 @@ export function SettingsView({
       </div>
     );
   }
-  const saveFailed = !!error;
-  const statusMsg = error ? `${t.settings.saveFailed}: ${error}` : savedMsg;
+  const saveFailed = !!error || !!issue;
+  const statusMsg = issue ? t.setup.reasons[issue] : error ? `${t.settings.saveFailed}: ${error}` : dirty ? null : savedMsg;
 
   const autodetectHa = async () => {
     const { url, token } = form.home_assistant;
@@ -167,7 +173,7 @@ export function SettingsView({
           )}
           <button
             type="button"
-            disabled={saving}
+            disabled={saving || !!issue}
             onClick={() => void doSave()}
             className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-sm transition disabled:opacity-50 ${
               dirty
@@ -207,6 +213,10 @@ export function SettingsView({
           )}
           <span>{statusMsg}</span>
         </div>
+      )}
+
+      {saved && realCharger(form) && !realCharger(saved) && (
+        <p role="status" className="rounded-xl bg-emerald-500/10 p-3 text-sm">{t.setup.handover}</p>
       )}
 
       {/* TAB: Charger & Built-in OCPP */}

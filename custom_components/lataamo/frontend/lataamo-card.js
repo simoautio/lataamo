@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.20.1";
+const CARD_VERSION = "0.21.0";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -794,8 +794,8 @@ export class LataamoCard extends HTMLElement {
     const sessionCost = numVal(st("session_cost_eur"), null);
     const costUnit = st("session_cost_eur")?.attributes?.unit_of_measurement || "€";
     const solarW = numVal(st("solar_power_w"), null);
-    const nextStart = formatClock(strVal(st("next_planned_start"), ""), locale);
-    const plannerOn = st("planner_enabled")?.state === "on";
+    const nextStart = showDeparture ? formatClock(strVal(st("next_planned_start"), ""), locale) : "";
+    const plannerOn = showDeparture && st("planner_enabled")?.state === "on";
     const departureTime = strVal(st("planner_departure_time"), "07:00");
     const plannerTarget = numVal(st("planner_target_value"), 80);
     const vehicle = strVal(st("active_vehicle"), "");

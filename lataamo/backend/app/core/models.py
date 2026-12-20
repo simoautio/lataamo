@@ -229,7 +229,7 @@ class TariffSettings(BaseModel):
 
 class SiteSettings(BaseModel):
     title: str = "Lataamo"
-    loadpoint_name: str = "Wallbox Pulsar Plus"
+    loadpoint_name: str = "EV charger"
     language: Literal["en", "fi"] = "en"
     theme: Literal["system", "dark", "light"] = "system"
     timezone: str = "Europe/Helsinki"
@@ -253,7 +253,7 @@ class ChargerSettings(BaseModel):
     max_current_a: int = Field(default=16, ge=6, le=32)
     default_phases: int = Field(default=3, ge=1, le=3)
     phases_configured: Literal[0, 1, 3] = 0  # 0 = auto, 1 = 1P, 3 = 3P
-    ocpp_charge_point_id: str = Field(default="wallbox-pulsar", pattern=r"^[a-zA-Z0-9._~-]{1,128}$")
+    ocpp_charge_point_id: str = Field(default="ev-charger", pattern=r"^[a-zA-Z0-9._~-]{1,128}$")
     ocpp_protocol: Literal["auto", "ocpp1.6", "ocpp2.0.1", "ocpp2.1"] = "auto"
     ocpp_experimental_21: bool = False
     ocpp_pause_strategy: OcppPauseStrategy = OcppPauseStrategy.ZERO_AMP

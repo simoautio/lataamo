@@ -87,15 +87,18 @@ class HAChargerDriver(ChargerDriver):
         ha = self._get_ha()
 
         status_raw = ""
+        cable_sensor = ch.ha_status_entity.startswith("binary_sensor.")
         if ch.ha_status_entity:
-            status_raw = str((ha.get_entity_state(ch.ha_status_entity) or {}).get("state") or "")
+            status_raw = str((ha.get_entity_state(ch.ha_status_entity) or {}).get("state") or "").strip().lower()
         if (
             not settings.home_assistant.enabled
             or not ha.connected
-            or status_raw.strip().lower() in ("unavailable", "unknown")
+            or (ch.ha_status_entity and status_raw in ("", "unavailable", "unknown"))
+            or (cable_sensor and status_raw not in ("on", "off"))
         ):
             return ChargerState(
                 connected=False,
+                status_known=False,
                 vehicle_plugged=False,
                 status=ChargerHardwareStatus.UNAVAILABLE,
                 active_phases=ch.default_phases,
@@ -125,7 +128,14 @@ class HAChargerDriver(ChargerDriver):
             if st:
                 switch_on = str(st.get("state", "")).lower() == "on"
 
-        hw_status, plugged = _map_ha_status(status_raw, power_w, switch_on)
+        if cable_sensor:
+            # A cable can stay connected while a timer or the car pauses charging.
+            plugged = status_raw == "on"
+            hw_status = ChargerHardwareStatus.AVAILABLE
+            if plugged:
+                hw_status = ChargerHardwareStatus.CHARGING if power_w > 100 else ChargerHardwareStatus.PREPARING
+        else:
+            hw_status, plugged = _map_ha_status(status_raw, power_w, switch_on)
         if not switch_on:
             offered_a = 0
 

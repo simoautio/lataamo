@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.21.0
+- **Switching from Demo or Watch only to live charging now selects Off.** Saving the change can pause an attached car. Check the connection and select a charging mode on the dashboard when ready. Existing live installations keep their mode on update.
+- The English and Finnish setup wizard offers a demo shortcut, explicit saves, optional meter and solar steps, and direct editing from the review screen. Selecting a driver or leaving the charge point ID field no longer saves automatically.
+- New installations use the charger name EV charger and OCPP ID `ev-charger`. Existing names and IDs stay unchanged. Setup shows both the full station URL and a base URL for chargers that append their own ID.
+- Home Assistant charger status now accepts a binary cable sensor. Use a signal that stays on while plugged in, including during pauses. Check any existing binary status mapping before updating. An off reading now means unplugged.
+- The Home Assistant card hides Smart departure information in Timer and Solar before a session starts. Update the integration alongside the app and reload the dashboard.
+
 ## 0.20.1
 - The Home Assistant sidebar now includes Lataamo for regular users when **Show in sidebar** is enabled. Household members can see prices and charging history, select vehicles and modes, set targets and edit schedules.
 - System settings, charger current and phase configuration, home battery controls, diagnostic tools and session edits require administrator access. The add-on uses the identity and groups supplied by Supervisor. If group information is missing, administration stays unavailable.

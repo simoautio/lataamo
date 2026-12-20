@@ -1,77 +1,106 @@
-# Lataamo — Smart EV Charger Controller
+# Lataamo · Smart EV charging at home
 
-Self-hosted, local-first smart EV charging controller inspired by **evcc**, for one home charger and **Home Assistant**, including **Wallbox Pulsar Plus**.
+Lataamo controls one home EV charger. Set a departure time and a target, charge during weekly windows or use surplus solar power. The controller runs locally and keeps charging history in SQLite. The dashboard is available in English and Finnish.
 
-[![Open Lataamo in Home Assistant Marketplace](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration)
+**Start with the controller.** Install it as a [Home Assistant app](#home-assistant-os) or with [Docker Compose](#standalone-docker-compose). The [Home Assistant integration](#native-home-assistant-integration) adds entities and a dashboard card to a running controller. You can use Lataamo without the integration or MQTT.
 
-## Install Directly in Home Assistant (Add-on / App)
+![Lataamo demo dashboard planning a charge from 48% to 80% by 08:00, with charging periods highlighted on the electricity price chart](docs/dashboard.png)
 
-1. In Home Assistant, go to **Settings → Add-ons (or Apps) → Add-on Store → ⋮ (top right) → Repositories**.
-2. Add this repository URL:
-   - If the repository is **private**, include a GitHub Fine-Grained Personal Access Token (read-only `Contents` access to `simoautio/lataamo`):
-     ```text
-     https://<YOUR_GITHUB_PAT>@github.com/simoautio/lataamo
-     ```
-   - If the repository is **public**:
-     ```text
-     https://github.com/simoautio/lataamo
-     ```
-3. Refresh the store, select **Lataamo EV Charger**, click **Install**, then **Start**.
-4. Enable **Show in sidebar** to open Lataamo directly inside Home Assistant via **Ingress**.
+## Will my charger work?
 
-When running as a Home Assistant Add-on:
-- **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no manual token required.
-- The [native integration](#native-home-assistant-integration) exposes Lataamo as a device. MQTT discovery remains optional.
-- **OCPP server** on port `8887` negotiates 2.0.1 or 1.6J by default. OCPP 2.1 is experimental and opt-in. See [WSS setup and commissioning](lataamo/DOCS.md#ocpp-setup-and-commissioning).
+Check the controls your charger exposes. Firmware and installation settings can change what a particular model supports.
 
-**Choosing the car** — Lataamo detects the cable through OCPP only. Select the saved car or **Guest** on the dashboard for each connection. For a guest, choose the hours to charge and a departure time. See [Choosing the car](lataamo/DOCS.md#choosing-the-car).
+| What you have | Choose in setup | What to check |
+| --- | --- | --- |
+| A charger with a configurable OCPP server | **Built-in OCPP** | OCPP 1.6J or 2.0.1, current profiles, connector status and power or current readings. Use one charging outlet, EVSE 1 and connector 1. |
+| A charger already integrated into Home Assistant | **Home Assistant entities** | A switch that enables charging when on and a writable current limit in amps. A cable or status sensor lets Lataamo detect unplugging. |
+| A charger managed by another controller | **Watch only** | Supply charger measurements through Home Assistant to compare decisions without sending commands. |
+| No charger yet | **Demo** | Open the simulated dashboard directly from Welcome. |
 
-## Native Home Assistant integration
+[Check the Home Assistant entity mapping](lataamo/DOCS.md#home-assistant-charger-entities) · [OCPP setup and test coverage](lataamo/DOCS.md#ocpp-setup-and-commissioning) · [Wallbox Pulsar Plus example](lataamo/DOCS.md#connecting-wallbox-pulsar-plus-built-in-ocpp-16j)
 
-Install the controller app separately. The integration needs Home Assistant Core 2026.1 or later and Lataamo 0.7.0 or later. Choose the same release for both.
+**Before live control**, check the current limits and phase count for your installation. Lataamo does not provide house fuse protection. Keep your installation’s load management in place. Use only one active charger controller.
 
-1. [Open Lataamo in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration) or [open in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=simoautio&repository=lataamo&category=integration) and install **Lataamo**. If the link doesn't open, use **Marketplace → Add from link** or **HACS → ⋮ → Custom repositories**. Enter `https://github.com/simoautio/lataamo` and choose **Integration**.
-2. Restart Home Assistant Core with the updated Lataamo app running.
-3. Open **Settings → Devices & services** and confirm the discovered **Lataamo** device. If it is missing, restart the app and check its log for discovery errors.
+## Home Assistant OS
 
-Supervisor supplies a dedicated credential over the internal app network. Leave port 7070 unpublished. For standalone installations, choose **Add integration → Lataamo** and enter the controller URL and Lataamo password. Use HTTPS across untrusted networks.
+You need an administrator account and a supported host (`aarch64` or `amd64`). On older versions, **Apps** is called **Add-ons**. If your installation has no app store, use Docker Compose below.
 
-The device has 22 sensors and 12 controls. Home Assistant reads one snapshot every five seconds and refreshes after commands. Controls change the live controller, including charging mode, vehicle, current limits, departure plan and battery boost. Use **Charging Problem** and **Primary Alert** to build [fault notifications](lataamo/DOCS.md#charging-diagnostics-and-alerts).
+1. Open **Settings → Apps → Install app → ⋮ → Repositories**. See the [Home Assistant OS guide](https://www.home-assistant.io/common-tasks/os/).
+2. Paste the public repository URL and select **Add**. No GitHub token is needed for this step.
 
-The standard Lataamo card shows **Plan avg.** below the current electricity price when charging is scheduled. The **Plan Average Price** sensor divides the remaining plan's estimated cost, including forgone solar export revenue, by the planned grid and solar energy. The estimate updates as the plan changes and disappears when no scheduled energy remains.
+   ```text
+   https://github.com/simoautio/lataamo
+   ```
 
-**Migrating from MQTT** — Existing MQTT settings stay in place. Both integrations can expose the same values with different entity IDs. Update dashboards and automations before switching off MQTT. To stop automatic reconnection, disable **Auto-discover MQTT broker** in the app options, then disable MQTT under **Lataamo → Settings → Connections**. This leaves other MQTT devices alone.
-
-### Keeping the app and integration in sync
-
-The integration ships from `custom_components/lataamo` in this repository. Install updates for both the app and the integration. To install manually, extract the integration ZIP from [Releases](https://github.com/simoautio/lataamo/releases) into the Home Assistant configuration directory.
-
-For development, run `python3 tests/release_version.py --set X.Y.Z` with the next version and update the changelog. Every push and pull request tests the packaged integration against the backend. Extend the command cases in `tests/ha_smoke.py` when adding controls. Push a matching `vX.Y.Z` tag on the tested commit to publish the shared GitHub release after CI passes.
+3. Close the dialog, refresh the store and search for **Lataamo EV Charger**. Select **Install**, then **Start**.
+4. Choose **Open Web UI**. For everyday access, enable **Show in sidebar**. [Household access](lataamo/DOCS.md#household-access) includes charging controls for regular users.
+5. On a new installation you should see **Welcome**. Supervisor supplies the Home Assistant connection automatically. Continue to [first setup](#first-setup).
 
 ## Standalone Docker Compose
 
-```bash
+Install Git and Docker with the Compose plugin. On the machine that will run Lataamo, run these commands from a new working directory.
+
+```sh
+git clone https://github.com/simoautio/lataamo.git
+cd lataamo
 cp .env.example .env
-# Set a unique LATAAMO_PASSWORD in .env before starting
-docker compose up -d --build
 ```
-Open **http://localhost:7070** and sign in as `lataamo` with that password. The Compose UI binds to loopback. Use TLS and preserve the original Host header if proxying it. Keep the unencrypted OCPP port on a trusted network.
 
-See the [upgrade and shadow-mode guide](lataamo/DOCS.md) before connecting a live charger. The add-on uses Ingress exclusively. Standalone API and WebSocket clients must send HTTP Basic credentials.
+Edit `.env` and set `LATAAMO_PASSWORD` to a unique password. From the directory containing `docker-compose.yml`, run
 
-## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
-1. Open Lataamo → **Settings → Charger**, select **Built-in OCPP**, and save.
-2. In the **Wallbox App** (`Settings → OCPP`):
-   - Enable OCPP.
-   - **URL**: `ws://<host-ip>:8887` (or `ws://<host-ip>:8887/wallbox-pulsar`)
-   - **Charge Point Identity**: `wallbox-pulsar`
-3. Reboot the Wallbox. It will appear as **Connected** in Lataamo's Settings → Charger tab, with live OCPP message logs and quick `Test 6A` / `Test 0A Pause` buttons.
+```sh
+docker compose up -d --build
+docker compose ps
+```
 
-If the charger stays locked or does not react:
-- Keep only **one** OCPP controller connected. If the charger used evcc before, remove the Lataamo address from evcc and stop evcc's charger, otherwise the two fight over the connection.
-- A charger that reports **Unavailable** is out of service or locked in its own app (myWallbox). Lataamo asks it to come back into service; if the charger refuses, the dashboard says so, and you need to unlock it in the app.
-- With firmware 6.x the charger can accept a start command without starting. Unplug the cable from the car and plug it in again; the dashboard shows this hint.
-- Open **Settings → Charger → OCPP** to see the charger's model, firmware, last status, the answers to the last commands and the reason of the last disconnect. **Copy all** (top right of the OCPP section and of Settings → Logs) copies one report with the charger state, every OCPP message and the application log, for a bug report.
+Open [the local dashboard](http://127.0.0.1:7070/) on that machine. Sign in as `lataamo` with the password you set. For a remote server, use an SSH tunnel such as `ssh -L 7070:127.0.0.1:7070 user@server` and open the same URL on your computer. The web interface binds to loopback. A reverse proxy must support WebSockets and preserve the original Host header. Use HTTPS across untrusted networks.
+
+Compose publishes the OCPP listener on TCP port 8887. Keep plain WS on a trusted network. See [authenticated WSS](lataamo/DOCS.md#ocpp-setup-and-commissioning) before connecting across networks. Settings and history live in the `lataamo_data` volume. Back it up before updating. To update a clean checkout, run `git pull --ff-only` and `docker compose up -d --build` again.
+
+## First setup
+
+1. **Welcome** — Confirm the site time zone. On standalone installations, enable Home Assistant if you need its entities. To explore first, select **Open demo dashboard**. Return through **Settings → General → Run setup again**.
+2. **Charger** — Choose the connection method above, name the charger and check current limits and phases. **Save and continue** applies each step immediately. Switching from Demo or Watch only to live control selects **Off**, which can pause the charger.
+3. **Grid meter and price** — Skip the meter if you only need scheduled grid charging. For Solar, use a net power sensor or separate import and export sensors. Choose Nord Pool and your area, a fixed contract or a Home Assistant price sensor. Check local taxes and fees.
+4. **Solar and vehicle** — Skip solar equipment you don't have. Set the car’s usable battery capacity and limit. With a battery percentage sensor you can plan to a percentage. Otherwise choose a kWh target.
+5. **Review** — Edit any row to correct a setting. Open the dashboard, select the car and confirm that the cable state matches the charger. Try **Now** and then **Off** while watching the charger. Verify the actual power response before scheduling unattended charging.
+
+| I want to… | On the dashboard |
+| --- | --- |
+| Reach a target by tomorrow morning | Choose **Smart**, set a target and departure, enable the plan and save. Check the planned start and finish. |
+| Charge every weekday night | Choose **Timer → Add time**, select the start days, enter the hours and save. An empty timer stays paused. |
+| Use excess solar production | Choose **Solar**. Check grid export and the minimum power shown on the dashboard. |
+| Charge a visitor’s car | Select **Guest**, set the hours and departure, then use **Smart**. |
+
+See the [user guide](lataamo/DOCS.md) for sensors, plans, cost history, diagnostics and updates.
+
+## Native Home Assistant integration
+
+This optional integration adds a Lataamo device, sensors, controls and a Lovelace card. Use Home Assistant Core 2026.1 or later and the same release of the controller and integration.
+
+1. With the controller running, [open Lataamo in Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?owner=simoautio&repository=lataamo&category=integration). Alternatively, use **Settings → Marketplace → Add from link** with the repository URL above. Choose **Integration** if prompted and install. [Marketplace instructions](https://www.home-assistant.io/integrations/marketplace/)
+2. On installations using HACS, [open Lataamo in HACS](https://my.home-assistant.io/redirect/hacs_repository/?owner=simoautio&repository=lataamo&category=integration) or use **HACS → ⋮ → Custom repositories** with the same URL and type **Integration**. Install through one method only. [HACS instructions](https://www.hacs.xyz/docs/faq/custom_repositories/)
+3. Restart Home Assistant Core. Under **Settings → Devices & services**, confirm the discovered Lataamo device. For the app, Supervisor supplies credentials internally. Leave port 7070 unpublished. For standalone, select **Add integration → Lataamo** and enter a controller URL reachable from Home Assistant and the Lataamo password. A separate host or container needs a reachable proxy URL.
+4. Edit a Home Assistant dashboard, choose **Add card** and search for **Lataamo**. The integration registers the card automatically. Reload the browser after updating.
+
+The device refreshes every five seconds and after commands. Use **Charging Problem** and **Primary Alert** for [fault notifications](lataamo/DOCS.md#charging-diagnostics-and-alerts). **Plan Average Price** includes the value of solar exports forgone during the remaining charge. It disappears when no scheduled energy remains.
+
+**Migrating from MQTT** — Both integrations can expose the same values with different entity IDs. Update dashboards and automations first. To stop automatic reconnection, disable **Auto-discover MQTT broker** in the app options, then disable MQTT under **Lataamo → Settings → Connections**.
+
+For manual installation, extract the integration ZIP from [Releases](https://github.com/simoautio/lataamo/releases) into the Home Assistant configuration directory. Check that `custom_components/lataamo/manifest.json` exists and restart Core.
+
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| Installed the integration but there is no controller UI | Install and start the controller using one of the two installation methods above. |
+| App fails to start | Read the app log or run `docker compose logs --tail=100 lataamo`. Check for a port conflict on 8887 or incomplete WSS settings. |
+| OCPP keeps waiting | Check the reachable host, port and exact ID. The final path should contain the ID once. Check **Settings → Charger** for rejected connections. |
+| Connected but no charge | Check the selected mode, vehicle limit, car schedule and lock. Review **Activity & Alerts**. A saved Smart plan runs in Smart mode. |
+| No Home Assistant readings | Check **Settings → Connections**, test the link and refresh the sensor list. Verify units and entity IDs in Home Assistant. |
+| Missing integration or card | Check matching versions, restart Core and the controller app, then reload the dashboard. Check the app log for discovery errors. |
+
+For a [bug report or charger compatibility report](https://github.com/simoautio/lataamo/issues), include the Lataamo version, installation type, charger model, firmware, connection method and what happened. Remove credentials, identifiers and private addresses from logs before sharing.
 
 ## Local Development
 ### Backend
@@ -88,6 +117,11 @@ uvicorn app.main:app --reload --port 7070 --no-proxy-headers
 ### Frontend
 ```bash
 cd lataamo/frontend
-npm install
+npm ci
+npm test
 npm run dev
 ```
+
+### Releases
+
+For development, run `python3 tests/release_version.py --set X.Y.Z` with the next version and update the changelog. Every push and pull request tests the packaged integration against the backend. Extend the command cases in `tests/ha_smoke.py` when adding controls. Push a matching `vX.Y.Z` tag on the tested commit to publish the shared GitHub release after CI passes.

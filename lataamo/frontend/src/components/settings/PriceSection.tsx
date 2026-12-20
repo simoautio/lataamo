@@ -138,7 +138,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
   return (
     <div className="space-y-5">
       {/* 1. Contract type, VAT & buying margin */}
-      <Card title={t.settings.sections.price.title} purpose={t.settings.sections.price.purpose}>
+      <Card plain={wizard} title={t.settings.sections.price.title} purpose={t.settings.sections.price.purpose}>
         <Field {...t.fields.priceSource}>
           <div className="grid gap-2 sm:grid-cols-3" role="radiogroup">
             {contractChoices.map((opt) => {

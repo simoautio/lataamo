@@ -157,7 +157,7 @@ export function LoadpointCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
             <h2 className="text-xs font-medium text-[var(--evcc-muted)] [overflow-wrap:anywhere]">
-              {settings?.site.loadpoint_name || "Wallbox Pulsar Plus"}
+              {settings?.site.loadpoint_name || t.settings.sections.charger.title}
             </h2>
             {isMock && (
               <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-1 text-caption font-semibold text-amber-800 dark:text-amber-300">

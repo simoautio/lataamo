@@ -86,16 +86,19 @@ export function Advanced({ children }: { children: ReactNode }) {
 }
 
 export function Card({
+  plain,
   title,
   purpose,
   actions,
   children,
 }: {
+  plain?: boolean;
   title: ReactNode;
   purpose?: ReactNode;
   actions?: ReactNode;
   children: ReactNode;
 }) {
+  if (plain) return <section className="space-y-4">{children}</section>;
   return (
     <section className="evcc-card space-y-4 rounded-2xl p-5 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-2 border-b border-[var(--evcc-border)] pb-3.5">

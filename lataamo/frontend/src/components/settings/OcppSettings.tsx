@@ -5,70 +5,88 @@ import { formatDuration, formatTime, ocppAdviceText } from "../../i18n/formatRea
 import { useI18n } from "../../i18n/I18nContext";
 import { NumberField } from "../NumberField";
 import { Advanced, CheckField, Field, inputCls } from "./Field";
+import { validStationId } from "./chargerSetup";
 import { CopyReportButton } from "./CopyReportButton";
 import type { AppSettings, LiveSnapshot, OcppPauseStrategy } from "../../types/api";
 
 type Charger = AppSettings["charger"];
 
 /** Status pill, URL to enter in the charger, LAN hint and charge point ID. */
-export function OcppConnect({ charger, diag, lanHost, onChange, onIdBlur }: {
+export function OcppConnect({ charger, diag, lanHost, onChange }: {
   charger: Charger;
   diag: LiveSnapshot["ocpp_diagnostics"] | undefined;
   lanHost?: string | null;
   onChange: (partial: Partial<Charger>) => void;
-  onIdBlur?: () => void;
 }) {
   const { t, lang } = useI18n();
-  const [copied, setCopied] = useState(false);
-  const host = lanHost ?? (window.location.hostname || "localhost");
-  const url = `${diag?.secure ? "wss" : "ws"}://${host}:${diag?.port ?? 8887}/${charger.ocpp_charge_point_id || "wallbox-pulsar"}`;
+  const [hostOverride, setHostOverride] = useState<string>();
+  const [copied, setCopied] = useState("");
+  const [copyFailed, setCopyFailed] = useState(false);
+  const host = hostOverride ?? lanHost ?? (typeof window === "undefined" ? "" : window.location.hostname);
+  const id = charger.ocpp_charge_point_id;
+  const address = host.includes(":") && !host.startsWith("[") ? `[${host}]` : host;
+  const base = `${diag?.secure ? "wss" : "ws"}://${address}:${diag?.port ?? 8887}`;
+  const validHost = validChargerHost(address);
+  const matches = diag?.charge_point_id === id;
+  const fi = lang === "fi";
 
-  const copyUrl = async () => {
+  const copyUrl = async (url: string) => {
     try {
       await navigator.clipboard.writeText(url);
-      setCopied(true);
-      window.setTimeout(() => setCopied(false), 2000);
+      setCopyFailed(false);
+      setCopied(url);
+      window.setTimeout(() => setCopied(""), 2000);
     } catch {
-      // clipboard API unavailable in non-secure context
+      setCopyFailed(true);
     }
   };
 
   return (
-    <div className="space-y-3">
-      <span
-        role="status"
-        className={`inline-block rounded-full px-3 py-1 text-xs font-medium ${
-          diag?.connected ? "bg-emerald-500/20 text-emerald-600 dark:text-emerald-300" : "evcc-inset text-slate-500"
-        }`}
-      >
-        {diag?.connected
-          ? `✓ ${t.setup.ocppConnected}: ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} (${diag.firmware_version ?? "v?"})`
-          : diag && !diag.listening ? t.setup.ocppNotListening : t.setup.ocppWaiting}
+    <div className="space-y-4">
+      <span role="status" className="evcc-inset inline-block rounded-full px-3 py-1 text-xs font-medium">
+        {diag?.connected && matches
+          ? `✓ ${t.setup.ocppConnected} · ${diag.vendor ?? "OCPP"} ${diag.model ?? ""} ${diag.protocol_version ?? ""}`
+          : diag && !diag.listening ? t.setup.ocppNotListening
+          : !matches ? t.setup.saveIdentity : t.setup.ocppWaiting}
       </span>
-      <div>
-        <div className="evcc-inset flex items-center justify-between gap-2 rounded-xl px-4 py-2.5 font-mono text-xs text-emerald-600 dark:text-emerald-400">
-          <span className="break-all">{url}</span>
-          <button
-            type="button"
-            onClick={() => void copyUrl()}
-            className="evcc-card inline-flex shrink-0 items-center gap-1 rounded-lg px-2.5 py-1 font-sans text-caption font-semibold text-[var(--evcc-text)] transition hover:border-emerald-500/45"
-          >
-            {copied ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
-            {copied ? (lang === "fi" ? "Kopioitu" : "Copied") : lang === "fi" ? "Kopioi" : "Copy"}
-          </button>
-        </div>
-        <p className="mt-1 text-caption text-slate-500">{t.settings.lanHint}</p>
-      </div>
-      <Field {...t.fields.chargePointId}>
-        <input
-          value={charger.ocpp_charge_point_id}
-          onChange={(e) => onChange({ ocpp_charge_point_id: e.target.value })}
-          onBlur={onIdBlur}
-          className={inputCls}
-        />
+      <Field {...t.fields.chargePointId} required>
+        <input value={id} onChange={(e) => onChange({ ocpp_charge_point_id: e.target.value })}
+          className={inputCls} autoCapitalize="none" spellCheck={false} aria-invalid={!validStationId(id)} />
       </Field>
+      <Field label={t.setup.serverHost} help={diag?.secure ? t.setup.secureHint : t.settings.lanHint}>
+        <input className={inputCls} value={host} onChange={e => setHostOverride(e.target.value.trim())}
+          placeholder="192.168.1.10" autoCapitalize="none" spellCheck={false} aria-invalid={!validHost} />
+      </Field>
+      {!validHost && <p role="alert" className="text-xs text-amber-700 dark:text-amber-300">{t.setup.hostHelp}</p>}
+      {validHost && validStationId(id) && [
+        { label: t.setup.fullUrl, url: `${base}/${id}` },
+        { label: t.setup.baseUrl, url: base },
+      ].map(({ label, url }) => (
+        <div key={url}>
+          <p className="mb-1.5 text-xs font-medium">{label}</p>
+          <div className="evcc-inset flex items-center justify-between gap-2 rounded-xl px-3 py-2 font-mono text-xs">
+            <code className="select-all break-all">{url}</code>
+            <button type="button" onClick={() => void copyUrl(url)} aria-label={`${fi ? "Kopioi" : "Copy"} ${url}`}
+              className="evcc-card inline-flex min-h-9 shrink-0 items-center gap-1 rounded-lg px-2 font-sans font-medium">
+              {copied === url ? <Check className="size-4 text-emerald-500" /> : <Copy className="size-4" />}
+              {copied === url ? (fi ? "Kopioitu" : "Copied") : fi ? "Kopioi" : "Copy"}
+            </button>
+          </div>
+        </div>
+      ))}
+      {copyFailed && <p role="status" className="text-xs">{t.setup.copyManually}</p>}
     </div>
   );
+}
+
+export function validChargerHost(address: string) {
+  if (!address || /[\/?#@%\\\s]/.test(address)) return false;
+  try {
+    const { hostname, port } = new URL(`ws://${address}:8887`);
+    return port === "8887" && !/^(localhost\.?$|127\.|0\.0\.0\.0$|\[::1?\]$)/.test(hostname);
+  } catch {
+    return false;
+  }
 }
 
 export function OcppSettings({

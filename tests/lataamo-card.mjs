@@ -163,4 +163,14 @@ timerCard.hass = { ...hassTagged, states: scheduled };
 assert.match(timerCard.shadowRoot.innerHTML, /data-mode="schedule"[^>]*aria-pressed="true"/);
 assert.match(timerCard.shadowRoot.innerHTML, /Odottaa ajastettua latausaikaa/);
 assert.doesNotMatch(timerCard.shadowRoot.innerHTML, /07:00|toggle-plan/);
+
+// An enabled Smart plan must stay hidden even before there is a session cost.
+scheduled["sensor.autotalli_kwh"].state = "0";
+for (const mode of ["schedule", "pv"]) {
+  scheduled["select.autotalli_tila"].state = mode;
+  const idle = new LataamoCard();
+  idle.setConfig(LataamoCard.getStubConfig());
+  idle.hass = { ...hassTagged, states: scheduled };
+  assert.doesNotMatch(idle.shadowRoot.innerHTML, /07:00|toggle-plan/);
+}
 console.log("lataamo-card tests OK");

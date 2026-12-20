@@ -33,11 +33,7 @@ jobs:
           cache-dependency-path: lataamo/frontend/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit -p .
-      - run: node tests/vehicle-dropdowns.mjs
-      - run: node tests/charging-timeline.mjs
-      - run: node tests/price-bars.mjs
-      - run: node tests/predictions.mjs
-      - run: node tests/diagnostics.mjs
+      - run: npm test
       - run: npm run build
 
   integration:

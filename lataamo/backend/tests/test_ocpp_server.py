@@ -188,6 +188,7 @@ async def test_ocpp_wallbox_full_lifecycle_and_phase_detection() -> None:
 @pytest.mark.asyncio
 async def test_ocpp_adopts_transaction_id_after_restart() -> None:
     settings = AppSettings()
+    settings.charger.ocpp_charge_point_id = "wallbox-pulsar"
     driver = OcppChargerDriver(host="127.0.0.1", port=0, get_settings=lambda: settings)
     await driver.start()
     try:
@@ -292,3 +293,30 @@ async def test_ha_status_unavailable_is_offline_not_unplugged() -> None:
     assert _map_ha_status("Charging", 0, True) == (ChargerHardwareStatus.CHARGING, True)
     assert _map_ha_status("Ready", 0, True) == (ChargerHardwareStatus.AVAILABLE, False)
     assert _map_ha_status("Locked, car connected", 0, False)[0] == ChargerHardwareStatus.SUSPENDED_EVSE
+
+
+@pytest.mark.asyncio
+async def test_ha_cable_sensor_distinguishes_plugged_idle_unplugged_and_offline() -> None:
+    settings = AppSettings()
+    settings.home_assistant.enabled = True
+    ch = settings.charger
+    ch.ha_status_entity = "binary_sensor.ev_cable"
+    ch.ha_power_entity = "sensor.wallbox_power"
+    ha = _FakeHAClient()
+    driver = HAChargerDriver(lambda: settings, lambda: ha)
+    for raw in (None, "unavailable", "unknown", "invalid"):
+        if raw is not None:
+            ha.states[ch.ha_status_entity] = {"state": raw}
+        state = await driver.get_state()
+        assert not state.connected and not state.status_known
+
+    ha.states[ch.ha_status_entity] = {"state": "on"}
+    assert (await driver.get_state()).status == ChargerHardwareStatus.CHARGING
+    ha.states[ch.ha_power_entity]["state"] = "0"
+    state = await driver.get_state()
+    assert state.vehicle_plugged and state.status == ChargerHardwareStatus.PREPARING
+    ha.states[ch.ha_status_entity]["state"] = "off"
+    state = await driver.get_state()
+    assert state.connected and state.status_known and not state.vehicle_plugged
+    assert state.status == ChargerHardwareStatus.AVAILABLE
+    assert not ha.calls

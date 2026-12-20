@@ -22,9 +22,10 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
   const [testing, setTesting] = useState(false);
   const [detecting, setDetecting] = useState(false);
   const [detectMsg, setDetectMsg] = useState<string | null>(null);
-  // Typing credentials in the wizard implies the user wants HA.
-  const edit = (p: { url?: string; token?: string }) =>
-    patch("home_assistant", wizard ? { ...p, enabled: true } : p);
+  const edit = (p: { url?: string; token?: string }) => {
+    setValidation(null);
+    patch("home_assistant", p);
+  };
 
   const test = async () => {
     setTesting(true);
@@ -70,11 +71,15 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
       {managed ? t.setup.haAutoConnected : t.setup.haConnected}
     </p>
   );
-  if (wizard && (managed ? connected : snapshot?.telemetry.ha_connected)) return status;
+  if (wizard && managed && connected) return status;
+  if (wizard && !managed && !ha.enabled) {
+    return <CheckField {...t.fields.haEnabled} checked={false}
+      onChange={() => patch("home_assistant", { enabled: true })} />;
+  }
 
   return (
     <div className="space-y-4">
-      {!wizard && <CheckField {...t.fields.haEnabled} checked={ha.enabled}
+      {(!wizard || !managed) && <CheckField {...t.fields.haEnabled} checked={ha.enabled}
         onChange={(v) => patch("home_assistant", { enabled: v })} />}
       {!wizard && ha.enabled && <CheckField
         label={fi ? "Ilmoita Home Assistantissa, jos lataustavoite on vaarassa" : "Notify Home Assistant if charging may miss departure"}
@@ -83,6 +88,7 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
       {managed && (connected ? status : (
         <p className="text-sm text-[var(--evcc-muted)]">{t.setup.haManaged}</p>
       ))}
+      {!managed && wizard && snapshot?.telemetry.ha_connected && status}
       {!managed && (
         <div className="grid gap-4 sm:grid-cols-2">
           <Field {...t.fields.haUrl}>

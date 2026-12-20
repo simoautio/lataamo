@@ -127,7 +127,7 @@ async def test_old_settings_payload_loads_with_invalid_fields_reset(tmp_path) ->
     finally:
         await db.close()
     assert settings.charger.driver == ChargerDriverType.OCPP
-    assert settings.charger.ocpp_charge_point_id == "wallbox-pulsar"
+    assert settings.charger.ocpp_charge_point_id == "ev-charger"
     assert settings.charger.ocpp_id_tag == "lataamo"
     assert not hasattr(settings.site, "main_fuse_a")  # old keys are dropped
 
@@ -410,3 +410,20 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
         assert client.post("/api/mode", json={"mode": "now"}).status_code == 403
         assert client.get("/api/settings").status_code == 403
         monkeypatch.delenv("SUPERVISOR_TOKEN")
+
+
+def test_switch_from_simulation_to_live_starts_off(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_config, "password", "test")
+    with TestClient(create_app(db_path=tmp_path / "test.db", enable_ocpp=False)) as client:
+        client.auth = ("lataamo", "test")
+        settings = client.get("/api/settings").json()
+        settings["charger"].update(driver="ha_entity", ha_switch_entity="switch.enable", ha_current_entity="number.amps")
+        for shadow in (False, True):
+            if shadow:
+                settings["smart"]["shadow_mode"] = True
+                assert client.put("/api/settings", json=settings).status_code == 200
+            assert client.post("/api/mode", json={"mode": "now"}).status_code == 200
+            settings["smart"]["shadow_mode"] = False
+            assert client.put("/api/settings", json=settings).json()["smart"]["active_mode"] == "off"
+            assert client.post("/api/mode", json={"mode": "schedule"}).status_code == 200
+            assert client.put("/api/settings", json=settings).json()["smart"]["active_mode"] == "schedule"

@@ -25,7 +25,7 @@ export function GridSection({ form, patch, entities, wizard }: SectionProps) {
   const warn = "rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-xs text-amber-600 dark:text-amber-400";
 
   return (
-    <Card title={t.settings.sections.grid.title} purpose={t.settings.sections.grid.purpose}>
+    <Card plain={wizard} title={t.settings.sections.grid.title} purpose={t.settings.sections.grid.purpose}>
       <div className="space-y-2">
         <Field label={fi ? "Mittarin anturit" : "Meter sensors"}>
           <select className={inputCls} value={ha.grid_meter_mode ?? "net"}

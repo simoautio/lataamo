@@ -2,15 +2,43 @@
 
 Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP server** for one home charger, dynamic spot pricing, and solar surplus charging.
 
-## Installation & First Startup
+## Installation and first startup
 
-1. Start the **Lataamo EV Charger** add-on and enable **Show in sidebar** for one-click Home Assistant Ingress access.
-2. On a new install, Lataamo opens a setup wizard that walks through charger, grid meter, electricity price, solar & battery and vehicles. Each step can be skipped, and the wizard resumes after a reload. Existing installs don't see it. To run it again, open **Settings → General → Run setup again**.
-3. When running inside Home Assistant OS / Supervised:
-   - **Home Assistant API** is auto-configured automatically via `SUPERVISOR_TOKEN` (`http://supervisor/core`) — no Long-Lived Access Token needed!
-   - Install the [native Lataamo integration](https://github.com/simoautio/lataamo#native-home-assistant-integration) separately, restart Home Assistant Core and confirm Lataamo under **Settings → Devices & services**. It works without MQTT.
-   - MQTT is optional. Existing configurations continue to work. Enabling both integrations can create duplicate entities.
-   - All settings and charging session history are persisted in `/data/lataamo.db` (included automatically in Home Assistant backups).
+[Install the controller from GitHub](https://github.com/simoautio/lataamo#home-assistant-os) as a Home Assistant app or [run Docker Compose](https://github.com/simoautio/lataamo#standalone-docker-compose). With the app, start **Lataamo EV Charger**, choose **Open Web UI** and sign in to Home Assistant as an administrator. The default Supervisor connection supplies Home Assistant credentials. The [companion integration](https://github.com/simoautio/lataamo#native-home-assistant-integration) and MQTT are optional.
+
+### First setup
+
+**Save and continue** applies each step immediately. Back and Skip discard the current step’s unsaved changes. Reloading in the same tab resumes first setup at the last step you opened. **Exit with saved settings** opens the dashboard with the steps you already saved. Run the wizard again from **Settings → General → Run setup again**.
+
+1. **Welcome** — Confirm language and site time zone. To explore without a charger, choose **Open demo dashboard** on a fresh install. For standalone installations using Home Assistant sensors, enable **Use Home Assistant**, enter its URL and a long-lived access token, then test the connection. The URL must be reachable from the controller.
+2. **Charger** — Choose [OCPP](#ocpp-setup-and-commissioning) if the station supports a custom server and charging profiles. Alternatively, map [Home Assistant entities](#home-assistant-charger-entities) or try [Watch only](#trial-alongside-evcc) with an existing controller. Enter a recognizable charger name. Confirm minimum and maximum current and the number of phases. Before switching to live control, disconnect the other controller. Saving a live driver from Demo or Watch only selects **Off** and may pause charging immediately.
+3. **Grid meter** — For Solar, check the sign and units of the [grid readings](#configuring-sensors). Skip this step if you only want scheduled or immediate grid charging without a meter. Lataamo does not protect house fuses. Keep independent load management in place.
+4. **Price** — Choose the appropriate Nord Pool area, a fixed contract or a Home Assistant price sensor. Check VAT, transfer fees, tax and supplier margin against your bill. The initial values are examples for Finland.
+5. **Solar** — Review suggested sensors before saving. Skip this step to keep the current settings. A production forecast is optional.
+6. **Vehicle** — Set the usable battery capacity and charge limit. Add a [battery level sensor](#vehicle-battery-level-from-home-assistant) for percentage goals. With no battery reading, plan in kWh. Add other cars later in **Settings → Vehicles**.
+7. **Review** — Select **Edit** beside a row to change it, then **Save and return to review**. A configured sensor still needs to be checked against a live reading. **Open dashboard** finishes setup.
+
+### First live charge
+
+Select your vehicle on the dashboard and check that plugging in changes the cable state. With charging permitted by the car, select **Now** and check actual power at the station. Select **Off** and verify that power falls. If either action fails, check **Activity & Alerts** and the charger’s own controls before using a schedule. For OCPP, also complete the [commissioning checks](#ocpp-setup-and-commissioning).
+
+For a first scheduled session, choose **Smart**, set the target and departure, enable the plan and save. Check the planned start and finish. For fixed hours, choose **Timer** and save at least one window. For surplus-only charging choose **Solar** and check the meter readings.
+
+### Home Assistant charger entities
+
+Choose **Home Assistant entities** if an existing integration can enable charging and adjust the current. In Home Assistant, find the charger’s entities and check their actual states. Avoid using the output entities created by the Lataamo companion integration as inputs.
+
+| Field | Example | Expected behavior |
+| --- | --- | --- |
+| Pause/resume switch | `switch.garage_charging` | Required for live control. On permits charging and off pauses it. A switch that pauses when on has the opposite meaning. |
+| Max current number | `number.garage_current_limit` | Required for live control. The value is writable in whole amps and covers your configured range. |
+| Charger status or cable sensor | `sensor.garage_status` or `binary_sensor.garage_cable` | Recommended. Use a text status such as Available, Charging or Paused, or an on/off signal that stays on while a vehicle is connected. |
+| Charging power | `sensor.garage_power` | Live EV power in W or kW. Verify that it tracks charging and returns to zero on pause. |
+| Charger energy meter | `sensor.garage_total_energy` | Cumulative energy in Wh or kWh for session accounting. |
+
+For a [binary plug sensor](https://www.home-assistant.io/integrations/binary_sensor/), `on` means plugged in and `off` means unplugged. A sensor that turns off during a charging pause can incorrectly end a session. A missing or unavailable configured cable signal makes status unknown. If you leave the status field blank, Lataamo assumes a car is connected while the Home Assistant link is up and cannot detect unplugging. This affects session boundaries and Guest plans.
+
+Helpers such as `input_boolean` and `input_number` need an automation that actually controls the charger. A power sensor alone is suitable for observation. For **Watch only**, supply at least one status, power or energy reading. Lataamo sends no charging commands in this mode.
 
 ## Household access
 
@@ -22,7 +50,7 @@ Update the Lataamo app and the HACS integration together. Restart Home Assistant
 
 The status at the top explains what the charger is doing. **Simulation mode** means the mock charger is selected. In **Shadow mode**, Lataamo observes your equipment and calculates what it would do without sending commands.
 
-Use **Set schedule** to choose a target and departure. Select **Smart** to follow the plan. Off and Now show a preview. The other modes keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
+Use **Set schedule** to choose a target and departure. Select **Smart** to follow the plan. Off and Now show a preview. Timer and Solar keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
 
 **Timer** replaces Min+PV. Select **Add time**, choose the start days, set start and end times and save. Add separate windows for different days or several windows on the same day. Friday 22:00–06:00 ends on Saturday morning. Times use the site time zone. The charger uses the maximum allowed current during the selected windows, subject to normal charge limits and meter protection. An empty schedule pauses charging. Saved Min+PV modes switch to Off on upgrade.
 
@@ -62,7 +90,7 @@ For alerts when the browser is closed, create a Home Assistant automation using 
 
 ## Choosing the car
 
-Lataamo learns that a cable is connected only from the charger (OCPP). It cannot tell which car is plugged in, so you choose the car on the dashboard. The choice stays in place between connections. Change it whenever a different car is plugged in. Charging follows that car's rules, so select the right one.
+Lataamo reads the cable state from OCPP or a configured Home Assistant charger status sensor. It cannot tell which car is plugged in, so you choose the car on the dashboard. The choice stays in place between connections. Change it whenever a different car is plugged in. Charging follows that car's rules, so select the right one.
 
 - **A saved car** uses its own limits and your chosen departure strategy. The default is **Cheapest**.
 - **Guest** is for a car Lataamo knows nothing about. Choose how many hours to charge and when charging must be done. Lataamo places those hours in the cheapest quarter-hours before that time and shows the estimated cost. One hour means one hour at full power, with solar taken into account. The guest plan ends when the cable is unplugged.
@@ -127,7 +155,7 @@ Back up the add-on or stop the standalone service and copy the data volume. Star
 
 ## OCPP setup and commissioning
 
-1. Select **Settings → Charger → Built-in OCPP**. Use one charger, EVSE 1 and connector 1. The final connection URL must have exactly one path segment, e.g. `ws://192.168.1.10:8887/wallbox-pulsar`. If firmware appends the identity, enter only the base URL. Use the server's reachable LAN address, which may differ from the Ingress hostname.
+1. Select **Settings → Charger → Built-in OCPP**. Use one charger, EVSE 1 and connector 1. Match the charge point ID exactly, including case. New installations suggest `ev-charger`. Existing IDs stay unchanged. If the charger accepts a complete URL, enter e.g. `ws://192.168.1.10:8887/ev-charger`. If firmware appends the identity, enter only `ws://192.168.1.10:8887` as the base URL. The final path must contain the ID exactly once. Use the server's reachable LAN address, which may differ from the Ingress hostname.
 2. **Automatic** prefers 2.0.1 over 1.6J. Enable experimental 2.1 to prefer it, or select a specific version to restrict negotiation. Selecting 2.1 explicitly also opts in. Pause before changing identity or protocol. Save and reconnect. The station must offer the corresponding WebSocket subprotocol.
 3. Keep plain WS on an isolated trusted LAN. Anyone with network access can impersonate a known ID. The server accepts chargers only from local addresses (private, link-local, IPv6 ULA and VPN ranges such as Tailscale). A charger connecting from a public IPv4 or IPv6 address needs WSS and `ocpp_allow_public`. For authenticated WSS, set all three options below and restart. In Compose, put a dedicated certificate chain and key in `./ocpp-tls/`, mounted read-only at `/ssl`. Set `LATAAMO_OCPP_CERT=/ssl/fullchain.pem`, `LATAAMO_OCPP_KEY=/ssl/privkey.pem` and `LATAAMO_OCPP_PASSWORD` in the protected `.env` file. An incomplete configuration fails startup. WSS replaces WS on the same port.
 4. Configure the station with `wss://<certificate-hostname>:8887/<charge-point-id>`, the issuing CA, its charge point ID as HTTP Basic username and a unique randomly generated charger password. Keep this separate from UI credentials and the remote start tag. Protect options, keys and backups, and rotate the password after commissioning. The server requires TLS 1.2 or newer in WSS mode. See the [Open Charge Alliance Security Operations Guide, sections 4 and 10](https://openchargealliance.org/wp-content/uploads/2026/01/ocpp_security_operations_guide-2.pdf). Local driver authorization accepts tags from the configured station.
@@ -162,7 +190,7 @@ Back up the database before upgrading. Existing settings and session totals are 
 
 ## Trial alongside evcc
 
-1. Keep evcc connected to the Wallbox. Configure the Home Assistant grid, prices, solar and vehicle sensors.
+1. Keep evcc connected to the charger. Configure the Home Assistant grid, prices, solar and vehicle sensors.
 2. In Charger settings choose Shadow mode, then select the charger status, power and optional cumulative energy entities exposed in Home Assistant. Save all changes together. The OCPP listener and hardware commands are disabled in this mode. If switching from live control, pause first.
 3. Choose Smart and set a departure. Compare the planned power trace with measured EV power. The chart shades unpublished prices. Estimated cost includes the value of exports forgone. Session cost shows purchased electricity.
 4. Open **Compare observed and replayed charging** on the dashboard. The comparison needs completed 15-minute intervals with a plugged vehicle, a Smart goal and known prices. Gaps split runs. The read-only endpoint `GET /api/replay?days=28` also returns results.
@@ -185,10 +213,10 @@ Replay runs the planner again using recorded prices, forecasts, observed limits 
 
 ## Connecting Wallbox Pulsar Plus (Built-in OCPP 1.6J)
 
-1. In Lataamo → **Settings → Charger**, set **Active Driver** to **Built-in OCPP** and click **Save Settings**.
+1. In Lataamo → **Settings → Charger**, select **Built-in OCPP**, set **Charge point ID** to `wallbox-pulsar` for this example and save.
 2. In the **Wallbox App** (`Settings → OCPP`):
    - Enable OCPP
-   - **URL**: `ws://<home-assistant-ip>:8887` (or `ws://<home-assistant-ip>:8887/wallbox-pulsar`)
+   - Use `ws://<lataamo-host>:8887` if the station appends the identity. Otherwise use `ws://<lataamo-host>:8887/wallbox-pulsar`.
    - **Charge Point Identity**: `wallbox-pulsar`
 3. Reboot the Wallbox. It will appear as **Connected** inside Lataamo's **Settings → Charger** panel, where you can view live OCPP messages and test `6A` / `0A Pause`.
 

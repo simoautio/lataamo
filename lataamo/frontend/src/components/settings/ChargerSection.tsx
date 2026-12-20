@@ -2,6 +2,7 @@ import { useI18n } from "../../i18n/I18nContext";
 import { EntityPicker } from "../EntityPicker";
 import { NumberField } from "../NumberField";
 import { Advanced, Card, Field, inputCls } from "./Field";
+import { chargerIssue } from "./chargerSetup";
 import { OcppConnect, OcppSettings } from "./OcppSettings";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings, LiveSnapshot } from "../../types/api";
@@ -20,15 +21,15 @@ const CHOICES: { id: DriverChoice; key: "driverOcpp" | "driverHa" | "driverShado
 ];
 
 export function ChargerSection({
-  form, patch, entities, wizard, snapshot, lanHost, timeZone, onIdBlur,
+  form, patch, entities, wizard, snapshot, lanHost, timeZone,
 }: SectionProps & {
   snapshot: LiveSnapshot | null;
   lanHost: string | null;
   timeZone?: string;
-  onIdBlur?: () => void;
 }) {
   const { t } = useI18n();
   const choice = driverChoice(form);
+  const issue = wizard && chargerIssue(form);
   const c = form.charger;
   const setChoice = (id: DriverChoice) => {
     patch("charger", { driver: id === "shadow" ? "ha_entity" : id });
@@ -38,20 +39,26 @@ export function ChargerSection({
 
   return (
     <div className="space-y-5">
-      <Card title={t.settings.sections.charger.title} purpose={t.settings.sections.charger.purpose}>
+      <Card plain={wizard} title={t.settings.sections.charger.title} purpose={t.settings.sections.charger.purpose}>
         <fieldset className="space-y-2">
           <legend className="mb-2 text-sm font-medium">{t.fields.driverQuestion}</legend>
           {CHOICES.map(({ id, key }) => (
-            <label key={id} className="flex items-start gap-3 text-sm">
-              <input type="radio" name="charger-driver" className="mt-1 h-4 w-4 accent-emerald-500"
+            <label key={id} className={`flex cursor-pointer items-start gap-3 rounded-xl border p-3 text-sm ${
+              choice === id ? "border-emerald-500/60 bg-emerald-500/10" : "border-[var(--evcc-border)]"
+            }`}>
+              <input type="radio" name="charger-driver" className="mt-1 h-4 w-4 shrink-0 accent-emerald-500"
                 checked={choice === id} onChange={() => setChoice(id)} />
               <span>
                 {t.fields[key].label}
-                <span className="block text-caption text-slate-500">{t.fields[key].help}</span>
+                <span className="mt-0.5 block text-caption text-[var(--evcc-muted)]">{t.fields[key].help}</span>
               </span>
             </label>
           ))}
         </fieldset>
+        {wizard && <Field {...t.fields.loadpointName}>
+          <input value={form.site.loadpoint_name} className={inputCls}
+            onChange={(e) => patch("site", { loadpoint_name: e.target.value })} />
+        </Field>}
         <div className="grid gap-4 sm:grid-cols-3">
           <Field {...t.fields.minCurrent}>
             <NumberField min={6} max={16} value={c.min_current_a}
@@ -82,7 +89,7 @@ export function ChargerSection({
       {choice === "ocpp" && (wizard ? (
         <Card title={t.settings.charger.ocppTitle}>
           <OcppConnect charger={c} diag={snapshot?.ocpp_diagnostics} lanHost={lanHost}
-            onChange={onCharger} onIdBlur={onIdBlur} />
+            onChange={onCharger} />
         </Card>
       ) : (
         <OcppSettings snapshot={snapshot} charger={c} shadowMode={form.smart.shadow_mode}
@@ -90,21 +97,27 @@ export function ChargerSection({
       ))}
 
       {c.driver === "ha_entity" && (
-        <Card title={t.fields.driverHa.label}>
+        <Card title={choice === "shadow" ? t.fields.driverShadow.label : t.fields.driverHa.label}>
           <div className="grid gap-4 sm:grid-cols-2">
-            <EntityPicker {...t.fields.haSwitch} value={c.ha_switch_entity} entities={entities}
-              categories={["switch", "input_boolean"]} onChange={(v) => patch("charger", { ha_switch_entity: v })} />
-            <EntityPicker {...t.fields.haCurrent} value={c.ha_current_entity} entities={entities}
-              categories={["number", "input_number"]} onChange={(v) => patch("charger", { ha_current_entity: v })} />
+            {choice !== "shadow" && <>
+              <EntityPicker {...t.fields.haSwitch} required value={c.ha_switch_entity} entities={entities}
+                categories={["switch", "input_boolean"]} onChange={(v) => patch("charger", { ha_switch_entity: v })} />
+              <EntityPicker {...t.fields.haCurrent} required value={c.ha_current_entity} entities={entities}
+                categories={["number", "input_number"]} onChange={(v) => patch("charger", { ha_current_entity: v })} />
+            </>}
             <EntityPicker {...t.fields.haPower} value={c.ha_power_entity} entities={entities}
               categories={["power"]} onChange={(v) => patch("charger", { ha_power_entity: v })} />
             <EntityPicker {...t.fields.haEnergy} value={c.ha_energy_entity} entities={entities}
               categories={["energy"]} onChange={(v) => patch("charger", { ha_energy_entity: v })} />
             <EntityPicker {...t.fields.haStatus} value={c.ha_status_entity} entities={entities}
-              categories={["status"]} onChange={(v) => patch("charger", { ha_status_entity: v })} />
+              categories={["status", "binary_sensor"]} onChange={(v) => patch("charger", { ha_status_entity: v })} />
           </div>
+          {!c.ha_status_entity && <p className="text-xs text-amber-700 dark:text-amber-300">{t.setup.noStatus}</p>}
         </Card>
       )}
+      {issue && <p role="alert" className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+        {t.setup.reasons[issue]}
+      </p>}
     </div>
   );
 }

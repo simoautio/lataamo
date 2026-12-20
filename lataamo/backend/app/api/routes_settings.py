@@ -7,7 +7,7 @@ from fastapi.responses import Response
 from pydantic import BaseModel
 
 from app.api.access import restricted
-from app.core.models import AppSettings, ChargerDriverType
+from app.core.models import AppSettings, ChargeMode, ChargerDriverType
 from app.integrations.supervisor import (
     SUPERVISOR_CORE_URL,
     is_running_in_supervisor,
@@ -103,6 +103,10 @@ async def put_settings(body: AppSettings, request: Request) -> PublicSettings:
     # The Settings page loads once and sends everything back. Take only the fields it edits;
     # mode, plans, vehicle choice and battery behaviour change through their own endpoints.
     body.smart = old.smart.model_copy(update={k: getattr(body.smart, k) for k in SETTINGS_PAGE_SMART})
+    # A mode tried in the simulator or shadow mode must not start a real charge.
+    was_simulated = old.charger.driver == ChargerDriverType.MOCK or old.smart.shadow_mode
+    if was_simulated and body.charger.driver != ChargerDriverType.MOCK and not body.smart.shadow_mode:
+        body.smart.active_mode = ChargeMode.OFF
     body.battery = old.battery.model_copy(
         update={k: getattr(body.battery, k) for k in SETTINGS_PAGE_BATTERY}
     )

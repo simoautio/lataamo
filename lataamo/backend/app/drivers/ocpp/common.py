@@ -10,6 +10,7 @@ from ocpp.exceptions import OCPPError
 from ocpp.messages import unpack
 from ocpp.routing import on
 
+from app.core.charging_access import ChargingAccess
 from app.core.models import ChargeMode, ChargerDriverType, ChargerState
 from app.core.models import ChargerHardwareStatus as Status
 from app.drivers.ocpp.commands import Commands
@@ -85,6 +86,7 @@ class Station:
             protocol_version=self.protocol_version,
             active_phases=self.settings.charger.default_phases,
         )
+        self.access = ChargingAccess()
         self.commands = Commands(self)
         # Profile variants that worked on this charger; see profile_fallbacks().
         self.stack_level = 1
@@ -212,7 +214,20 @@ class Station:
         if self.configuration is None or self.configuration.done():
             self.configuration = asyncio.create_task(self.configure())
 
+    @property
+    def permitted(self):
+        return not self.settings.smart.require_approval or (
+            self.settings.charger.driver == ChargerDriverType.OCPP
+            and self.access.approved and not self.station_fault
+        )
+
+    def accepts_token(self, token):
+        if not self.settings.smart.require_approval:
+            return True
+        return self.permitted and token == self.settings.charger.ocpp_id_tag
+
     def boot(self, vendor, model, serial, firmware):
+        self.access.reset()
         self.touch("BootNotification", "Accepted")
         s = self.state
         s.vendor, s.model, s.serial_number, s.firmware_version = (
@@ -353,6 +368,7 @@ class Station:
             Status.SUSPENDED_EVSE,
             Status.FINISHING,
         )
+        self.access.observe(s)
         if status == Status.CHARGING:
             self.draw_since = self.draw_since or monotonic()
         else:
@@ -369,7 +385,15 @@ class Station:
             s.meter_stale = False
             self.draw_since = None
 
-    async def end(self, status, stamp=None):
+    async def end(self, status, stamp=None, *, remote=False):
+        # A local unplug may coincide with our pause command. Only an explicit
+        # remote stop confirms that a protected session can resume without a new grant.
+        paused = (
+            status == Status.FINISHING and self.commands.stop_until > monotonic()
+            and (remote or not self.settings.smart.require_approval)
+        )
+        if not paused:
+            self.access.reset()
         row = self.transactions.active
         if row is None and status == Status.AVAILABLE:
             row = self.transactions.latest
@@ -378,10 +402,10 @@ class Station:
             row.updated = max(stamp or row.updated, row.updated, row.meter_at or 0)
             row.stale = self.state.meter_stale and status != Status.AVAILABLE
             await self.transactions.save()
-        if status == Status.FINISHING and self.commands.stop_until > monotonic():
+        if paused:
             status = Status.SUSPENDED_EVSE
             self._remote_stopped_at = monotonic()
-        elif status == Status.AVAILABLE:
+        else:
             self._remote_stopped_at = 0.0
         self.state.transaction_id = None
         # Staleness describes the ended transaction's telemetry, not the next one.
@@ -494,6 +518,7 @@ class Station:
         connector_unavailable = s.status_known and s.status == Status.UNAVAILABLE
         if (
             self.settings.charger.ocpp_auto_start
+            and self.permitted
             and self.settings.smart.active_mode != ChargeMode.OFF
             and (connector_unavailable or station_unavailable)
             and s.transaction_id is None

@@ -1330,3 +1330,79 @@ async def test_solar_phase_probe_profile_and_ignored_request():
     assert not await h.apply_current_limit(7, phases=3)
     assert h.state.requested_phases is None
     assert not h.state.phase_switch_supported
+
+
+@pytest.mark.parametrize("version", VERSIONS)
+async def test_charger_lock_rejects_unsolicited_start_and_stale_grants(station, version):
+    driver, settings = station
+    settings.charger.ocpp_experimental_21 = True
+    settings.smart.require_approval = True
+    async with connect(driver, version) as cp:
+        legacy = version == "ocpp1.6"
+        tag = {"idTag": "lataamo"} if legacy else {"idToken": {"type": "Local", "idToken": "lataamo"}}
+        info = "idTagInfo" if legacy else "idTokenInfo"
+
+        async def report(occupied):
+            if legacy:
+                await cp.call("StatusNotification", connectorId=1, errorCode="NoError",
+                              status="Preparing" if occupied else "Available")
+            else:
+                await cp.call("StatusNotification", evseId=1, connectorId=1, timestamp=stamp(),
+                              connectorStatus="Occupied" if occupied else "Available")
+
+        await report(True)
+        assert (await cp.call("Authorize", **tag))[info]["status"] == "Invalid"
+        assert not await driver.set_current_limit(10)
+        assert not {"RemoteStartTransaction", "RequestStartTransaction"}.intersection(cp.requests)
+        if legacy:
+            result = await cp.call("StartTransaction", connectorId=1, meterStart=100,
+                                   timestamp=stamp(), **tag)
+        else:
+            result = await cp.event(0, "Started", **tag)
+        assert result[info]["status"] == "Invalid"
+        await report(False)
+        await report(True)
+        await driver.get_state()
+        key = driver.access.connection_id
+        assert key and driver.access.allow(key)
+        assert await driver.set_current_limit(10)
+        assert (await cp.call("Authorize", **tag))[info]["status"] == "Accepted"
+        # Both messages can arrive between two control ticks.
+        await report(False)
+        await report(True)
+        assert not await driver.set_current_limit(10)
+        assert not driver.access.allow(key)
+
+
+async def test_charger_lock_unplug_during_remote_pause_revokes_permission(station):
+    driver, settings = station
+    settings.smart.require_approval = True
+    settings.charger.ocpp_pause_strategy = OcppPauseStrategy.REMOTE_STOP
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call("StatusNotification", connectorId=1, status="Preparing", errorCode="NoError")
+        await driver.get_state()
+        key = driver.access.connection_id
+        assert driver.access.allow(key)
+        assert await driver.set_current_limit(10)
+        tx = await cp.call("StartTransaction", connectorId=1, meterStart=100,
+                           timestamp=stamp(), idTag=settings.charger.ocpp_id_tag)
+        assert tx["idTagInfo"]["status"] == "Accepted"
+        assert await driver.set_current_limit(0)
+        assert "RemoteStopTransaction" in cp.requests
+        await cp.call("StopTransaction", transactionId=tx["transactionId"], timestamp=stamp(),
+                      meterStop=700, reason="EVDisconnected")
+        await cp.call("StatusNotification", connectorId=1, status="Preparing", errorCode="NoError")
+        assert not driver.access.approved
+        assert not driver.access.allow(key)
+        assert not await driver.set_current_limit(10)
+
+
+async def test_charger_lock_stops_automatic_station_reactivation(station):
+    driver, settings = station
+    settings.smart.require_approval = True
+    async with connect(driver, "ocpp1.6") as cp:
+        await cp.call("StatusNotification", connectorId=1, status="Unavailable", errorCode="NoError")
+        handler = driver._station
+        handler.poll()
+        assert not await handler.commands.unlock()
+        assert "ChangeAvailability" not in cp.requests

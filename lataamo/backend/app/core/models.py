@@ -297,6 +297,7 @@ class ControlSettings(BaseModel):
 
 
 class SmartSettings(BaseModel):
+    require_approval: bool = False
     shadow_mode: bool = False
     active_mode: ChargeMode = ChargeMode.SMART
     schedule: list[ChargingWindow] = Field(default_factory=list, max_length=28)
@@ -629,6 +630,8 @@ class ControlEventRecord(BaseModel):
 
 
 class LiveSnapshot(BaseModel):
+    access: Literal["open", "locked", "pending", "approved"] = "open"
+    connection_id: str | None = None
     settings_revision: str = ""
     temporary: TemporaryCharging | None = None
     schedule: list[ChargingWindow] = Field(default_factory=list)

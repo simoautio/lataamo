@@ -28,6 +28,15 @@ from app.integrations.mqtt_bridge import build_discovery_payloads, build_state_p
 router = APIRouter(prefix="/api", tags=["status"])
 
 
+class AccessPolicyRequest(BaseModel):
+    enabled: bool
+
+
+class AccessRequest(BaseModel):
+    action: Literal["allow", "lock"]
+    connection_id: str | None = None
+
+
 class TemporaryRequest(BaseModel):
     action: TemporaryAction
 
@@ -145,7 +154,25 @@ async def home_assistant(request: Request) -> dict:
     for topic, config in build_discovery_payloads(settings):
         _, platform, _, key, _ = topic.rsplit("/", 4)
         entities[key] = {"platform": platform, **{k: config[k] for k in fields if k in config}}
-    return {"version": request.app.version, "entities": entities, "state": build_state_payload(snapshot, settings)}
+    entities["charging_access"] = {"platform": "lock", "name": "Charging access"}
+    state = build_state_payload(snapshot, settings)
+    state["charging_access"] = snapshot.access
+    return {"version": request.app.version, "entities": entities, "state": state,
+            "connection_id": snapshot.connection_id}
+
+
+@router.post("/access/settings", response_model=LiveSnapshot)
+async def set_access_policy(body: AccessPolicyRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    await controller.configure_access(body.enabled)
+    return await controller.run_once()
+
+
+@router.post("/access", response_model=LiveSnapshot)
+async def set_access(body: AccessRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    await controller.set_access(body.action, body.connection_id)
+    return visible_snapshot(request, await controller.run_once())
 
 
 @router.put("/schedule", response_model=LiveSnapshot)

@@ -24,8 +24,9 @@ class WallboxOcpp16Handler(Station, ChargePoint):
 
     @on("Authorize")
     async def authorize(self, **kwargs):
-        self.touch("Authorize", "Accepted")
-        return call_result.Authorize(id_tag_info={"status": "Accepted"})
+        status = "Accepted" if self.accepts_token(kwargs.get("id_tag")) else "Invalid"
+        self.touch("Authorize", status)
+        return call_result.Authorize(id_tag_info={"status": status})
 
     @on("StatusNotification")
     async def status_notification(self, connector_id, status, **kwargs):
@@ -60,6 +61,8 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                 if fault != self.station_fault:
                     self.unlock_blocked = False
                 self.station_fault = fault
+                if fault:
+                    self.access.reset()
             else:
                 if stamp:
                     self.last_status = max(self.last_status, stamp)
@@ -83,6 +86,9 @@ class WallboxOcpp16Handler(Station, ChargePoint):
 
     @on("StartTransaction")
     async def start_transaction(self, connector_id, meter_start, **kwargs):
+        if not self.accepts_token(kwargs.get("id_tag")):
+            self.touch("StartTransaction", "Invalid")
+            return call_result.StartTransaction(transaction_id=-1, id_tag_info={"status": "Invalid"})
         self.touch("StartTransaction")
         stamp = self.bounded_stamp(kwargs["timestamp"])
         row = None
@@ -110,7 +116,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
             if meter_stop >= self.state.meter_total_wh:
                 row.total_wh = self.state.meter_total_wh = meter_stop
                 self.state.meter_available = True
-            await self.end(Status.FINISHING, stamp)
+            await self.end(Status.FINISHING, stamp, remote=kwargs.get("reason") == "Remote")
         return call_result.StopTransaction(id_tag_info={"status": "Accepted"})
 
     @on("MeterValues")

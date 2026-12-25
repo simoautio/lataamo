@@ -68,6 +68,7 @@ Compose publishes the OCPP listener on TCP port 8887. Keep plain WS on a trusted
 | I want to… | On the dashboard |
 | --- | --- |
 | Charge for half an hour, then resume the current mode | Plug in, tap **Charge 30 min** and check the return mode. Tap **Cancel** to return early. |
+| Require approval for every plug-in | Choose **Access open → Enable lock**. [Set up phone approval or an external RFID reader](lataamo/DOCS.md#charging-access). |
 | Reach a target by tomorrow morning | Open **Set schedule** from Off, enter the departure and target and choose **Save and activate Smart**. Check the planned start and finish. |
 | Finish earlier when the price difference is small | Choose **Cheapest → Departure buffer → Automatic**. [How the estimate works](lataamo/DOCS.md#comparing-departure-plans) |
 | Use different departures for two cars | Add a repeating plan for each car. Select the correct car when you plug in. |
@@ -76,6 +77,10 @@ Compose publishes the OCPP listener on TCP port 8887. Keep plain WS on a trusted
 | Charge a visitor’s car | Select **Guest**, set the hours and departure, then use **Smart**. |
 
 See the [user guide](lataamo/DOCS.md) for sensors, plans, cost history, diagnostics and updates.
+
+**[Latauslukitus, puhelinilmoitukset ja RFID suomeksi](docs/latauslukitus.md)**
+
+**If other people can reach the charger**, access is open by default. Enable approval in Lataamo and check that the station itself refuses unapproved charging even if it loses contact with the controller. Test the actual power response before relying on the lock.
 
 ## Native Home Assistant integration
 

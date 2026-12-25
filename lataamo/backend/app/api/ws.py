@@ -38,18 +38,12 @@ async def websocket_live(ws: WebSocket) -> None:
                 msg = await queue.get()
                 await ws.send_text(msg)
 
-        async def receiver() -> None:
+        # A disconnect or cancellation must also stop the pending queue read.
+        async with asyncio.TaskGroup() as tasks:
+            tasks.create_task(sender())
             while True:
                 await ws.receive_text()
-
-        send_task = asyncio.create_task(sender())
-        recv_task = asyncio.create_task(receiver())
-        await asyncio.wait({send_task, recv_task}, return_when=asyncio.FIRST_COMPLETED)
-        send_task.cancel()
-        recv_task.cancel()
-        # Retrieve the disconnect exception so asyncio doesn't log it as an error.
-        await asyncio.gather(send_task, recv_task, return_exceptions=True)
-    except WebSocketDisconnect:
+    except* WebSocketDisconnect:
         pass
     finally:
         controller.unsubscribe_ws(on_snapshot)

@@ -63,7 +63,7 @@ jobs:
           lataamo/backend/.venv/bin/pip install -c lataamo/backend/constraints.txt ./lataamo/backend
           pip install "${{ matrix.core }}"
       - run: python tests/ha_smoke.py --addon
-      - run: python tests/ha_smoke.py
+      - run: python tests/ha_smoke.py --automations
 
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')

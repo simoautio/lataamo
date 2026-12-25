@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from functools import cached_property
 from typing import Any
 
+from app.core.charging_access import ChargingAccess
 from app.core.models import ChargerState
 
 
@@ -10,6 +12,10 @@ class ChargerDriver(ABC):
     """Unified pluggable interface for OCPP, HA entities, or Mock simulator."""
 
     name: str = "base"
+
+    @cached_property
+    def access(self) -> ChargingAccess:
+        return ChargingAccess()
 
     @abstractmethod
     async def start(self) -> None:

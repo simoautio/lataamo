@@ -1,0 +1,69 @@
+blueprint:
+  name: Lataamo · Approve charging on a phone
+  description: >
+    Ask a trusted phone when a car is waiting for approval. The button expires after
+    five minutes and applies only to the connection shown. Requires the native
+    Lataamo integration and a Home Assistant Companion app.
+  domain: automation
+  input:
+    charging_lock:
+      name: Charging access
+      selector:
+        entity:
+          filter:
+            - integration: lataamo
+              domain: lock
+    notify_action:
+      name: Phone notification action
+      description: Enter the full action name, for example notify.mobile_app_my_phone.
+      selector:
+        text:
+    message:
+      name: Prompt
+      default: Auto kytketty. Sallitko latauksen tälle kytkennälle?
+      selector:
+        text:
+    button:
+      name: Approval button
+      default: Salli lataus
+      selector:
+        text:
+mode: restart
+triggers:
+  - trigger: state
+    entity_id: !input charging_lock
+    attribute: connection_id
+conditions:
+  - condition: template
+    value_template: "{{ trigger.to_state is not none and trigger.to_state.attributes.get('approval_pending', false) }}"
+actions:
+  - variables:
+      charge_lock: !input charging_lock
+      cable: "{{ trigger.to_state.attributes.connection_id }}"
+      approve: "{{ 'LATAAMO_' ~ context.id }}"
+  - action: !input notify_action
+    data:
+      title: Lataamo
+      message: !input message
+      data:
+        tag: "{{ charge_lock }}"
+        actions:
+          - action: "{{ approve }}"
+            title: !input button
+            authenticationRequired: true
+  - wait_for_trigger:
+      - trigger: event
+        event_type: mobile_app_notification_action
+        event_data:
+          action: "{{ approve }}"
+    timeout: "00:05:00"
+    continue_on_timeout: false
+  - condition: template
+    value_template: >-
+      {{ state_attr(charge_lock, 'approval_pending') and
+         state_attr(charge_lock, 'connection_id') == cable }}
+  - action: lock.unlock
+    target:
+      entity_id: !input charging_lock
+    data:
+      code: "{{ cable }}"

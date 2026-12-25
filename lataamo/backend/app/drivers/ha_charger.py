@@ -86,16 +86,17 @@ class HAChargerDriver(ChargerDriver):
         ch = settings.charger
         ha = self._get_ha()
 
-        status_raw = ""
+        status_entity = ha.get_entity_state(ch.ha_status_entity) if ch.ha_status_entity else None
+        status_entity = status_entity or {}
+        status_raw = str(status_entity.get("state") or "").strip().lower()
         cable_sensor = ch.ha_status_entity.startswith("binary_sensor.")
-        if ch.ha_status_entity:
-            status_raw = str((ha.get_entity_state(ch.ha_status_entity) or {}).get("state") or "").strip().lower()
         if (
             not settings.home_assistant.enabled
             or not ha.connected
             or (ch.ha_status_entity and status_raw in ("", "unavailable", "unknown"))
             or (cable_sensor and status_raw not in ("on", "off"))
         ):
+            self.access.reset()
             return ChargerState(
                 connected=False,
                 status_known=False,
@@ -148,7 +149,7 @@ class HAChargerDriver(ChargerDriver):
                     unit = str((st.get("attributes") or {}).get("unit_of_measurement") or "kWh").lower()
                     energy_wh = val * 1000.0 if unit == "kwh" else val
 
-        return ChargerState(
+        state = ChargerState(
             connected=True,
             vehicle_plugged=plugged,
             status=hw_status,
@@ -165,6 +166,13 @@ class HAChargerDriver(ChargerDriver):
             last_seen_at=datetime.now(UTC),
         )
 
+        # last_changed detects an off/on pair between two controller ticks.
+        if cable_sensor and status_entity.get("last_changed"):
+            self.access.observe(state, f"{getattr(ha, 'disconnects', 0)}/{status_entity['last_changed']}")
+        else:
+            self.access.reset()
+        return state
+
     async def set_current_limit(self, amps: int, urgent: bool = False) -> bool:
         settings = self._get_settings()
         ch = settings.charger
@@ -173,6 +181,10 @@ class HAChargerDriver(ChargerDriver):
 
         if not ch.ha_switch_entity or (amps and not ch.ha_current_entity):
             return False
+        if target_a and settings.smart.require_approval:
+            await self.get_state()
+            if not self.access.approved:
+                return False
         ok = True
         want_on = target_a >= ch.min_current_a
 
@@ -190,6 +202,11 @@ class HAChargerDriver(ChargerDriver):
                 return False
             self._last_sent_amps = target_a
 
+        if want_on and settings.smart.require_approval:
+            await self.get_state()
+            if not self.access.approved:
+                await ha.call_service("switch", "turn_off", {"entity_id": ch.ha_switch_entity})
+                return False
         if urgent or switch != ("on" if want_on else "off"):
             domain = ch.ha_switch_entity.split(".")[0]
             service = "turn_on" if want_on else "turn_off"

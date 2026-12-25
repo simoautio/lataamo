@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.22.0";
+const CARD_VERSION = "0.23.0";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -37,6 +37,7 @@ const SUFFIX_HINTS = {
   session_solar_share_pct: { domain: "sensor", suffixes: ["_session_solar_share", "_session_solar_share_pct"] },
   session_cost_eur: { domain: "sensor", suffixes: ["_session_cost", "_session_cost_eur"] },
   session_savings_eur: { domain: "sensor", suffixes: ["_session_estimated_savings", "_session_savings_eur"] },
+  charging_access: { domain: "lock", suffixes: [] },
   temporary: { domain: "select", suffixes: ["_temporary_charging", "_temporary"] },
   next_planned_start: { domain: "sensor", suffixes: ["_next_planned_charge", "_next_planned_start"] },
   vehicle_soc_pct: { domain: "sensor", suffixes: ["_vehicle_soc", "_vehicle_soc_pct"] },
@@ -810,11 +811,17 @@ export class LataamoCard extends HTMLElement {
     const sessionCost = numVal(st("session_cost_eur"), null);
     const costUnit = st("session_cost_eur")?.attributes?.unit_of_measurement || "€";
     const solarW = numVal(st("solar_power_w"), null);
+    const gate = st("charging_access");
+    const locked = gate?.state === "locked";
+    const connection = gate?.attributes?.connection_id;
+    const accessButton = locked
+      ? (connection ? (lang === "fi" ? "Salli lataus" : "Allow charging") : (lang === "fi" ? "Lukittu" : "Locked"))
+      : gate?.state === "unlocked" ? (lang === "fi" ? "Lukitse nyt" : "Lock now") : "";
     const temporary = strVal(st("temporary"), "");
     const actions = lang === "fi"
       ? {charge_30: "Lataa 30 min", charge_60: "Lataa 1 h", pause_30: "Tauko 30 min"}
       : {charge_30: "Charge 30 min", charge_60: "Charge 1 h", pause_30: "Pause 30 min"};
-    const quick = temporary === "cancel" && isConnected && controlState !== "fault"
+    const quick = !locked && temporary === "cancel" && isConnected && controlState !== "fault"
       ? Object.entries(actions)
         .filter(([id]) => id === "pause_30" ? mode !== "off" : mode !== "now")
         .map(([id, label]) => `<button data-quick="${id}">${label}</button>`).join("")
@@ -1118,6 +1125,7 @@ export class LataamoCard extends HTMLElement {
             ${modeButtonsHtml}
           </div>
 
+          ${accessButton ? `<div class="temporary"><button data-access ${locked && !connection ? "disabled" : ""}>${accessButton}</button></div>` : ""}
           ${quick ? `<div class="temporary">${quick}</div>` : ""}
           ${metricsHtml}
           ${footerHtml}
@@ -1129,6 +1137,12 @@ export class LataamoCard extends HTMLElement {
     // Bind events
     root.querySelectorAll(".mode-btn").forEach((btn) => {
       btn.addEventListener("click", () => this._selectMode(btn.dataset.mode, ids.mode));
+    });
+
+    root.querySelector("[data-access]")?.addEventListener("click", () => {
+      this._call("lock", locked ? "unlock" : "lock", {
+        entity_id: ids.charging_access, ...(locked ? {code: connection} : {}),
+      });
     });
 
     root.querySelectorAll("[data-quick]").forEach((btn) => {

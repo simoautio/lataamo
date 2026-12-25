@@ -180,4 +180,11 @@ assert.match(timerCard.shadowRoot.innerHTML, /data-quick="charge_30"/);
 scheduled["select.autotalli_temp"].state = "pause_30";
 timerCard.hass = { ...hassTagged, states: structuredClone(scheduled) };
 assert.match(timerCard.shadowRoot.innerHTML, /Tauko 30 min · Peruuta/);
+scheduled["select.autotalli_temp"].state = "cancel";
+scheduled["lock.autotalli_access"] = {
+  state: "locked", attributes: {lataamo_key: "charging_access", connection_id: "cable"},
+};
+timerCard.hass = { ...hassTagged, states: structuredClone(scheduled) };
+assert.match(timerCard.shadowRoot.innerHTML, /Salli lataus/);
+assert.doesNotMatch(timerCard.shadowRoot.innerHTML, /data-quick="charge_30"/);
 console.log("lataamo-card tests OK");

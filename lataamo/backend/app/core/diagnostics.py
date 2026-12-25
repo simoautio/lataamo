@@ -56,6 +56,8 @@ def active_alerts(
             since=previous_times.get(code, snap.timestamp),
         ))
 
+    if snap.access in ("locked", "pending") and snap.charger.power_w > 100:
+        add("locked_power", error=True)
     ha_down = settings.home_assistant.enabled and not snap.telemetry.ha_connected
     if snap.control_state == ControlState.FAULT and snap.reason_code != "sensor_stale":
         add(snap.reason_code, error=True)

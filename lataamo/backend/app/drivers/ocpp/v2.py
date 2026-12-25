@@ -19,8 +19,10 @@ class Station2(Station):
 
     @on("Authorize")
     async def authorize(self, **kwargs):
-        self.touch("Authorize", "Accepted")
-        return self._call_result.Authorize(id_token_info={"status": "Accepted"})
+        token = kwargs.get("id_token", {}).get("id_token")
+        status = "Accepted" if self.accepts_token(token) else "Invalid"
+        self.touch("Authorize", status)
+        return self._call_result.Authorize(id_token_info={"status": status})
 
     @on("StatusNotification")
     async def status_notification(
@@ -39,6 +41,8 @@ class Station2(Station):
             if fault != self.station_fault:
                 self.unlock_blocked = False
             self.station_fault = fault
+            if fault:
+                self.access.reset()
         elif (
             evse_id == connector_id == 1
             and stamp
@@ -73,8 +77,13 @@ class Station2(Station):
     @on("TransactionEvent")
     async def transaction_event(self, event_type, seq_no, transaction_info, **kwargs):
         self.touch("TransactionEvent", f"{event_type} #{seq_no}")
+        # A station can start a transaction on cable insertion before authorization.
+        # Keep tracking it so that a zero limit / stop can still target that transaction.
+        token = kwargs.get("id_token", {}).get("id_token")
+        denied = not self.permitted or (token is not None and not self.accepts_token(token))
         result = self._call_result.TransactionEvent(
-            id_token_info={"status": "Accepted"} if kwargs.get("id_token") else None
+            id_token_info={"status": "Invalid" if denied else "Accepted"}
+            if token is not None or (denied and event_type == "Started") else None
         )
         tx = transaction_info["transaction_id"]
         stamp = self.bounded_stamp(kwargs["timestamp"])
@@ -119,7 +128,11 @@ class Station2(Station):
         if kwargs.get("meter_value"):
             self.meter(kwargs["meter_value"])
         if event_type == "Ended":
-            await self.end(Status.FINISHING, stamp)
+            remote = (
+                transaction_info.get("stopped_reason") == "Remote"
+                and kwargs.get("trigger_reason") != "EVDeparted"
+            )
+            await self.end(Status.FINISHING, stamp, remote=remote)
         else:
             await self.transactions.save()
         return result

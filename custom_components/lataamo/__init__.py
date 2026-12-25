@@ -16,6 +16,7 @@ DOMAIN = "lataamo"
 CARD_URL = "/lataamo/lataamo-card.js"
 CARD_PATH = Path(__file__).parent / "frontend" / "lataamo-card.js"
 PLATFORMS = [
+    Platform.LOCK,
     Platform.SENSOR,
     Platform.BINARY_SENSOR,
     Platform.SELECT,

@@ -79,6 +79,23 @@ async def exercise(hass, url, token):
     assert hass.states.get(ids["ev_power_w"]).attributes["unit_of_measurement"] == "W"
     assert hass.states.get(ids["charging_problem"]).state == "off"
     assert hass.states.get(ids["primary_alert"]).state == "none"
+    lock = {"entity_id": ids["charging_access"]}
+    assert hass.states.get(lock["entity_id"]).state == "locked"
+    cable = hass.states.get(lock["entity_id"]).attributes["connection_id"]
+    assert cable
+    await hass.services.async_call("lock", "unlock", {**lock, "code": cable}, blocking=True)
+    assert entry.runtime_data.data["state"]["charging_access"] == "approved"
+    await hass.services.async_call("lock", "lock", lock, blocking=True)
+    assert entry.runtime_data.data["state"]["charging_access"] == "pending"
+    try:
+        await hass.services.async_call("lock", "unlock", {**lock, "code": cable}, blocking=True)
+    except HomeAssistantError:
+        pass
+    assert entry.runtime_data.data["state"]["charging_access"] == "pending"
+    await hass.services.async_call("lock", "unlock", lock, blocking=True)
+    assert entry.runtime_data.data["state"]["charging_access"] == "approved"
+    if "--automations" in sys.argv:
+        await exercise_approvals(hass, lock["entity_id"])
     controls = {
         "temporary": "charge_30",
         "mode": "off",
@@ -96,7 +113,7 @@ async def exercise(hass, url, token):
     }
     assert controls.keys() == {
         key for key, info in data["entities"].items()
-        if info["platform"] not in ("sensor", "binary_sensor")
+        if info["platform"] not in ("sensor", "binary_sensor", "lock")
     }
     for key, value in controls.items():
         domain = ids[key].split(".")[0]
@@ -137,14 +154,72 @@ async def exercise(hass, url, token):
     assert entry.runtime_data.data["state"]["max_current_a"] == 12
     assert await hass.config_entries.async_unload(entry.entry_id)
     print(
-        f"Home Assistant loaded {len(ids)} entities, exercised {len(controls)} controls and unloaded."
+        f"Home Assistant loaded {len(ids)} entities, exercised {len(controls) + 1} controls and unloaded."
     )
+
+
+async def exercise_approvals(hass, entity):
+    from homeassistant.setup import async_setup_component
+
+    received = []
+
+    async def record(call):
+        received.append(call.data["data"]["actions"][0]["action"])
+
+    hass.services.async_register("notify", "mobile_app_test", record)
+    inputs = {
+        "approve_phone": {"notify_action": "notify.mobile_app_test"},
+        "approve_tag": {"reader": "known-reader", "tag_id": "family"},
+    }
+    config = {"automation": [
+        {"alias": name, "use_blueprint": {"path": f"lataamo/{name}.yaml",
+         "input": {"charging_lock": entity, **values}}} for name, values in inputs.items()
+    ]}
+    assert await async_setup_component(hass, "automation", config)
+    await hass.async_block_till_done()
+
+    async def lock():
+        before = len(received)
+        await hass.services.async_call("lock", "lock", {"entity_id": entity}, blocking=True)
+        # One automation deliberately remains active while waiting for the phone.
+        async with asyncio.timeout(4):
+            while len(received) == before:
+                await asyncio.sleep(0.01)
+        await asyncio.sleep(0.05)
+        assert hass.states.get(entity).state == "locked"
+
+    async def event(name, *, unlock=False, **data):
+        hass.bus.async_fire(name, data)
+        if unlock:
+            async with asyncio.timeout(4):
+                while hass.states.get(entity).state != "unlocked":
+                    await asyncio.sleep(0.01)
+        else:
+            await asyncio.sleep(0.15)
+        return hass.states.get(entity).state
+
+    await lock()
+    assert received
+    first = received[-1]
+    await lock()
+    assert received[-1] != first
+    assert await event("mobile_app_notification_action", action=first) == "locked"
+    assert await event("mobile_app_notification_action", action=received[-1], unlock=True) == "unlocked"
+    await lock()
+    assert await event("tag_scanned", device_id="other", tag_id="family") == "locked"
+    assert await event("tag_scanned", device_id="known-reader", tag_id="unknown") == "locked"
+    assert await event("tag_scanned", device_id="known-reader", tag_id="family", unlock=True) == "unlocked"
+    await hass.services.async_call("automation", "turn_off", {"entity_id": "all"}, blocking=True)
+    print("Phone approval, stale notification, tag and reader checks passed.")
 
 
 async def main():
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp)
         (path / "custom_components").symlink_to(Path(os.getenv("HA_COMPONENTS", ROOT / "custom_components")).resolve())
+        if "--automations" in sys.argv:
+            import shutil
+            shutil.copytree(ROOT / "blueprints", path / "blueprints")
         backend = ROOT / "lataamo/backend"
         addon = "--addon" in sys.argv
         options = path / "options.json"
@@ -167,6 +242,9 @@ sock.bind(('127.0.0.1', 0))
 class TestServer(uvicorn.Server):
     async def startup(self, sockets=None):
         await super().startup(sockets)
+        controller = self.config.app.state.controller
+        await controller.configure_access(True)
+        await controller.run_once()
         print(sock.getsockname()[1], flush=True)
 
 TestServer(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_level='warning')).run(sockets=[sock])

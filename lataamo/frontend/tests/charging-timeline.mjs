@@ -104,6 +104,11 @@ try {
       ...overrides,
     },
   }));
+  const waiting = dashboard({ access: "pending", connection_id: "cable",
+    charger: {connected: true, vehicle_plugged: true, power_w: 0, status: "Preparing"} });
+  assert.match(waiting, /Allow charging/);
+  assert.doesNotMatch(waiting, /Charge 30 min|Ready by/);
+  assert.match(dashboard({access: "approved"}), /Lock now/);
   const summary = dashboard().split("<details")[0];
   assert.match(summary, /Simulation mode/);
   assert.match(summary, /42% → 80%/);

@@ -166,6 +166,8 @@ class OcppChargerDriver(ChargerDriver):
             handler = HANDLERS[version](
                 station, websocket, self._get_settings, self._log, self._db
             )
+            self.access.reset()
+            handler.access = self.access
             await handler.restore()
             self._socket = websocket
             self._station = handler
@@ -189,6 +191,7 @@ class OcppChargerDriver(ChargerDriver):
             )
             self._log.add("sys", "Disconnect", f"{detail} {reason}".strip())
             if self._socket is websocket:
+                self.access.reset()
                 self._station = self._socket = None
 
     def reconfigure(self) -> None:
@@ -211,11 +214,14 @@ class OcppChargerDriver(ChargerDriver):
         charger = self._get_settings().charger
         handler = self._active_handler()
         if handler is None:
+            self.access.reset()
             return ChargerState(
                 active_phases=charger.default_phases,
                 charge_point_id=charger.ocpp_charge_point_id,
             )
-        return handler.build_charger_state(charger.default_phases)
+        state = handler.build_charger_state(charger.default_phases)
+        self.access.observe(state)
+        return state
 
     async def set_current_limit(self, amps: int, urgent: bool = False, phases=None) -> bool:
         handler = self._active_handler()

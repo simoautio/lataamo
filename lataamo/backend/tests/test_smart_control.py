@@ -1137,3 +1137,24 @@ async def test_departure_watch_checks_limits_and_known_connection(controller):
     assert departure_risk(snap) == "departure_unplugged"
     snap.shadow_mode = True
     assert departure_risk(snap) is None
+
+
+@pytest.mark.parametrize("mode", list(ChargeMode))
+async def test_charger_lock_beats_all_modes_and_low_soc(mode):
+    cfg = planned()
+    cfg.smart.active_mode = mode
+    cfg.smart.require_approval = True
+    cfg.get_active_vehicle().min_soc_pct = 40
+    telemetry = SiteTelemetry(timestamp=NOW, vehicle_soc_pct=10, grid_power_w=-9000)
+    decision = ControlStateMachine().evaluate(NOW, cfg, telemetry, plugged(), None)
+    assert decision.target_current_a == 0 and decision.reason_code == "approval_required"
+
+
+async def test_charger_lock_warns_if_power_continues(controller):
+    from app.core.diagnostics import active_alerts
+
+    await controller.configure_access(True)
+    snap = await controller.run_once()
+    snap.charger.power_w = 2300
+    alerts = active_alerts(snap, controller.settings, None)
+    assert any(a.code == "locked_power" and a.severity == "error" for a in alerts)

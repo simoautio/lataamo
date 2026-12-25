@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.23.0
+- **Charging access is optional and defaults to open.** Administrators can enable a lock on the dashboard. Each new cable connection then requires approval, including Guest, Now, Timer and temporary charging.
+- Approve once or lock again from Lataamo or the native Home Assistant lock. Access changes appear in the event history. Power reported while locked triggers an alert.
+- Home Assistant automation blueprints support phone approval and a trusted external RFID or NFC reader. A built-in OCPP card reader cannot grant approval directly.
+- When using Home Assistant charger entities, protection requires a switch and a binary cable sensor. Verify offline access restrictions on the station before relying on the lock.
+
 ## 0.22.0
 - Charge for 30 or 60 minutes or pause for 30 minutes from the dashboard, Home Assistant or MQTT. Cancel early or let the saved mode resume. Updating the companion integration and reloading the dashboard adds the new card controls.
 - Timer shows the next start or end in the site time zone. Household dashboards refresh when settings change and warn before overwriting another person’s schedule or plan.

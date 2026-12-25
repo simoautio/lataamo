@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import asyncio
 import json
 from datetime import UTC, datetime
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from fastapi.testclient import TestClient
 
+from app.api.ws import websocket_live
 from app.config import runtime_config
 from app.core.models import AppSettings, ChargerDriverType
 from app.db.database import Database
@@ -320,7 +323,8 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert keys[-1] not in result.text
             assert "supervisor-only" not in result.text
             data = result.json()
-            assert len(data["entities"]) == 35
+            assert data["entities"]["charging_access"]["platform"] == "lock"
+            assert len(data["entities"]) == 36
             assert data["entities"]["temporary"]["options"] == ["cancel", "charge_30", "charge_60", "pause_30"]
             assert client.post("/api/temporary", json={"action": "cancel"}).status_code == 200
             assert data["entities"]["charging_problem"]["device_class"] == "problem"
@@ -369,6 +373,30 @@ async def test_calendar_periods_and_distance_costs() -> None:
         assert [r["label"] for r in chart] == ["00:00", "02:00", "03:00"]
     finally:
         await db.close()
+
+
+async def test_cancelled_websocket_stops_receiver(monkeypatch):
+    monkeypatch.setattr("app.api.ws.authorized", lambda ws: True)
+    receiving = asyncio.Event()
+    stopped = asyncio.Event()
+
+    async def receive():
+        receiving.set()
+        try:
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    ws = Mock(accept=AsyncMock(), receive_text=receive)
+    controller = ws.app.state.controller
+    controller.last_snapshot = None
+    connection = asyncio.create_task(websocket_live(ws))
+    await asyncio.wait_for(receiving.wait(), timeout=2)
+    connection.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await connection
+    controller.unsubscribe_ws.assert_called_once_with(controller.subscribe_ws.call_args.args[0])
+    assert stopped.is_set()
 
 
 def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
@@ -436,3 +464,53 @@ def test_switch_from_simulation_to_live_starts_off(tmp_path, monkeypatch):
             assert client.put("/api/settings", json=settings).json()["smart"]["active_mode"] == "off"
             assert client.post("/api/mode", json={"mode": "schedule"}).status_code == 200
             assert client.put("/api/settings", json=settings).json()["smart"]["active_mode"] == "schedule"
+
+
+def test_charger_lock_is_per_connection_and_survives_restart(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_config, "password", "test")
+    db = tmp_path / "lock.db"
+    with TestClient(create_app(db_path=db, enable_ocpp=False)) as client:
+        client.auth = ("lataamo", "test")
+        settings = client.get("/api/settings").json()
+        assert client.post("/api/mode", json={"mode": "now"}).json()["target_current_a"] > 0
+        protected = client.post("/api/access/settings", json={"enabled": True})
+        assert protected.status_code == 200
+        snap = protected.json()
+        assert snap["access"] == "pending" and snap["target_current_a"] == 0
+        assert snap["mode"] == "now" and snap["connection_id"]
+        # A stale full settings page must never disable the access policy.
+        assert client.put("/api/settings", json=settings).json()["smart"]["require_approval"]
+        assert client.post("/api/temporary", json={"action": "charge_30"}).status_code == 409
+        allow = {"action": "allow", "connection_id": snap["connection_id"]}
+        assert client.post("/api/access", json=allow).json()["target_current_a"] > 0
+        assert client.post("/api/access", json={"action": "lock"}).json()["target_current_a"] == 0
+        assert client.post("/api/access", json=allow).status_code == 409
+        key = client.get("/api/status").json()["connection_id"]
+        allow["connection_id"] = key
+        assert client.post("/api/access", json=allow).json()["access"] == "approved"
+        assert client.post("/api/simulator", json={"plugged": False}).json()["access"] == "locked"
+        assert client.post("/api/simulator", json={"plugged": True}).json()["access"] == "pending"
+        assert client.post("/api/access", json=allow).status_code == 409
+        allow["connection_id"] = client.get("/api/status").json()["connection_id"]
+        assert client.post("/api/access", json=allow).json()["access"] == "approved"
+    with TestClient(create_app(db_path=db, enable_ocpp=False)) as client:
+        client.auth = ("lataamo", "test")
+        assert client.post("/api/access", json=allow).status_code == 409
+        snap = client.get("/api/status").json()
+        assert snap["access"] == "pending" and snap["target_current_a"] == 0
+        assert client.post("/api/access/settings", json={"enabled": False}).json()["access"] == "open"
+
+
+def test_charger_lock_household_permissions(tmp_path, monkeypatch):
+    app = create_app(db_path=tmp_path / "access.db", enable_ocpp=False)
+    with TestClient(app, client=("172.30.32.2", 1234)) as client:
+        monkeypatch.setenv("SUPERVISOR_TOKEN", "test")
+        client.headers.update({"X-Remote-User-Id": "member", "X-Remote-User-Groups": "system-admin"})
+        response = client.post("/api/access/settings", json={"enabled": True})
+        assert response.status_code == 200
+        body = {"action": "allow", "connection_id": response.json()["connection_id"]}
+        client.headers["X-Remote-User-Groups"] = "system-read-only"
+        assert client.post("/api/access", json=body).status_code == 403
+        client.headers["X-Remote-User-Groups"] = "system-users"
+        assert client.post("/api/access/settings", json={"enabled": False}).status_code == 403
+        assert client.post("/api/access", json=body).json()["access"] == "approved"

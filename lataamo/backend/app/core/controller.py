@@ -333,7 +333,52 @@ class ChargingController:
         ):
             raise HTTPException(422, "Check the target and choose a departure in the next eight days")
 
+    @staticmethod
+    def _check_access_support(settings: AppSettings) -> None:
+        ch = settings.charger
+        if settings.smart.shadow_mode:
+            raise HTTPException(409, "Watch only cannot control access")
+        if ch.driver == ChargerDriverType.HA_ENTITY and not (
+            settings.home_assistant.enabled and ch.ha_status_entity.startswith("binary_sensor.")
+            and ch.ha_switch_entity.startswith("switch.")
+        ):
+            raise HTTPException(409, "Access control needs a cable binary sensor and a charger switch")
+
+    async def configure_access(self, enabled: bool) -> None:
+        async with self._tick_lock:
+            if enabled:
+                self._check_access_support(self.settings)
+            if enabled == self.settings.smart.require_approval:
+                return
+            updated = self.settings.model_copy(deep=True)
+            updated.smart.require_approval = enabled
+            # This policy has a dedicated administrator endpoint. Do not copy it
+            # from a possibly stale settings form or change the saved charging mode.
+            self.settings = await self.repo.save_settings(updated)
+            self.settings_revision = uuid4().hex
+            self.active_driver.access.reset()
+            self._temporary = None
+            self.trigger_tick()
+
+    async def set_access(self, action: Literal["allow", "lock"], connection_id: str | None) -> None:
+        async with self._tick_lock:
+            if not self.settings.smart.require_approval:
+                raise HTTPException(409, "Charging approval is disabled")
+            driver = self.active_driver
+            if action == "allow":
+                self._check_access_support(self.settings)
+                await driver.get_state()
+                if not driver.access.allow(connection_id):
+                    raise HTTPException(409, "Connection changed or cable not confirmed")
+            else:
+                driver.access.reset()
+                self._temporary = None
+            self.trigger_tick()
+
     async def _save(self, new_settings: AppSettings) -> AppSettings:
+        new_settings.smart.require_approval = self.settings.smart.require_approval
+        if new_settings.smart.require_approval:
+            self._check_access_support(new_settings)
         try:
             new_settings = AppSettings.model_validate(new_settings.model_dump())
         except ValidationError as exc:
@@ -403,14 +448,22 @@ class ChargingController:
             self._last_tick_at = None
             self.state_machine = ControlStateMachine()
         new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
-        cancel = (
-            new_settings.smart.active_mode != self.settings.smart.active_mode
-            or new_settings.smart.active_vehicle_id != self.settings.smart.active_vehicle_id
-            or shadow_changed or listener_changed or old_charger.driver != c.driver
+        reset_access = (
+            shadow_changed or listener_changed or old_charger.driver != c.driver
             or old_charger.ha_switch_entity != c.ha_switch_entity
+            or old_charger.ha_status_entity != c.ha_status_entity
             or old_charger.ha_current_entity != c.ha_current_entity
+            or old_ha.url != new_settings.home_assistant.url
         )
+        cancel = (
+            reset_access or new_settings.smart.active_mode != self.settings.smart.active_mode
+            or new_settings.smart.active_vehicle_id != self.settings.smart.active_vehicle_id
+        )
+        previous_driver = self.active_driver
         self.settings = await self.repo.save_settings(new_settings)
+        if reset_access and new_settings.smart.require_approval:
+            previous_driver.access.reset()
+            self.active_driver.access.reset()
         self.settings_revision = uuid4().hex
         if cancel:
             self._temporary = None
@@ -517,6 +570,8 @@ class ChargingController:
                     await self.active_driver.get_state()
                 ):
                     raise HTTPException(409, "Connect a vehicle to a controllable charger first")
+                if self.settings.smart.require_approval and not self.active_driver.access.approved:
+                    raise HTTPException(409, "Charging approval required")
                 minutes = 60 if action == TemporaryAction.CHARGE_60 else 30
                 self._temporary = TemporaryCharging(
                     action=action, until=self.clock.now() + timedelta(minutes=minutes),
@@ -1140,7 +1195,11 @@ class ChargingController:
 
             self._ensure_vehicle_selected(charger)
             control = self.settings
-            if self._temporary and (now >= self._temporary.until or not self._can_override(charger)):
+            access = driver.access if smart.require_approval else None
+            if self._temporary and (
+                now >= self._temporary.until or not self._can_override(charger)
+                or (access and not access.approved)
+            ):
                 self._temporary = None
             if self._temporary:
                 override = smart.model_copy(update={"active_mode": self.effective_mode})
@@ -1211,6 +1270,7 @@ class ChargingController:
 
             decision = self.state_machine.evaluate(
                 now=now,
+                approved=bool(access and access.approved),
                 settings=control,
                 telemetry=telemetry,
                 charger=charger,
@@ -1242,7 +1302,11 @@ class ChargingController:
                             urgent=True,
                         )
                     )
-                if charger.connected:
+                if charger.connected or (
+                    access and not access.approved
+                    and self.settings.charger.driver == ChargerDriverType.HA_ENTITY
+                    and self.ha_client.connected
+                ):
                     try:
                         accepted = await driver.set_current_limit(
                             decision.target_current_a, urgent=decision.urgent,
@@ -1358,6 +1422,8 @@ class ChargingController:
 
             active, transition = schedule_state(now, smart.schedule, self.settings.site.timezone)
             snapshot = LiveSnapshot(
+                access=access.status if access else "open",
+                connection_id=access.connection_id if access else None,
                 settings_revision=self.settings_revision,
                 schedule=smart.schedule,
                 schedule_active=active,
@@ -1400,6 +1466,18 @@ class ChargingController:
                 ),
             )
             previous = self._last_snapshot
+            if (previous and previous.access != snapshot.access) or (
+                snapshot.access == "pending" and (not previous or previous.connection_id != snapshot.connection_id)
+            ):
+                await self.repo.add_control_event(
+                    timestamp=now, event_type="charging_access",
+                    from_state=previous.access if previous else "locked", to_state=snapshot.access,
+                    reason={
+                        "open": "Charging approval disabled", "locked": "Charging locked",
+                        "pending": "Waiting for charging approval", "approved": "Charging approved for this connection",
+                    }[snapshot.access],
+                    metadata={},
+                )
             snapshot.alerts = active_alerts(snapshot, self.settings, previous)
             self._notify_risk(snapshot)
             before = {a.code: a for a in previous.alerts} if previous else {}

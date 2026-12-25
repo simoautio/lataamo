@@ -59,6 +59,10 @@ export type ReplayRun = {
 export const api = {
   replay: () => apiFetch<{runs:ReplayRun[]}>("./api/replay?days=28"),
   getStatus: () => apiFetch<LiveSnapshot>("./api/status"),
+  setAccessPolicy: (enabled: boolean) =>
+    apiFetch<LiveSnapshot>("./api/access/settings", { method: "POST", body: JSON.stringify({ enabled }) }),
+  setAccess: (action: "allow" | "lock", connection_id: string | null) =>
+    apiFetch<LiveSnapshot>("./api/access", { method: "POST", body: JSON.stringify({ action, connection_id }) }),
   setTemporary: (action: TemporaryAction) =>
     apiFetch<LiveSnapshot>("./api/temporary", { method: "POST", body: JSON.stringify({ action }) }),
   updateSchedule: (windows: AppSettings["smart"]["schedule"], previous: AppSettings["smart"]["schedule"]) =>

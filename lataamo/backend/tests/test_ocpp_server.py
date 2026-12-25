@@ -320,3 +320,22 @@ async def test_ha_cable_sensor_distinguishes_plugged_idle_unplugged_and_offline(
     assert state.connected and state.status_known and not state.vehicle_plugged
     assert state.status == ChargerHardwareStatus.AVAILABLE
     assert not ha.calls
+
+
+async def test_charger_lock_detects_ha_replug_between_samples():
+    settings = AppSettings()
+    settings.smart.require_approval = True
+    settings.home_assistant.enabled = True
+    settings.charger.ha_status_entity = "binary_sensor.cable"
+    settings.charger.ha_switch_entity = "switch.wallbox_pause"
+    settings.charger.ha_current_entity = "number.wallbox_current"
+    ha = _FakeHAClient()
+    ha.states["binary_sensor.cable"] = {"state": "on", "last_changed": "2026-01-01T10:11:12Z"}
+    driver = HAChargerDriver(lambda: settings, lambda: ha)
+    await driver.get_state()
+    assert not await driver.set_current_limit(10)
+    assert driver.access.allow(driver.access.connection_id)
+    assert await driver.set_current_limit(10)
+    ha.states["binary_sensor.cable"]["last_changed"] = "2026-01-01T10:11:14Z"
+    assert not await driver.set_current_limit(10)
+    assert not driver.access.approved

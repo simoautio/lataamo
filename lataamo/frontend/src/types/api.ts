@@ -321,6 +321,8 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
 export type TemporaryAction = "charge_30" | "charge_60" | "pause_30" | "cancel";
 
 export interface LiveSnapshot {
+  access: "open" | "locked" | "pending" | "approved";
+  connection_id: string | null;
   settings_revision?: string;
   schedule?: ChargingWindow[];
   schedule_transition_at?: string | null;
@@ -512,6 +514,7 @@ export interface AppSettings {
   };
   smart: {
     shadow_mode: boolean;
+    require_approval: boolean;
     active_mode: ChargeMode;
     schedule: ChargingWindow[];
     guest_plan_enabled: boolean;

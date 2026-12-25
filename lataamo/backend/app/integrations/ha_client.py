@@ -192,6 +192,7 @@ class HomeAssistantClient:
         self._on_prices_updated = on_prices_updated
         self._states: dict[str, dict[str, Any]] = {}
         self._connected: bool = False
+        self.disconnects = 0
         self._task: asyncio.Task[None] | None = None
         self._stop_event = asyncio.Event()
         self._http = httpx.AsyncClient(timeout=10.0)
@@ -688,7 +689,8 @@ class HomeAssistantClient:
                             continue
 
                         self._states[eid] = new_state or {}
-                        if eid in cur_settings.home_assistant.grid_entities:
+                        if (eid in cur_settings.home_assistant.grid_entities
+                                or eid == cur_settings.charger.ha_status_entity):
                             if self._on_urgent_update is not None:
                                 await self._on_urgent_update()
                         elif eid == cur_settings.home_assistant.price_entity.strip():
@@ -703,6 +705,7 @@ class HomeAssistantClient:
                 raise
             except Exception as exc:
                 self._connected = False
+                self.disconnects += 1
                 logger.warning("HA WebSocket disconnected (%s); reconnecting in %.0fs", exc, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(60.0, backoff * 2.0)

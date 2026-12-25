@@ -51,6 +51,7 @@ class MockChargerDriver(ChargerDriver):
             self._session_wh = 0.0
             self._tx_id += 1
         elif not plugged:
+            self.access.reset()
             self._offered_a = 0
         self._plugged = plugged
 
@@ -106,7 +107,7 @@ class MockChargerDriver(ChargerDriver):
             power_w = 0.0
             phase_i = (0.0, 0.0, 0.0)
 
-        return ChargerState(
+        state = ChargerState(
             connected=True,
             vehicle_plugged=self._plugged,
             status=status,
@@ -124,6 +125,9 @@ class MockChargerDriver(ChargerDriver):
             protocol_version="mock",
             last_seen_at=now,
         )
+
+        self.access.observe(state)
+        return state
 
     async def set_current_limit(self, amps: int, urgent: bool = False) -> bool:
         self._step_physics(datetime.now(UTC))

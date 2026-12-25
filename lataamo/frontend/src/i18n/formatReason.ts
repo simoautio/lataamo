@@ -110,6 +110,7 @@ export function formatStatusReason(
         return "Odotetaan laturin tilatietoa";
       case "unplugged":
         return "Irrotettu — kytke auto aloittaaksesi";
+      case "approval_required": return "Lataus odottaa lupaasi";
       case "mode_off":
         return "Lataus estetty (Pois-tila)";
       case "limit_soc_reached":
@@ -176,6 +177,7 @@ export function formatStatusReason(
       return "Waiting for the charger to report its status";
     case "unplugged":
       return "Disconnected — plug in vehicle to start";
+    case "approval_required": return "Waiting for charging approval";
     case "mode_off":
       return "Charging disabled (Off)";
     case "limit_soc_reached":

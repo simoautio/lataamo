@@ -29,6 +29,7 @@ import { PriceBreakdown } from "./PlanAheadChart";
 import { PlanPanel } from "./PlanPanel";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
+import { ChargingAccess } from "./ChargingAccess";
 import { SchedulePanel, SolarPanel } from "./ModePanels";
 import type { AppSettings, ChargeMode, LiveSnapshot, PricesResponse, TemporaryAction } from "../types/api";
 
@@ -226,6 +227,9 @@ export function LoadpointCard({
           </div>
         </div>
 
+        {!snapshot.shadow_mode && <ChargingAccess snapshot={snapshot}
+          admin={settings?.can_admin === true} onUpdated={onUpdated} />}
+
         <div className="mt-3 flex items-start gap-2.5">
           <span aria-hidden="true" className={`mt-2 size-2.5 shrink-0 rounded-full ${
             isFault ? "bg-rose-500" : isCharging ? "bg-emerald-500" :
@@ -307,7 +311,8 @@ export function LoadpointCard({
               {fi ? "Peruuta" : "Cancel"}
             </button>
           </div>
-        ) : !snapshot.shadow_mode && snapshot.charger.connected && snapshot.charger.vehicle_plugged &&
+        ) : !snapshot.shadow_mode && snapshot.access !== "locked" && snapshot.access !== "pending" &&
+          snapshot.charger.connected && snapshot.charger.vehicle_plugged &&
           snapshot.charger.status_known !== false && !isFault &&
           !["Available", "Faulted", "Unavailable"].includes(snapshot.charger.status) && (
           <div className="mt-2 grid auto-cols-fr grid-flow-col gap-1.5">

@@ -25,7 +25,6 @@ import { BatteryModal } from "./components/modals/BatteryModal";
 import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
 import { GuestPlanModal } from "./components/modals/GuestPlanModal";
 import { EnergyModal } from "./components/modals/EnergyModal";
-import { EventsModal } from "./components/modals/EventsModal";
 import { ForecastModal } from "./components/modals/ForecastModal";
 import { ModalShell } from "./components/modals/ModalShell";
 import { SavingsModal } from "./components/modals/SavingsModal";
@@ -33,6 +32,7 @@ import { useI18n } from "./i18n/I18nContext";
 import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
+const EventsModal = lazy(() => import("./components/modals/EventsModal").then(m => ({ default: m.EventsModal })));
 const SetupWizard = lazy(() => import("./components/SetupWizard").then(m => ({ default: m.SetupWizard })));
 const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
 
@@ -474,13 +474,15 @@ export default function App() {
         />
       )}
       {admin && modal === "events" && snapshot && (
-        <EventsModal
-          snapshot={snapshot}
-          settings={settings}
-          stale={stale}
-          notifications={live ? notifications : null}
-          onClose={() => setModal(null)}
-        />
+        <Suspense fallback={null}>
+          <EventsModal
+            snapshot={snapshot}
+            settings={settings}
+            stale={stale}
+            notifications={live ? notifications : null}
+            onClose={() => setModal(null)}
+          />
+        </Suspense>
       )}
     </div>
   );

@@ -3,6 +3,10 @@ import type { SensorHealth, SiteTelemetry } from "../types/api";
 type Message = [title: string, action: string];
 
 const messages: Record<string, { en: Message; fi: Message }> = {
+  locked_power: {
+    en: ["Power draw without approval", "Check the charger now. Verify local authentication and the pause command."],
+    fi: ["Laturi antaa virtaa ilman lupaa", "Tarkista laturi heti. Varmista tunnistautuminen ja pysäytyskomennon toiminta."],
+  },
   current_mismatch: {
     en: ["Current exceeds limit", "Compare measured and offered current. Check the last command in the charger log."],
     fi: ["Virta ylittää rajan", "Vertaa mitattua ja tarjottua virtaa. Tarkista viimeisin komento laturin lokista."],

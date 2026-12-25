@@ -46,7 +46,7 @@ export function EventsModal({
   const alertKeys = snapshot.alerts.map(a => a.code + a.since).join(",");
   useEffect(() => {
     void load();
-  }, [load, alertKeys]);
+  }, [load, alertKeys, snapshot.access, snapshot.connection_id]);
 
   const isAlert = (e: ControlEventRecord) =>
     e.event_type.startsWith("alert_") || (e.to_state === "fault" && !events.some(
@@ -164,6 +164,11 @@ export function EventsModal({
         ) : (
           <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
             {visible.map((ev) => {
+              const access = ev.event_type === "charging_access";
+              const labels: Record<string, string> = {
+                open: "Luvan vaatiminen poistettu", locked: "Lataus lukittu",
+                pending: "Odotetaan latauslupaa", approved: "Lataus sallittu tälle kytkennälle",
+              };
               const resolved = ev.event_type === "alert_resolved";
               const code = ev.metadata.alert_code;
               const state = resolved ? "vehicle_full" : code ? "fault" : ev.to_state;
@@ -176,7 +181,7 @@ export function EventsModal({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(state)}`}>
-                        {resolved ? (fi ? "Poistunut" : "Resolved")
+                        {access ? (fi ? "Lukitus" : "Charging access") : resolved ? (fi ? "Poistunut" : "Resolved")
                           : code ? (fi ? "Hälytys" : "Alert") : ev.to_state.replace(/_/g, " ")}
                       </span>
                       <span className="font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
@@ -190,7 +195,7 @@ export function EventsModal({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[var(--evcc-text)]">
-                      {typeof code === "string" ? alertMessage(code, fi)[0] : ev.reason}
+                      {access && fi ? labels[ev.to_state] : typeof code === "string" ? alertMessage(code, fi)[0] : ev.reason}
                     </p>
                   </div>
                 </div>

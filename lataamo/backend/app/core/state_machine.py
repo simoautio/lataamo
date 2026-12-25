@@ -128,6 +128,7 @@ class ControlStateMachine:
         current_price: PriceSlot | None = None,
         plan: ChargePlan | None = None,
         session_kwh: float = 0.0,
+        approved: bool = False,
     ) -> ControlDecision:
         prev_state = self.state
         min_a, _ = self._effective_limits(settings)
@@ -217,6 +218,14 @@ class ControlStateMachine:
         if not charger.status_known or not charger.vehicle_plugged or charger.status == ChargerHardwareStatus.AVAILABLE:
             self.reset_timers()
             return make_decision(ControlState.IDLE, 0, "No vehicle connected", "unplugged")
+
+        # No plan, low-SoC rule, temporary action or fallback current can override the gate.
+        if settings.smart.require_approval and not approved:
+            self.reset_timers()
+            return make_decision(
+                ControlState.CONNECTED_STANDBY, 0, "Charging approval required", "approval_required",
+                urgent=charger.offered_current_a > 0 or charger.power_w > 50,
+            )
 
         # 3. Mode = OFF always pauses immediately
         if mode == ChargeMode.OFF:

@@ -180,7 +180,8 @@ class Commands:
         )
         if target < max(config.min_current_a, vehicle.min_current_a or 0):
             target = 0
-        if target and (state.meter_stale or state.current_mismatch):
+        connection_id = h.access.connection_id
+        if target and (not h.permitted or state.meter_stale or state.current_mismatch):
             return False
         if target and not urgent and monotonic() < self.backoff_until:
             return False
@@ -227,7 +228,10 @@ class Commands:
             reduction = True
 
         def valid():
-            return generation == self.generation and (not target or (phase_allowed() and not h.check_meter()))
+            return generation == self.generation and (not target or (
+                h.permitted and phase_allowed() and not h.check_meter()
+                and (not h.settings.smart.require_approval or h.access.connection_id == connection_id)
+            ))
 
         async def apply():
             if not valid():
@@ -345,7 +349,7 @@ class Commands:
 
         async def operate():
             ok = await self.send(
-                "availability", h.availability_request(whole_station=whole_station)
+                "availability", h.availability_request(whole_station=whole_station), lambda: h.permitted
             )
             if not ok and self.last_result and self.last_result["status"] == "Rejected":
                 # Locked at the charger itself; asking again cannot help.

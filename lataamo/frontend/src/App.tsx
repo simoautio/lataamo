@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -82,11 +82,14 @@ export default function App() {
     applyTheme(theme);
   }, [theme]);
 
+  const dashboardRequest = useRef(0);
   const refreshAuxiliary = useCallback(() => {
+    const request = ++dashboardRequest.current;
     api.getPrices().then(setPrices).catch(() => {});
     api
       .getDashboard()
       .then((s) => {
+        if (request !== dashboardRequest.current) return;
         setSettings(s);
         try {
           if (s.site.theme && (s.can_admin || !window.localStorage.getItem("lataamo_theme"))) setTheme(s.site.theme);
@@ -101,12 +104,16 @@ export default function App() {
   }, [setLang]);
 
   useEffect(() => {
-    refreshAuxiliary();
     const timer = window.setInterval(() => {
       api.getPrices().then(setPrices).catch(() => {});
     }, 60_000);
     return () => window.clearInterval(timer);
-  }, [refreshAuxiliary]);
+  }, []);
+
+  const revision = snapshot?.settings_revision;
+  useEffect(() => {
+    refreshAuxiliary();
+  }, [revision, refreshAuxiliary]);
 
   const staleAfterMs = Math.max(30, 3 * (settings?.control.tick_interval_s ?? 5)) * 1000;
   const stale = snapshot !== null && ageMs > staleAfterMs;
@@ -347,10 +354,7 @@ export default function App() {
               prices={prices}
               snapshot={snapshot}
               settings={settings}
-              onUpdated={(next) => {
-                setSnapshot(next);
-                refreshAuxiliary();
-              }}
+              onUpdated={setSnapshot}
               onOpenPlanModal={() => setModal("plan")}
               onOpenSavingsModal={() => setModal("savings")}
             />
@@ -427,23 +431,19 @@ export default function App() {
       {modal === "plan" && settings && snapshot?.active_vehicle?.id === "guest" && (
         <GuestPlanModal
           settings={settings}
+          needsActivation={snapshot?.mode !== "smart"}
           prices={prices}
           onClose={() => setModal(null)}
-          onSaved={(next) => {
-            setSnapshot(next);
-            refreshAuxiliary();
-          }}
+          onSaved={setSnapshot}
         />
       )}
       {modal === "plan" && settings && snapshot?.active_vehicle?.id !== "guest" && (
         <ChargingPlanModal
           settings={settings}
+          needsActivation={snapshot?.mode !== "smart"}
           prices={prices}
           onClose={() => setModal(null)}
-          onSaved={(next) => {
-            setSnapshot(next);
-            refreshAuxiliary();
-          }}
+          onSaved={setSnapshot}
         />
       )}
       {modal === "energy" && snapshot && (

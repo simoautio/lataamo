@@ -18,6 +18,8 @@ class Select(LataamoEntity, SelectEntity):
             await self.coordinator.write(
                 "vehicle/limits", {"phases_configured": 0 if option == "auto" else int(option)}
             )
+        elif self.key == "temporary":
+            await self.coordinator.write("temporary", {"action": option})
         elif self.key == "active_vehicle":
             await self.coordinator.write("vehicle/select", {"vehicle_id": option})
         else:

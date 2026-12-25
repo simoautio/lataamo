@@ -150,3 +150,70 @@ def test_no_overlapping_history_uses_the_original_schedule():
     assert result.margin_reduced and not result.deadline_warning
     assert result.next_planned_start == NOW.replace(minute=15)
     assert sum(result.energy_by_slot.values()) == pytest.approx(1.8)
+
+
+def test_auto_margin_only_pays_for_affordable_time():
+    cfg = config()
+    cfg.smart.planner_auto_margin = True
+    cfg.smart.planner_strategy = PlanStrategy.CHEAPEST
+    cfg.smart.planner_departure_time = "07:00"
+    cfg.smart.planner_target_value = 80
+    cfg.get_active_vehicle().capacity_kwh = 64
+    cfg.smart.charging_efficiency = 0.9
+    start = NOW.replace(hour=22)
+    for earlier, expected in [(8.4, 60), (30, 0)]:
+        prices = _make_slots(start, [30] * 20 + [earlier] * 8 + [8] * 8)
+        result = compute_charge_plan(start, cfg, prices, 0, 50, 3)
+        assert result.auto_margin and result.departure_margin_min == expected
+        assert result.margin_extra_cost <= 0.05 and not result.deadline_warning
+
+
+def test_repeating_plan_matches_vehicle():
+    cfg = config()
+    cfg.smart.planner_enabled = False
+    cfg.smart.repeating_plans = [RepeatingPlan(id="a", vehicle_id="other")]
+    assert plan(cfg).departure_at is None
+    cfg.smart.active_vehicle_id = "other"
+    assert plan(cfg).source_plan_id == "a"
+
+
+def test_overlapping_schedule_crosses_week_and_dst():
+    from app.core.models import ChargingWindow
+    from app.core.schedule import schedule_state
+
+    windows = [
+        ChargingWindow(weekdays=[6], start="23:00", end="07:00"),
+        ChargingWindow(weekdays=[0], start="06:00", end="08:00"),
+    ]
+    assert schedule_state(NOW, windows, "UTC") == (True, NOW.replace(hour=8))
+    spring = datetime(2026, 3, 29, 0, 59, tzinfo=UTC)
+    skipped = [ChargingWindow(weekdays=[6], start="03:10", end="03:50")]
+    assert schedule_state(spring, skipped, "Europe/Helsinki") == (
+        False, datetime(2026, 4, 5, 0, 10, tzinfo=UTC)
+    )
+
+
+def test_auto_margin_recovers_when_car_draws_less_than_configured():
+    cfg = config()
+    cfg.smart.planner_departure_time = "07:00"
+    cfg.smart.planner_target_value = 80
+    cfg.get_active_vehicle().capacity_kwh = 64
+    cfg.smart.charging_efficiency = 0.9
+    start = NOW.replace(hour=22)
+    prices = _make_slots(start, [20] * 20 + [8.4] * 8 + [8] * 8)
+
+    def simulate(auto):
+        cfg.smart.planner_auto_margin = auto
+        soc = 50
+        for minute in range(9 * 60):
+            now = start + timedelta(minutes=minute)
+            result = compute_charge_plan(now, cfg, prices, 0, soc, 3)
+            amps = result.amps_by_slot.get(prices[minute // 15].slot_start, 0)
+            soc += min(8, amps * 0.69) / 60 * 0.9 / 64 * 100
+            if soc >= 80:
+                return now + timedelta(minutes=1), soc
+        return None, soc
+
+    assert simulate(False) == (None, pytest.approx(72.5))
+    finish, soc = simulate(True)
+    assert finish <= NOW.replace(day=15, minute=25) and soc >= 80

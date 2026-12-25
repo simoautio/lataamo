@@ -11,7 +11,7 @@ from zoneinfo import ZoneInfo
 
 import aiomqtt
 
-from app.core.models import AppSettings, ChargeMode, LiveSnapshot
+from app.core.models import AppSettings, ChargeMode, LiveSnapshot, TemporaryAction
 
 logger = logging.getLogger(__name__)
 
@@ -47,6 +47,15 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
 
     entries: list[tuple[str, dict[str, Any]]] = [
         # Controls
+        (
+            f"{prefix}/select/lataamo/temporary/config",
+            {
+                **common("temporary", "Temporary charging"),
+                "options": [a.value for a in TemporaryAction],
+                "value_template": "{{ value_json.temporary }}",
+                "command_topic": f"{base}/set/temporary",
+            },
+        ),
         (
             f"{prefix}/select/lataamo/mode/config",
             {
@@ -412,6 +421,7 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
     )
     return {
         "mode": snapshot.mode.value,
+        "temporary": snapshot.temporary.action.value if snapshot.temporary else "cancel",
         "control_state": snapshot.control_state.value,
         "charger_status": snapshot.charger.status.value,
         "vehicle_connected": snapshot.charger.vehicle_plugged,
@@ -456,7 +466,10 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
         "savings_30d_eur": round(float(d30.get("estimated_savings", 0.0)), 2),
         "solar_share_30d_pct": round(float(d30.get("solar_share_pct", 0.0)), 1),
         "next_planned_start": (
-            snapshot.plan.next_planned_start.isoformat()
+            snapshot.schedule_transition_at.isoformat()
+            if snapshot.mode == ChargeMode.SCHEDULE and not snapshot.schedule_active
+            and snapshot.schedule_transition_at
+            else snapshot.plan.next_planned_start.isoformat()
             if snapshot.plan and snapshot.plan.next_planned_start
             else "none"
         ),
@@ -521,6 +534,8 @@ class MqttBridge:
         try:
             if subtopic == "mode":
                 await controller.set_mode(ChargeMode(val.lower()))
+            elif subtopic == "temporary":
+                await controller.set_temporary(TemporaryAction(val.lower()))
             elif subtopic == "planner_enabled":
                 await controller.update_planner(planner_enabled=val.upper() in ("ON", "TRUE", "1"))
             elif subtopic == "planner_target_value":
@@ -595,6 +610,8 @@ class MqttBridge:
                         prefix = f"{base}/set/"
                         if topic_str.startswith(prefix):
                             sub = topic_str[len(prefix) :]
+                            if sub == "temporary" and msg.retain:
+                                continue
                             text = (
                                 msg.payload.decode("utf-8", errors="ignore")
                                 if isinstance(msg.payload, (bytes, bytearray))

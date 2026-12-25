@@ -320,7 +320,9 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert keys[-1] not in result.text
             assert "supervisor-only" not in result.text
             data = result.json()
-            assert len(data["entities"]) == 34
+            assert len(data["entities"]) == 35
+            assert data["entities"]["temporary"]["options"] == ["cancel", "charge_30", "charge_60", "pause_30"]
+            assert client.post("/api/temporary", json={"action": "cancel"}).status_code == 200
             assert data["entities"]["charging_problem"]["device_class"] == "problem"
             assert data["state"]["primary_alert"] == "none"
             assert data["entities"].keys() <= data["state"].keys()
@@ -385,6 +387,11 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
             assert ws.receive_json()["ocpp_diagnostics"] == {}
         assert client.post("/api/mode", json={"mode": "schedule"}).json()["mode"] == "schedule"
         assert client.put("/api/schedule", json={"windows": []}).status_code == 200
+        other = [{"start": "12:00", "end": "13:00", "weekdays": [0]}]
+        assert client.put("/api/schedule", json={"windows": [], "previous": other}).status_code == 409
+        assert client.post("/api/planner", json={"expected_revision": dashboard["settings_revision"]}).status_code == 409
+        assert client.post("/api/temporary", json={"action": "cancel"}).status_code == 200
+        assert client.post("/api/temporary", json={"action": "other"}).status_code == 422
         assert client.post("/api/planner", json={"planner_target_value": 75}).status_code == 200
         assert client.patch("/api/vehicle/limits", json={"limit_soc_pct": 70}).status_code == 200
         for path in ["settings", "settings/export.json", "logs", "diagnostics/report", "home-assistant"]:
@@ -397,6 +404,7 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
             assert client.patch("/api/vehicle/limits", json={key: 1, "limit_soc_pct": 65}).status_code == 403
         client.headers["X-Remote-User-Groups"] = "system-read-only"
         assert client.post("/api/mode", json={"mode": "now"}).status_code == 403
+        assert client.post("/api/temporary", json={"action": "charge_30"}).status_code == 403
         assert client.get("/api/prices").status_code == 200
         del client.headers["X-Remote-User-Groups"]
         assert client.get("/api/settings").status_code == 403
@@ -408,6 +416,7 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
         assert client.patch("/api/vehicle/limits", json={"max_current_a": 13}).status_code == 200
         del client.headers["X-Remote-User-Id"]
         assert client.post("/api/mode", json={"mode": "now"}).status_code == 403
+        assert client.post("/api/temporary", json={"action": "charge_30"}).status_code == 403
         assert client.get("/api/settings").status_code == 403
         monkeypatch.delenv("SUPERVISOR_TOKEN")
 

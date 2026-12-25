@@ -914,6 +914,7 @@ async def test_alert_lifecycle_and_automation_sensors(controller):
     from app.integrations.mqtt_bridge import build_state_payload
 
     c = controller
+    c.settings.smart.planner_departure_time = "10:00"  # No imminent unplug reminder on recovery.
     c.settings.charger.driver = ChargerDriverType.OCPP
     c.settings.tariff.price_source = "fixed"
     driver = c.ocpp_driver = AsyncMock()
@@ -1049,3 +1050,90 @@ async def test_missed_quarter_moves_energy_to_next_slot_and_preserves_original(c
     assert second.schedule_change == "later"
     assert second.active_session.forecast == first.active_session.forecast
     assert second.plan.estimated_finish_at == first.plan.estimated_finish_at + timedelta(minutes=15)
+
+
+async def test_temporary_action_restores_saved_mode_and_cancels_on_disconnect(controller):
+    c = controller
+    await c.set_mode(ChargeMode.OFF)
+    await c.set_temporary("charge_30")
+    live = await c.run_once()
+    assert live.mode == ChargeMode.NOW and live.target_current_a > 0
+    assert live.temporary.return_mode == c.settings.smart.active_mode == ChargeMode.OFF
+    c.clock.advance(1800)
+    live = await c.run_once()
+    assert live.mode == ChargeMode.OFF and live.target_current_a == 0 and live.temporary is None
+    await c.set_mode(ChargeMode.NOW)
+    await c.set_temporary("pause_30")
+    assert (await c.run_once()).target_current_a == 0
+    await c.set_mode(ChargeMode.NOW)
+    assert (await c.run_once()).temporary is None
+    await c.set_temporary("charge_60")
+    c.mock_driver.set_plugged(False)
+    assert (await c.run_once()).temporary is None
+
+
+async def test_departure_watch_and_explicit_activation(controller):
+    c = controller
+    await c.set_mode(ChargeMode.OFF)
+    await c.update_planner(planner_enabled=True, auto_margin=True)
+    assert "departure_off" in {a.code for a in (await c.run_once()).alerts}
+    await c.set_temporary("charge_30")
+    await c.update_planner(activate_smart=True)
+    live = await c.run_once()
+    assert live.mode == ChargeMode.SMART and live.temporary is None
+    assert live.plan.auto_margin
+    c.mock_driver.set_plugged(False)
+    assert "departure_unplugged" in {a.code for a in (await c.run_once()).alerts}
+
+
+async def test_temporary_respects_limits_and_resumes_timer(controller):
+    from fastapi import HTTPException
+
+    from app.core.models import ChargingWindow
+    from app.integrations.mqtt_bridge import build_state_payload
+
+    c = controller
+    await c.set_mode(ChargeMode.SCHEDULE)
+    await c.set_schedule([ChargingWindow(weekdays=[5], start="10:00", end="12:00")], [])
+    c.mock_driver.set_soc(95)
+    await c.set_temporary("charge_60")
+    assert (await c.run_once()).target_current_a == 0
+    c.mock_driver.set_soc(50)
+    await c.update_vehicle_limits(max_current_a=10)
+    live = await c.run_once()
+    assert live.target_current_a == 10
+    assert build_state_payload(live, c.settings)["temporary"] == "charge_60"
+    await c.set_temporary("cancel")
+    live = await c.run_once()
+    assert live.mode == ChargeMode.SCHEDULE and live.target_current_a == 0
+    assert live.schedule_transition_at == NOW.replace(hour=10, minute=0)
+    assert build_state_payload(live, c.settings)["next_planned_start"] == live.schedule_transition_at.isoformat()
+    c.settings.smart.shadow_mode = True
+    with pytest.raises(HTTPException):
+        await c.set_temporary("charge_30")
+    c.settings.smart.shadow_mode = False
+    c.mock_driver.set_plugged(False)
+    with pytest.raises(HTTPException):
+        await c.set_temporary("charge_30")
+
+
+async def test_departure_watch_checks_limits_and_known_connection(controller):
+    from app.core.diagnostics import departure_risk
+
+    c = controller
+    c.settings.smart.planner_target_type = PlannerTargetType.SOC
+    c.settings.smart.planner_target_value = 80
+    snap = await c.run_once()
+    snap.telemetry.vehicle_target_soc_pct = 70
+    assert departure_risk(snap) == "departure_limit"
+    snap.charger.vehicle_plugged = False
+    snap.charger.status_known = False
+    assert departure_risk(snap) is None
+    snap.charger.status_known = True
+    snap.charger.status = ChargerHardwareStatus.AVAILABLE
+    snap.plan.latest_start = NOW + timedelta(hours=2)
+    assert departure_risk(snap) is None
+    snap.plan.latest_start = NOW + timedelta(minutes=15)
+    assert departure_risk(snap) == "departure_unplugged"
+    snap.shadow_mode = True
+    assert departure_risk(snap) is None

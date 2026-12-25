@@ -50,9 +50,13 @@ Update the Lataamo app and the HACS integration together. Restart Home Assistant
 
 The status at the top explains what the charger is doing. **Simulation mode** means the mock charger is selected. In **Shadow mode**, Lataamo observes your equipment and calculates what it would do without sending commands.
 
-Use **Set schedule** to choose a target and departure. Select **Smart** to follow the plan. Off and Now show a preview. Timer and Solar keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
+When plugged in, choose **Charge 30 min**, **Charge 1 h** or **Pause 30 min** below the mode buttons. Only actions that change the current mode appear. The countdown runs in wall-clock time, including time spent waiting for the car. A temporary charge uses **Now** with the normal car and charger limits. It can draw grid power outside scheduled hours. When the countdown ends or you tap **Cancel**, the saved mode resumes. Charging may continue if that mode calls for it.
 
-**Timer** replaces Min+PV. Select **Add time**, choose the start days, set start and end times and save. Add separate windows for different days or several windows on the same day. Friday 22:00–06:00 ends on Saturday morning. Times use the site time zone. The charger uses the maximum allowed current during the selected windows, subject to normal charge limits and meter protection. An empty schedule pauses charging. Saved Min+PV modes switch to Off on upgrade.
+Selecting a mode ends the temporary action. Changing car or charger, losing the charger connection, unplugging or restarting Lataamo also clears it. The saved mode stays in effect when control resumes. Use **Off** for a persistent pause. Home Assistant and MQTT expose **Temporary charging** with options `charge_30`, `charge_60`, `pause_30` and `cancel`. The latter also means no action is running. Send MQTT commands without retention to `<base>/set/temporary`.
+
+Use **Set schedule** to choose a target and departure. **Save and activate Smart** enables the plan and switches modes in one step. If Smart is already selected, enable the plan and use **Save Plan**. Saving alone keeps the current mode. **Save draft** keeps the values but disables the one-time goal. Off and Now show a preview. Timer and Solar keep the vehicle's normal charge limit. Open **Plan details** to see how much energy should come from the grid and solar. When the car is plugged in, the same panel shows the charging windows.
+
+**Timer** replaces Min+PV. Select **Add time**, choose the start days, set start and end times and save. Add separate windows for different days or several windows on the same day. Friday 22:00–06:00 ends on Saturday morning. The dashboard shows the next start or end, combining overlapping times. Other household members see changes automatically. If two people edit the same schedule, cancel the outdated draft and reopen it before saving. Times use the site time zone. The charger uses the maximum allowed current during the selected windows, subject to normal charge limits and meter protection. An empty schedule pauses charging. Saved Min+PV modes switch to Off on upgrade.
 
 **Solar** follows measured surplus after household consumption. It requires a working net grid meter or both import and export readings. It waits for the start delay, then uses whole amps up to the configured maximum. If surplus cannot cover the minimum, it requests a pause immediately. Actual power can lag meter readings and commands. Grid top-up, battery boost and minimum state of charge cannot force Solar to start. A selling suggestion compares current export revenue with the cheapest known consecutive four quarters of all-in purchase prices in the next 24 hours. It never changes charging.
 
@@ -74,7 +78,7 @@ Open **Vehicle costs and comparison** for per-car totals. The cost per 100 km es
 
 When an OCPP charger acknowledges a positive limit but remains in SuspendedEVSE, the dashboard shows the wait time. After three minutes Lataamo warns and can repeat the same limit once for an active transaction with a fresh zero-current report. This does not start a second transaction. After reconnecting, Lataamo still requires fresh meter data before resuming.
 
-Enable **Settings → Connections → Notify Home Assistant if charging may miss departure** for a persistent notification if a plugged-in Smart plan cannot meet its deadline. This is off by default and disabled in simulation and shadow mode.
+Enable **Settings → Connections → Notify Home Assistant if charging may miss departure** for persistent notifications. This is off by default and disabled in simulation and shadow mode. The departure watch warns if a saved plan is still in Off or the vehicle is unplugged within 30 minutes of the latest feasible start. If that time is unknown it uses the final hour before departure. In Smart it also checks the car’s reported target, a charger waiting for power, a shortfall or a risk based on past charging power. Temporary actions suspend these reminders. The app shows warnings even when Home Assistant notifications are off.
 
 Open **Activity & Alerts** from the bell or the phone's **More** menu. When an alert appears on the dashboard, choose **View diagnostics** to see all active issues, suggested checks and start times. **Alerts** in the history shows when issues appeared and cleared, including changes between two faults. Each active issue keeps its start time while the controller runs. Restarting the controller starts a new observation period.
 
@@ -97,7 +101,7 @@ Lataamo reads the cable state from OCPP or a configured Home Assistant charger s
 
 ## Comparing departure plans
 
-Select a saved car, open **Set schedule** or **Edit plan** and choose a target and departure. **Compare plans** uses the same prices, solar forecast, battery level and available power for every row. Select a row to preview its charging windows. To use it, enable the one-time plan, save and select **Smart**. Weekly plans offer the same strategies.
+Select a saved car, open **Set schedule** or **Edit plan** and choose a target and departure. **Compare plans** uses the same prices, solar forecast, battery level and available power for every row. Select a row to preview its charging windows. To use it, enable the one-time plan, save and select **Smart**. Weekly plans offer the same strategies. New repeating plans default to the selected car. Choose **All saved cars** to share a weekly plan. Existing weekly plans still apply to all saved cars. Guest has its own hours-based plan. The earliest applicable departure wins.
 
 | Strategy | How it schedules charging |
 | --- | --- |
@@ -110,6 +114,8 @@ Select a saved car, open **Set schedule** or **Edit plan** and choose a target a
 If the target cannot be reached, the last column shows the missing energy. Prices for unpublished intervals are estimates. Solar first works best with a production forecast. Without a forecast, Lataamo can still use measured surplus now.
 
 Use **Departure buffer** to aim for an earlier finish. For example, a 30-minute buffer on a 07:00 departure asks the planner to finish by 06:30. If charging needs until 06:50, the planner uses 20 minutes of the buffer and shows 10 minutes left. If the target is still out of reach at 07:00, the plan shows the expected shortfall. Preheating and plan expiry stay tied to 07:00.
+
+With **Cheapest**, select **Automatic** to compare 60, 45, 30 and 15 minutes against the same plan with zero buffer. Lataamo takes the longest affordable option and falls back to zero if necessary. It aims to spend at most five cents extra on the remaining charge at each recalculation. The estimate can change with prices, solar production and actual power. The final bill can differ. The dashboard shows the time available and the estimated extra cost.
 
 The buffer defaults to **Off**. Choose up to 120 minutes separately for a one-time plan and each repeating plan. Both percentage and kWh goals support a buffer. Guest plans keep their original hours-based schedule.
 

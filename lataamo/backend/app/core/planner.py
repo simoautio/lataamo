@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, time, timedelta
 from zoneinfo import ZoneInfo
 
@@ -38,6 +38,7 @@ class _ResolvedGoal:
     source_plan_id: str | None
     precondition_min: int = 0
     departure_margin_min: int = 0
+    auto_margin: bool = False
 
 
 def floor_to_slot(dt: datetime) -> datetime:
@@ -120,10 +121,13 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
                     source_plan_id=None,
                     precondition_min=smart.planner_precondition_min,
                     departure_margin_min=smart.planner_departure_margin_min,
+                    auto_margin=smart.planner_auto_margin,
                 )
             )
 
     for rp in smart.repeating_plans:
+        if rp.vehicle_id and rp.vehicle_id != smart.active_vehicle_id:
+            continue
         dep = _next_repeating_departure(rp, now_utc, tz_name)
         if dep is not None and dep > now_utc:
             goals.append(
@@ -135,6 +139,7 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
                     source_plan_id=rp.id,
                     precondition_min=rp.precondition_min,
                     departure_margin_min=rp.departure_margin_min,
+                    auto_margin=rp.auto_margin,
                 )
             )
 
@@ -328,6 +333,45 @@ def compute_charge_plan(
     if goal is None:
         return ChargePlan(generated_at=now_utc, message="Departure planner disabled")
 
+    def calculate(minutes: int) -> ChargePlan:
+        return _build_plan(
+            replace(goal, departure_margin_min=minutes), now_utc, settings, price_slots,
+            session_kwh_charged, vehicle_soc_pct, active_phases, solar_forecast_w_by_slot,
+            house_by_slot, current_limit_a, actual_surplus_w, calibrated, power_bands,
+        )
+
+    if not goal.auto_margin or goal.strategy != PlanStrategy.CHEAPEST:
+        return calculate(goal.departure_margin_min)
+
+    # Compare identical inputs on each replan. The budget applies to the remaining energy.
+    base = calculate(0)
+    base.auto_margin = True
+    if base.target_kwh_remaining > 0 and not base.deadline_warning:
+        for minutes in (60, 45, 30, 15):
+            candidate = calculate(minutes)
+            extra = round(candidate.estimated_cost - base.estimated_cost, 3)
+            if extra <= 0.05 and not candidate.deadline_warning:
+                candidate.auto_margin = True
+                candidate.margin_extra_cost = max(0, extra)
+                return candidate
+    return base
+
+
+def _build_plan(
+    goal: _ResolvedGoal,
+    now_utc: datetime,
+    settings: AppSettings,
+    price_slots: list[PriceSlot],
+    session_kwh_charged: float,
+    vehicle_soc_pct: float | None,
+    active_phases: int,
+    solar_forecast_w_by_slot: dict[datetime, float] | None,
+    house_by_slot: dict[datetime, float] | None,
+    current_limit_a: int | None,
+    actual_surplus_w: float | None,
+    calibrated: bool,
+    power_bands: list[PowerBand] | None,
+) -> ChargePlan:
     smart = settings.smart
     vehicle = settings.get_active_vehicle()
     battery_capacity_kwh = vehicle.capacity_kwh or smart.vehicle_battery_kwh

@@ -127,7 +127,7 @@ export function formatStatusReason(
       case "charging_precondition":
         return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
       case "charging_now":
-        return `Pikalataus käynnissä • ${p.amps ?? 0} A`;
+        return `Ladataan heti • ${p.amps ?? 0} A`;
       case "charging_schedule": return `Ajastettu lataus • ${p.amps ?? 0} A`;
       case "standby_schedule": return `Odotetaan seuraavaa latausaikaa`;
       case "schedule_empty": return `Lisää latausaika aloittaaksesi`;
@@ -193,7 +193,7 @@ export function formatStatusReason(
     case "charging_precondition":
       return `Preconditioning before departure (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
     case "charging_now":
-      return `Fast charging • ${p.amps ?? 0} A`;
+      return `Charging now • ${p.amps ?? 0} A`;
     case "charging_schedule": return `Scheduled charging • ${p.amps ?? 0} A`;
     case "standby_schedule": return `Waiting for next charging window`;
     case "schedule_empty": return `Add a charging window to start`;

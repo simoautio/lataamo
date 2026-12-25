@@ -19,6 +19,7 @@ from app.core.models import (
     PlanPreview,
     PlanStrategy,
     RepeatingPlan,
+    TemporaryAction,
 )
 from app.core.planner import floor_to_slot
 from app.core.replay import replay
@@ -27,7 +28,12 @@ from app.integrations.mqtt_bridge import build_discovery_payloads, build_state_p
 router = APIRouter(prefix="/api", tags=["status"])
 
 
+class TemporaryRequest(BaseModel):
+    action: TemporaryAction
+
+
 class ScheduleRequest(BaseModel):
+    previous: list[ChargingWindow] | None = Field(default=None, max_length=28)
     windows: list[ChargingWindow] = Field(max_length=28)
 
 
@@ -58,6 +64,9 @@ class BatteryBoostRequest(BaseModel):
 
 
 class PlannerUpdateRequest(BaseModel):
+    activate_smart: bool = False
+    expected_revision: str | None = None
+    planner_auto_margin: bool | None = None
     planner_enabled: bool | None = None
     planner_target_type: PlannerTargetType | None = None
     planner_target_value: float | None = None
@@ -73,6 +82,7 @@ class PlannerUpdateRequest(BaseModel):
 
 
 class PlannerPreviewRequest(BaseModel):
+    auto_margin: bool | None = None
     target_type: PlannerTargetType = PlannerTargetType.SOC
     target_value: float = 80.0
     departure_time: str = "07:00"
@@ -113,7 +123,7 @@ async def health(request: Request) -> JSONResponse:
 
 @router.get("/dashboard")
 async def dashboard(request: Request) -> dict:
-    return dashboard_settings(request)
+    return {**dashboard_settings(request), "settings_revision": request.app.state.controller.settings_revision}
 
 
 @router.get("/status", response_model=LiveSnapshot)
@@ -141,9 +151,14 @@ async def home_assistant(request: Request) -> dict:
 @router.put("/schedule", response_model=LiveSnapshot)
 async def set_schedule(body: ScheduleRequest, request: Request) -> LiveSnapshot:
     controller = request.app.state.controller
-    updated = controller.settings.model_copy(deep=True)
-    updated.smart.schedule = body.windows
-    await controller.update_settings(updated)
+    await controller.set_schedule(body.windows, body.previous)
+    return visible_snapshot(request, await controller.run_once())
+
+
+@router.post("/temporary", response_model=LiveSnapshot)
+async def set_temporary(body: TemporaryRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    await controller.set_temporary(body.action)
     return visible_snapshot(request, await controller.run_once())
 
 
@@ -202,6 +217,9 @@ async def update_planner(body: PlannerUpdateRequest, request: Request) -> LiveSn
     controller = request.app.state.controller
     await controller.update_planner(
         planner_enabled=body.planner_enabled,
+        auto_margin=body.planner_auto_margin,
+        activate_smart=body.activate_smart,
+        expected_revision=body.expected_revision,
         target_type=body.planner_target_type,
         target_value=body.planner_target_value,
         departure_time=body.planner_departure_time,
@@ -228,6 +246,7 @@ async def preview_planner(body: PlannerPreviewRequest, request: Request) -> Plan
         solar_forecast_enabled=body.solar_forecast_enabled,
         precondition_min=body.precondition_min,
         departure_margin_min=body.departure_margin_min,
+        auto_margin=body.auto_margin,
     )
 
 

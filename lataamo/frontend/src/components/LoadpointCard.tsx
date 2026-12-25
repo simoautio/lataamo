@@ -30,7 +30,7 @@ import { PlanPanel } from "./PlanPanel";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
 import { SchedulePanel, SolarPanel } from "./ModePanels";
-import type { AppSettings, ChargeMode, LiveSnapshot, PricesResponse } from "../types/api";
+import type { AppSettings, ChargeMode, LiveSnapshot, PricesResponse, TemporaryAction } from "../types/api";
 
 export function LoadpointCard({
   snapshot,
@@ -80,8 +80,28 @@ export function LoadpointCard({
     { id: "now", label: t.modes.now, icon: Zap },
   ];
 
+  const [quickError, setQuickError] = useState(false);
+  const quick = async (action: TemporaryAction) => {
+    setBusy(true);
+    setQuickError(false);
+    try { onUpdated(await api.setTemporary(action)); }
+    catch { setQuickError(true); }
+    finally { setBusy(false); }
+  };
+  const temporary = snapshot.temporary;
+  const savedMode = temporary?.return_mode ?? snapshot.mode;
+  const minutes = temporary ? Math.ceil(Math.max(0,
+    Date.parse(temporary.until) - Date.parse(snapshot.timestamp)) / 60000) : 0;
+  const quickActions: [TemporaryAction, string][] = [
+    ["charge_30", fi ? "Lataa 30 min" : "Charge 30 min"],
+    ["charge_60", fi ? "Lataa 1 h" : "Charge 1 h"],
+    ["pause_30", fi ? "Tauko 30 min" : "Pause 30 min"],
+  ];
+  const quickClass = "evcc-inset min-h-10 rounded-xl px-2 text-xs font-medium hover:text-emerald-600 dark:hover:text-emerald-300 disabled:opacity-50";
+
   const handleMode = async (mode: ChargeMode) => {
     setBusy(true);
+    setQuickError(false);
     try {
       onUpdated(await api.setMode(mode));
     } finally {
@@ -248,17 +268,6 @@ export function LoadpointCard({
           </div>
         )}
 
-        {snapshot.mode === "schedule" ? (
-          settings && <SchedulePanel windows={settings.smart.schedule ?? []} zone={timeZone} onUpdated={onUpdated} />
-        ) : snapshot.mode === "pv" ? (
-          settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
-        ) : <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />}
-
-        {/* Interactive VehicleSoC Battery Bar */}
-        <div className="mt-4 sm:mt-5">
-          <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
-        </div>
-
         {/* 5-Mode Tactile Segmented Control */}
         <div className="evcc-inset mt-4 grid grid-cols-5 gap-0.5 rounded-2xl p-1 sm:gap-1">
           {modes.map((m) => {
@@ -286,6 +295,44 @@ export function LoadpointCard({
               </button>
             );
           })}
+        </div>
+
+        {temporary ? (
+          <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-sky-500/10 p-2 text-sm" role="status">
+            <div className="px-1">
+              <strong>{temporary.action === "pause_30" ? (fi ? "Tauko" : "Paused") : (fi ? "Tilapäinen lataus" : "Temporary charge")} · {minutes} min</strong>
+              <p className="text-xs">{fi ? "Sen jälkeen" : "Then"} · {t.modes[temporary.return_mode]}</p>
+            </div>
+            <button type="button" className={quickClass} disabled={busy} onClick={() => quick("cancel")}>
+              {fi ? "Peruuta" : "Cancel"}
+            </button>
+          </div>
+        ) : !snapshot.shadow_mode && snapshot.charger.connected && snapshot.charger.vehicle_plugged &&
+          snapshot.charger.status_known !== false && !isFault &&
+          !["Available", "Faulted", "Unavailable"].includes(snapshot.charger.status) && (
+          <div className="mt-2 grid auto-cols-fr grid-flow-col gap-1.5">
+            {quickActions.filter(([action]) => action === "pause_30" ? snapshot.mode !== "off" : snapshot.mode !== "now")
+              .map(([action, label]) => (
+                <button key={action} type="button" disabled={busy} className={quickClass}
+                  onClick={() => quick(action)}>{label}</button>
+              ))}
+          </div>
+        )}
+        {quickError && <p role="alert" className="mt-2 text-xs">{fi
+          ? "Komento epäonnistui. Tarkista auton ja laturin yhteys."
+          : "Command failed. Check the car and charger connection."}</p>}
+
+        {savedMode === "schedule" ? (
+          settings && <SchedulePanel windows={snapshot.schedule ?? settings.smart.schedule ?? []}
+            active={snapshot.schedule_active} transition={snapshot.schedule_transition_at}
+            zone={timeZone} onUpdated={onUpdated} />
+        ) : savedMode === "pv" ? (
+          settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
+        ) : <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />}
+
+        {/* Interactive VehicleSoC Battery Bar */}
+        <div className="mt-4 sm:mt-5">
+          <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
         </div>
 
         {/* Live charging indicator: power now and the price per kWh right now */}

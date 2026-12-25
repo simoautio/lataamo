@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.21.0";
+const CARD_VERSION = "0.22.0";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -37,6 +37,7 @@ const SUFFIX_HINTS = {
   session_solar_share_pct: { domain: "sensor", suffixes: ["_session_solar_share", "_session_solar_share_pct"] },
   session_cost_eur: { domain: "sensor", suffixes: ["_session_cost", "_session_cost_eur"] },
   session_savings_eur: { domain: "sensor", suffixes: ["_session_estimated_savings", "_session_savings_eur"] },
+  temporary: { domain: "select", suffixes: ["_temporary_charging", "_temporary"] },
   next_planned_start: { domain: "sensor", suffixes: ["_next_planned_charge", "_next_planned_start"] },
   vehicle_soc_pct: { domain: "sensor", suffixes: ["_vehicle_soc", "_vehicle_soc_pct"] },
   solar_power_w: { domain: "sensor", suffixes: ["_solar_power", "_solar_power_w"] },
@@ -424,6 +425,21 @@ const CARD_STYLES = `
     border-radius: 12px;
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
   }
+  .temporary {
+    display: flex;
+    gap: 5px;
+  }
+  .temporary button {
+    flex: 1;
+    color: var(--primary-text-color);
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+    font: inherit;
+    font-size: 12px;
+    padding: 10px 4px;
+    border-radius: 9px;
+    border: 0;
+    cursor: pointer;
+  }
   .mode-btn {
     appearance: none;
     border: 1px solid transparent;
@@ -794,7 +810,17 @@ export class LataamoCard extends HTMLElement {
     const sessionCost = numVal(st("session_cost_eur"), null);
     const costUnit = st("session_cost_eur")?.attributes?.unit_of_measurement || "€";
     const solarW = numVal(st("solar_power_w"), null);
-    const nextStart = showDeparture ? formatClock(strVal(st("next_planned_start"), ""), locale) : "";
+    const temporary = strVal(st("temporary"), "");
+    const actions = lang === "fi"
+      ? {charge_30: "Lataa 30 min", charge_60: "Lataa 1 h", pause_30: "Tauko 30 min"}
+      : {charge_30: "Charge 30 min", charge_60: "Charge 1 h", pause_30: "Pause 30 min"};
+    const quick = temporary === "cancel" && isConnected && controlState !== "fault"
+      ? Object.entries(actions)
+        .filter(([id]) => id === "pause_30" ? mode !== "off" : mode !== "now")
+        .map(([id, label]) => `<button data-quick="${id}">${label}</button>`).join("")
+      : Object.hasOwn(actions, temporary)
+        ? `<button data-quick="cancel">${actions[temporary]} · ${lang === "fi" ? "Peruuta" : "Cancel"}</button>` : "";
+    const nextStart = mode !== "pv" ? formatClock(strVal(st("next_planned_start"), ""), locale) : "";
     const plannerOn = showDeparture && st("planner_enabled")?.state === "on";
     const departureTime = strVal(st("planner_departure_time"), "07:00");
     const plannerTarget = numVal(st("planner_target_value"), 80);
@@ -846,7 +872,7 @@ export class LataamoCard extends HTMLElement {
     } else if (controlState === "vehicle_full") {
       subtitle = t.vehicleFullSub;
     } else if (mode === "schedule") {
-      subtitle = t.waitingSchedule;
+      subtitle = nextStart ? t.waitingNext(nextStart) : t.waitingSchedule;
     } else if (mode === "pv") {
       subtitle = lang === "fi" ? "Odottaa aurinkoylijäämää" : "Waiting for solar surplus";
     } else if (nextStart) {
@@ -1092,6 +1118,7 @@ export class LataamoCard extends HTMLElement {
             ${modeButtonsHtml}
           </div>
 
+          ${quick ? `<div class="temporary">${quick}</div>` : ""}
           ${metricsHtml}
           ${footerHtml}
           ${drawerHtml}
@@ -1102,6 +1129,12 @@ export class LataamoCard extends HTMLElement {
     // Bind events
     root.querySelectorAll(".mode-btn").forEach((btn) => {
       btn.addEventListener("click", () => this._selectMode(btn.dataset.mode, ids.mode));
+    });
+
+    root.querySelectorAll("[data-quick]").forEach((btn) => {
+      btn.addEventListener("click", () => this._call("select", "select_option", {
+        entity_id: ids.temporary, option: btn.dataset.quick,
+      }));
     });
 
     const togglePlanBtn = root.querySelector('[data-action="toggle-plan"]');

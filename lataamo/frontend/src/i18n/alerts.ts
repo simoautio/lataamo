@@ -55,6 +55,22 @@ const messages: Record<string, { en: Message; fi: Message }> = {
     fi: ["Lataus ei ole käynnistynyt", "Laturi hyväksyi virtarajan yli kolme minuuttia sitten. Tarkista laturin tila ja auton ajastus."],
     en: ["Charging has not started", "The charger accepted the limit over three minutes ago. Check the station and vehicle schedule."],
   },
+  departure_off: {
+    en: ["Charging is off", "Switch to Smart to use the saved departure plan."],
+    fi: ["Lataus on pois päältä", "Ota tallennettu lähtösuunnitelma käyttöön valitsemalla Älykäs."],
+  },
+  departure_unplugged: {
+    en: ["Departure approaching", "Plug in the car to reach the target in time."],
+    fi: ["Lähtö lähestyy", "Kytke auto laturiin, jotta lataus ehtii valmistua."],
+  },
+  departure_limit: {
+    en: ["Car limit below target", "Check the charge limit in the car or lower the plan target."],
+    fi: ["Auton latausraja alittaa tavoitteen", "Tarkista auton latausraja tai laske suunnitelman tavoitetta."],
+  },
+  departure_power: {
+    en: ["Charging may be too slow", "Allow more time based on previous sessions."],
+    fi: ["Latausteho ei ehkä riitä", "Varaa lataukseen lisää aikaa aiempien latauskertojen perusteella."],
+  },
   deadline_warning: {
     en: ["Target at risk", "Review the energy shortfall and adjust the target or departure time."],
     fi: ["Tavoite vaarassa", "Tarkista puuttuva energiamäärä ja muuta tavoitetta tai lähtöaikaa."],

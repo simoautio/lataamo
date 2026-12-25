@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.22.0
+- Charge for 30 or 60 minutes or pause for 30 minutes from the dashboard, Home Assistant or MQTT. Cancel early or let the saved mode resume. Updating the companion integration and reloading the dashboard adds the new card controls.
+- Timer shows the next start or end in the site time zone. Household dashboards refresh when settings change and warn before overwriting another person’s schedule or plan.
+- Save and activate Smart in one step. Assign repeating plans to individual cars. Existing repeating plans keep applying to all saved cars.
+- Cheapest offers an optional automatic departure buffer of up to 60 minutes. Each recalculation compares the remaining charge against a zero-buffer plan with an estimated five-cent allowance.
+- Departure warnings now cover unplugged cars, Off mode, lower vehicle targets and insufficient charging power. The existing Home Assistant notification preference remains in effect.
+
 ## 0.21.0
 - **Switching from Demo or Watch only to live charging now selects Off.** Saving the change can pause an attached car. Check the connection and select a charging mode on the dashboard when ready. Existing live installations keep their mode on update.
 - The English and Finnish setup wizard offers a demo shortcut, explicit saves, optional meter and solar steps, and direct editing from the review screen. Selecting a driver or leaving the charge point ID field no longer saves automatically.

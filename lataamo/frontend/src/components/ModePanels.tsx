@@ -1,3 +1,4 @@
+import { formatTime } from "../i18n/formatReason";
 import { useState } from "react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
@@ -10,16 +11,21 @@ const newWindow = (): ChargingWindow => ({ weekdays, start: "22:00", end: "06:00
 const action = "min-h-10 rounded-lg px-2 font-semibold text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/10";
 const panel = "evcc-inset mt-4 space-y-2 rounded-2xl p-3 text-sm";
 
-export function SchedulePanel({ windows, zone, onUpdated }: {
+export function SchedulePanel({ windows, zone, onUpdated, active, transition }: {
+  active?: boolean;
+  transition?: string | null;
   windows: ChargingWindow[];
   zone?: string;
   onUpdated: (s: LiveSnapshot) => void;
 }) {
-  const fi = useI18n().lang === "fi";
+  const { lang, locale } = useI18n();
+  const fi = lang === "fi";
   const names = (fi ? "Ma Ti Ke To Pe La Su" : "Mo Tu We Th Fr Sa Su").split(" ");
   const presets: [string, number[]][] = [
     [fi ? "Ma–pe" : "Mon–Fri", weekdays], [fi ? "La–su" : "Sat–Sun", weekend], [fi ? "Joka päivä" : "Daily", daily],
   ];
+  const [original, setOriginal] = useState(windows);
+  const changed = JSON.stringify(original) !== JSON.stringify(windows);
   const [draft, setDraft] = useState<ChargingWindow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
@@ -28,11 +34,11 @@ export function SchedulePanel({ windows, zone, onUpdated }: {
     setDraft(rows => rows && rows.map((row, i) => i === index ? { ...row, ...change } : row));
   }
   async function save() {
-    if (!draft || !valid) return;
+    if (!draft || !valid || changed) return;
     setBusy(true);
     setError(false);
     try {
-      onUpdated(await api.updateSchedule(draft));
+      onUpdated(await api.updateSchedule(draft, original));
       setDraft(null);
     } catch { setError(true); }
     finally { setBusy(false); }
@@ -42,9 +48,16 @@ export function SchedulePanel({ windows, zone, onUpdated }: {
       <strong>{fi ? "Viikkoajastus" : "Weekly schedule"}</strong>
       {!draft && <button className={action} onClick={() => {
         setError(false);
+        setOriginal(windows);
         setDraft(windows.length ? windows : [newWindow()]);
       }}>{windows.length ? (fi ? "Muokkaa" : "Edit") : (fi ? "+ Lisää aika" : "+ Add time")}</button>}
     </div>
+    {!draft && transition && <div className="flex flex-wrap justify-between gap-1 text-emerald-700 dark:text-emerald-300">
+      <span>{active ? (fi ? "Latausaika päättyy" : "Window ends") : (fi ? "Seuraava latausaika" : "Next window")}</span>
+      <strong>{formatTime(transition, locale, zone, {
+        weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+      })}</strong>
+    </div>}
     {!draft && windows.map((w, i) => <div key={i} className="flex justify-between gap-2">
       <span>{presets.find(([, days]) => days.join() === w.weekdays.join())?.[0] ?? w.weekdays.map(d => names[d]).join(" ")}</span>
       <strong className="whitespace-nowrap tabular-nums">{w.start}–{w.end}{w.end < w.start && " (+1)"}</strong>
@@ -78,10 +91,13 @@ export function SchedulePanel({ windows, zone, onUpdated }: {
       {draft.length < 28 && <button className={action} onClick={() => setDraft([...draft, newWindow()])}>{fi ? "+ Lisää aika" : "+ Add time"}</button>}
       {!valid && <p role="alert">{fi ? "Valitse päivät ja kaksi eri kellonaikaa." : "Select days and two different times."}</p>}
       {!draft.length && <p>{fi ? "Tyhjä ajastus ei lataa." : "An empty schedule pauses charging."}</p>}
-      {error && <p role="alert">{fi ? "Tallennus epäonnistui" : "Could not save schedule"}</p>}
+      {changed && <p role="alert">{fi
+        ? "Ajastus muuttui toisella laitteella. Peruuta ja avaa uudet ajat."
+        : "Schedule changed on another device. Cancel and reopen to see the new hours."}</p>}
+      {error && !changed && <p role="alert">{fi ? "Tallennus epäonnistui" : "Could not save schedule"}</p>}
       <div className="flex justify-end gap-3">
         <button className={action} onClick={() => setDraft(null)}>{fi ? "Peruuta" : "Cancel"}</button>
-        <button disabled={!valid} className="min-h-11 rounded-xl bg-emerald-400 px-5 font-semibold text-slate-950 disabled:opacity-40" onClick={save}>{fi ? "Tallenna" : "Save"}</button>
+        <button disabled={!valid || changed} className="min-h-11 rounded-xl bg-emerald-400 px-5 font-semibold text-slate-950 disabled:opacity-40" onClick={save}>{fi ? "Tallenna" : "Save"}</button>
       </div>
     </fieldset>}
   </section>;

@@ -80,6 +80,7 @@ async def exercise(hass, url, token):
     assert hass.states.get(ids["charging_problem"]).state == "off"
     assert hass.states.get(ids["primary_alert"]).state == "none"
     controls = {
+        "temporary": "charge_30",
         "mode": "off",
         "active_vehicle": "guest",
         "phases": "1",

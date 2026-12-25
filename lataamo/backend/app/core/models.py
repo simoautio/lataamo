@@ -16,6 +16,19 @@ class ChargeMode(StrEnum):
     NOW = "now"
 
 
+class TemporaryAction(StrEnum):
+    CANCEL = "cancel"
+    CHARGE_30 = "charge_30"
+    CHARGE_60 = "charge_60"
+    PAUSE_30 = "pause_30"
+
+
+class TemporaryCharging(BaseModel):
+    action: TemporaryAction
+    until: datetime
+    return_mode: ChargeMode
+
+
 class ControlState(StrEnum):
     DISCONNECTED = "disconnected"
     IDLE = "idle"
@@ -116,6 +129,8 @@ class ChargingWindow(BaseModel):
 
 
 class RepeatingPlan(BaseModel):
+    vehicle_id: str | None = None
+    auto_margin: bool = False
     id: str
     active: bool = True
     weekdays: list[int] = Field(default_factory=lambda: [0, 1, 2, 3, 4])  # 0=Mon..6=Sun
@@ -297,6 +312,7 @@ class SmartSettings(BaseModel):
     planner_departure_time: str = "07:00"
     planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
     planner_precondition_min: int = Field(default=0, ge=0, le=120)
+    planner_auto_margin: bool = False
     planner_departure_margin_min: int = Field(default=0, ge=0, le=120)
     repeating_plans: list[RepeatingPlan] = Field(default_factory=list)
     # Guest plan: charge for N hours in the cheapest slots before the departure.
@@ -522,6 +538,8 @@ class ChargePlan(StrategyEstimate):
     departure_at: datetime | None = None
     charge_by: datetime | None = None
     departure_margin_min: int = 0
+    auto_margin: bool = False
+    margin_extra_cost: float = 0
     margin_reduced: bool = False
     learned_power_used: bool = False
     source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
@@ -611,6 +629,11 @@ class ControlEventRecord(BaseModel):
 
 
 class LiveSnapshot(BaseModel):
+    settings_revision: str = ""
+    temporary: TemporaryCharging | None = None
+    schedule: list[ChargingWindow] = Field(default_factory=list)
+    schedule_active: bool = False
+    schedule_transition_at: datetime | None = None
     alerts: list[ActiveAlert] = Field(default_factory=list)
     power_estimate: PowerEstimate | None = None
     shadow_mode: bool = False

@@ -173,4 +173,11 @@ for (const mode of ["schedule", "pv"]) {
   idle.hass = { ...hassTagged, states: scheduled };
   assert.doesNotMatch(idle.shadowRoot.innerHTML, /07:00|toggle-plan/);
 }
+scheduled["select.autotalli_tila"].state = "schedule";
+scheduled["select.autotalli_temp"] = {state: "cancel", attributes: {lataamo_key: "temporary"}};
+timerCard.hass = { ...hassTagged, states: structuredClone(scheduled) };
+assert.match(timerCard.shadowRoot.innerHTML, /data-quick="charge_30"/);
+scheduled["select.autotalli_temp"].state = "pause_30";
+timerCard.hass = { ...hassTagged, states: structuredClone(scheduled) };
+assert.match(timerCard.shadowRoot.innerHTML, /Tauko 30 min · Peruuta/);
 console.log("lataamo-card tests OK");

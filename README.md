@@ -67,7 +67,10 @@ Compose publishes the OCPP listener on TCP port 8887. Keep plain WS on a trusted
 
 | I want to… | On the dashboard |
 | --- | --- |
-| Reach a target by tomorrow morning | Choose **Smart**, set a target and departure, enable the plan and save. Check the planned start and finish. |
+| Charge for half an hour, then resume the current mode | Plug in, tap **Charge 30 min** and check the return mode. Tap **Cancel** to return early. |
+| Reach a target by tomorrow morning | Open **Set schedule** from Off, enter the departure and target and choose **Save and activate Smart**. Check the planned start and finish. |
+| Finish earlier when the price difference is small | Choose **Cheapest → Departure buffer → Automatic**. [How the estimate works](lataamo/DOCS.md#comparing-departure-plans) |
+| Use different departures for two cars | Add a repeating plan for each car. Select the correct car when you plug in. |
 | Charge every weekday night | Choose **Timer → Add time**, select the start days, enter the hours and save. An empty timer stays paused. |
 | Use excess solar production | Choose **Solar**. Check grid export and the minimum power shown on the dashboard. |
 | Charge a visitor’s car | Select **Guest**, set the hours and departure, then use **Smart**. |

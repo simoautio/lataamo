@@ -510,7 +510,7 @@ class ControlStateMachine:
             ControlState.CHARGING,
             ControlState.DISABLE_PENDING,
             ControlState.VEHICLE_FULL,
-        ) and (not solar_only or self._last_charge_source == "pv")
+        ) and self._last_charge_source != "now" and (not solar_only or self._last_charge_source == "pv")
 
         # Exit price/CO2 slot immediately when it ends at night (avoid 180s peak grid draw)
         if was_charging and self._last_charge_source in ("price", "co2", "precondition") and not pv_enough:

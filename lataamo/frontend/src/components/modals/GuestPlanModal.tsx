@@ -18,11 +18,13 @@ const HOUR_PRESETS = [1, 2, 4, 6, 8];
  */
 export function GuestPlanModal({
   settings,
+  needsActivation,
   prices,
   onClose,
   onSaved,
 }: {
   settings: AppSettings;
+  needsActivation?: boolean;
   prices: PricesResponse | null;
   onClose: () => void;
   onSaved: (snap: LiveSnapshot) => void;
@@ -30,6 +32,9 @@ export function GuestPlanModal({
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
   const tz = settings.site.timezone;
+  const [revision] = useState(settings.settings_revision);
+  const changed = revision !== settings.settings_revision;
+  const conflict = fi ? "Asetukset muuttuivat. Avaa suunnitelma uudelleen." : "Settings changed. Reopen the plan.";
 
   const [hours, setHours] = useState(settings.smart.guest_hours);
   const [departure, setDeparture] = useState(() => {
@@ -88,17 +93,20 @@ export function GuestPlanModal({
       }
     : null;
 
-  const save = async (enabled: boolean) => {
+  const save = async (enabled: boolean, activate = false) => {
     setSaving(true);
     try {
       const next = await api.updatePlanner({
+        expected_revision: revision,
+        activate_smart: activate,
         guest_plan_enabled: enabled,
         guest_hours: hours,
         guest_departure_time: departure,
       });
       onSaved(next);
       onClose();
-    } catch {
+    } catch (e) {
+      if (e instanceof Error && e.message === "Settings changed") return setError(conflict);
       setError(fi ? "Tarkista tuntimäärä ja lähtöaika." : "Check the hours and departure time.");
     } finally {
       setSaving(false);
@@ -204,16 +212,17 @@ export function GuestPlanModal({
         )}
       </div>
 
-      <div className="mt-5 flex justify-between gap-2 border-t border-[var(--evcc-border)] pt-4">
+      {changed && <p role="alert" className="mt-4 text-sm text-amber-700 dark:text-amber-300">{conflict}</p>}
+      <div className="mt-5 flex flex-wrap justify-between gap-2 border-t border-[var(--evcc-border)] pt-4">
         <button
           type="button"
-          disabled={saving || !settings.smart.guest_plan_enabled}
+          disabled={saving || changed || !settings.smart.guest_plan_enabled}
           onClick={() => save(false)}
           className="evcc-inset rounded-xl px-4 py-2 text-xs font-medium transition hover:border-rose-500/40 disabled:opacity-40"
         >
           {fi ? "Poista suunnitelma" : "Remove plan"}
         </button>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap justify-end gap-2">
           <button
             type="button"
             onClick={onClose}
@@ -223,12 +232,18 @@ export function GuestPlanModal({
           </button>
           <button
             type="button"
-            disabled={saving || !preview}
+            disabled={saving || changed || !preview}
             onClick={() => save(true)}
-            className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-xs transition disabled:opacity-50"
+            className={(needsActivation ? "evcc-inset" : "bg-emerald-400 text-slate-950") +
+              " min-h-10 rounded-xl px-4 py-2 text-xs font-semibold disabled:opacity-50"}
           >
             {fi ? "Tallenna" : "Save"}
           </button>
+          {needsActivation && <button type="button" disabled={saving || changed || !preview}
+            onClick={() => void save(true)}
+            className="min-h-10 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50">
+            {fi ? "Tallenna ja ota käyttöön" : "Save and activate Smart"}
+          </button>}
         </div>
       </div>
     </ModalShell>

@@ -11,6 +11,7 @@ from app.core.models import LiveSnapshot
 INTEGRATION_ROUTES = {
     ("GET", "/api/home-assistant"),
     ("POST", "/api/mode"),
+    ("POST", "/api/temporary"),
     ("POST", "/api/vehicle/select"),
     ("PATCH", "/api/vehicle/limits"),
     ("POST", "/api/planner"),
@@ -37,6 +38,7 @@ USER_ROUTES = {
     ("GET", "/api/sessions"),
     ("GET", "/api/sessions/export.csv"),
     ("POST", "/api/mode"),
+    ("POST", "/api/temporary"),
     ("POST", "/api/vehicle/select"),
     ("PATCH", "/api/vehicle/limits"),
     ("POST", "/api/planner"),

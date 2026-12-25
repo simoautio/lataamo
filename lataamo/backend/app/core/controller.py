@@ -5,13 +5,14 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime, timedelta
 from typing import Any, Literal
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.clock import Clock, SystemClock
-from app.core.diagnostics import active_alerts
+from app.core.diagnostics import active_alerts, departure_risk
 from app.core.energy_accounting import (
     attribute_energy_sample,
     compute_immediate_baseline_cost,
@@ -23,6 +24,7 @@ from app.core.models import (
     ChargerDriverType,
     ChargerHardwareStatus,
     ChargerState,
+    ChargingWindow,
     ControlDecision,
     ControlState,
     EfficiencyEstimate,
@@ -35,6 +37,8 @@ from app.core.models import (
     SessionSummary,
     SiteTelemetry,
     StrategyEstimate,
+    TemporaryAction,
+    TemporaryCharging,
 )
 from app.core.planner import (
     compute_charge_plan,
@@ -43,6 +47,7 @@ from app.core.planner import (
     resolve_departure_time,
 )
 from app.core.prediction import Profiles, estimate_efficiency, power_observation
+from app.core.schedule import schedule_state
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
@@ -120,7 +125,7 @@ class ChargingController:
         self._last_record = None
         self._schedule_change = ""
         self._notification_task: asyncio.Task | None = None
-        self._notified_deadline: datetime | None = None
+        self._notified_deadline: tuple[datetime, str] | None = None
         self._notify_after: datetime | None = None
         self._price_slots: list[PriceSlot] = []
         self._spot_feedin_by_slot: dict[datetime, float] = {}
@@ -141,7 +146,9 @@ class ChargingController:
         self._wake_event = asyncio.Event()
         self._stop_event = asyncio.Event()
         self._task: asyncio.Task[None] | None = None
+        self.settings_revision = uuid4().hex
         self._tick_lock = asyncio.Lock()
+        self._temporary: TemporaryCharging | None = None
 
     @property
     def demo(self) -> bool:
@@ -396,7 +403,17 @@ class ChargingController:
             self._last_tick_at = None
             self.state_machine = ControlStateMachine()
         new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
+        cancel = (
+            new_settings.smart.active_mode != self.settings.smart.active_mode
+            or new_settings.smart.active_vehicle_id != self.settings.smart.active_vehicle_id
+            or shadow_changed or listener_changed or old_charger.driver != c.driver
+            or old_charger.ha_switch_entity != c.ha_switch_entity
+            or old_charger.ha_current_entity != c.ha_current_entity
+        )
         self.settings = await self.repo.save_settings(new_settings)
+        self.settings_revision = uuid4().hex
+        if cancel:
+            self._temporary = None
         self.mock_driver.set_phases(
             self.settings.charger.phases_configured or self.settings.charger.default_phases
         )
@@ -458,24 +475,70 @@ class ChargingController:
         return self.settings
 
     async def set_mode(self, mode: ChargeMode) -> AppSettings:
-        updated = self.settings.model_copy(deep=True)
-        updated.smart.active_mode = mode
-        return await self.update_settings(updated)
+        async with self._tick_lock:
+            updated = self.settings.model_copy(deep=True)
+            updated.smart.active_mode = mode
+            result = await self._save(updated)
+            self._temporary = None
+            return result
+
+    async def set_schedule(
+        self, windows: list[ChargingWindow], previous: list[ChargingWindow] | None,
+    ) -> None:
+        async with self._tick_lock:
+            if previous is not None and previous != self.settings.smart.schedule:
+                raise HTTPException(409, "Schedule changed on another device")
+            updated = self.settings.model_copy(deep=True)
+            updated.smart.schedule = windows
+            await self._save(updated)
+
+    @property
+    def effective_mode(self) -> ChargeMode:
+        if self._temporary is None:
+            return self.settings.smart.active_mode
+        return ChargeMode.OFF if self._temporary.action == TemporaryAction.PAUSE_30 else ChargeMode.NOW
+
+    @staticmethod
+    def _can_override(charger: ChargerState) -> bool:
+        return (
+            charger.connected and charger.status_known and charger.vehicle_plugged
+            and charger.status not in (
+                ChargerHardwareStatus.AVAILABLE, ChargerHardwareStatus.FAULTED, ChargerHardwareStatus.UNAVAILABLE,
+            )
+        )
+
+    async def set_temporary(self, action: TemporaryAction) -> None:
+        async with self._tick_lock:
+            action = TemporaryAction(action)
+            if action == TemporaryAction.CANCEL:
+                self._temporary = None
+            else:
+                if self.settings.smart.shadow_mode or not self._can_override(
+                    await self.active_driver.get_state()
+                ):
+                    raise HTTPException(409, "Connect a vehicle to a controllable charger first")
+                minutes = 60 if action == TemporaryAction.CHARGE_60 else 30
+                self._temporary = TemporaryCharging(
+                    action=action, until=self.clock.now() + timedelta(minutes=minutes),
+                    return_mode=self.settings.smart.active_mode,
+                )
+            self.trigger_tick()
 
     async def set_active_vehicle(self, vehicle_id: str) -> AppSettings:
-        updated = self.settings.model_copy(deep=True)
-        if not any(v.id == vehicle_id for v in updated.vehicles):
-            raise HTTPException(422, "Unknown vehicle ID")
-        updated.smart.active_vehicle_id = vehicle_id
-        veh = updated.get_active_vehicle()
-        if vehicle_id != "guest" and veh.default_mode is not None:
-            updated.smart.active_mode = veh.default_mode
-        if self._active_session is not None:
-            await self.repo.update_session_metadata(
-                self._active_session.id, vehicle_id=veh.id, vehicle_name=veh.name
-            )
-            self._active_session = await self.repo.get_active_session()
-        return await self.update_settings(updated)
+        async with self._tick_lock:
+            updated = self.settings.model_copy(deep=True)
+            if not any(v.id == vehicle_id for v in updated.vehicles):
+                raise HTTPException(422, "Unknown vehicle ID")
+            updated.smart.active_vehicle_id = vehicle_id
+            veh = updated.get_active_vehicle()
+            if vehicle_id != "guest" and veh.default_mode is not None:
+                updated.smart.active_mode = veh.default_mode
+            if self._active_session is not None:
+                await self.repo.update_session_metadata(
+                    self._active_session.id, vehicle_id=veh.id, vehicle_name=veh.name
+                )
+                self._active_session = await self.repo.get_active_session()
+            return await self._save(updated)
 
     async def update_vehicle_limits(
         self,
@@ -486,23 +549,24 @@ class ChargingController:
         min_current_a: int | None = None,
         phases_configured: Literal[0, 1, 3] | None = None,
     ) -> AppSettings:
-        updated = self.settings.model_copy(deep=True)
-        for v in updated.vehicles:
-            if v.id == updated.smart.active_vehicle_id:
-                if limit_soc_pct is not None:
-                    v.limit_soc_pct = max(20, min(100, limit_soc_pct))
-                if min_soc_pct is not None:
-                    v.min_soc_pct = max(0, min(80, min_soc_pct))
-                break
-        if limit_energy_kwh is not None:
-            updated.smart.limit_energy_kwh = max(0.0, min(200.0, limit_energy_kwh))
-        if max_current_a is not None:
-            updated.charger.max_current_a = max(6, min(32, max_current_a))
-        if min_current_a is not None:
-            updated.charger.min_current_a = max(6, min(16, min_current_a))
-        if phases_configured is not None:
-            updated.charger.phases_configured = phases_configured
-        return await self.update_settings(updated)
+        async with self._tick_lock:
+            updated = self.settings.model_copy(deep=True)
+            for v in updated.vehicles:
+                if v.id == updated.smart.active_vehicle_id:
+                    if limit_soc_pct is not None:
+                        v.limit_soc_pct = max(20, min(100, limit_soc_pct))
+                    if min_soc_pct is not None:
+                        v.min_soc_pct = max(0, min(80, min_soc_pct))
+                    break
+            if limit_energy_kwh is not None:
+                updated.smart.limit_energy_kwh = max(0.0, min(200.0, limit_energy_kwh))
+            if max_current_a is not None:
+                updated.charger.max_current_a = max(6, min(32, max_current_a))
+            if min_current_a is not None:
+                updated.charger.min_current_a = max(6, min(16, min_current_a))
+            if phases_configured is not None:
+                updated.charger.phases_configured = phases_configured
+            return await self._save(updated)
 
     async def update_planner(
         self,
@@ -518,33 +582,52 @@ class ChargingController:
         guest_hours: float | None = None,
         guest_departure_time: str | None = None,
         departure_margin_min: int | None = None,
+        auto_margin: bool | None = None,
+        activate_smart: bool = False,
+        expected_revision: str | None = None,
     ) -> AppSettings:
-        updated = self.settings.model_copy(deep=True)
-        if guest_plan_enabled is not None:
-            updated.smart.guest_plan_enabled = guest_plan_enabled
-        if guest_hours is not None:
-            updated.smart.guest_hours = guest_hours
-        if guest_departure_time is not None:
-            updated.smart.guest_departure_time = guest_departure_time
-        if planner_enabled is not None:
-            updated.smart.planner_enabled = planner_enabled
-        if target_type is not None:
-            updated.smart.planner_target_type = target_type
-        if target_value is not None:
-            updated.smart.planner_target_value = target_value
-        if departure_time is not None:
-            updated.smart.planner_departure_time = departure_time
-        if strategy is not None:
-            updated.smart.planner_strategy = strategy
-        if precondition_min is not None:
-            updated.smart.planner_precondition_min = max(0, min(120, precondition_min))
-        if departure_margin_min is not None:
-            updated.smart.planner_departure_margin_min = departure_margin_min
-        if repeating_plans is not None:
-            updated.smart.repeating_plans = repeating_plans
-        if solar_forecast_enabled is not None:
-            updated.smart.solar_forecast_enabled = solar_forecast_enabled
-        return await self.update_settings(updated)
+        async with self._tick_lock:
+            updated = self.settings.model_copy(deep=True)
+            if guest_plan_enabled is not None:
+                updated.smart.guest_plan_enabled = guest_plan_enabled
+            if guest_hours is not None:
+                updated.smart.guest_hours = guest_hours
+            if guest_departure_time is not None:
+                updated.smart.guest_departure_time = guest_departure_time
+            if planner_enabled is not None:
+                updated.smart.planner_enabled = planner_enabled
+            if target_type is not None:
+                updated.smart.planner_target_type = target_type
+            if target_value is not None:
+                updated.smart.planner_target_value = target_value
+            if departure_time is not None:
+                updated.smart.planner_departure_time = departure_time
+            if strategy is not None:
+                updated.smart.planner_strategy = strategy
+            if precondition_min is not None:
+                updated.smart.planner_precondition_min = max(0, min(120, precondition_min))
+            if departure_margin_min is not None:
+                updated.smart.planner_departure_margin_min = departure_margin_min
+            if auto_margin is not None:
+                updated.smart.planner_auto_margin = auto_margin
+            if repeating_plans is not None:
+                updated.smart.repeating_plans = repeating_plans
+            if solar_forecast_enabled is not None:
+                updated.smart.solar_forecast_enabled = solar_forecast_enabled
+            if expected_revision and expected_revision != self.settings_revision:
+                raise HTTPException(409, "Settings changed")
+            if activate_smart:
+                if updated.smart.planner_enabled:
+                    self._validate_goal(updated)
+                if updated.smart.guest_plan_enabled:
+                    self._validate_guest_goal(updated)
+                if not resolve_active_goal(self.clock.now(), updated):
+                    raise HTTPException(422, "Set a departure for the active vehicle first")
+                updated.smart.active_mode = ChargeMode.SMART
+            result = await self._save(updated)
+            if activate_smart:
+                self._temporary = None
+            return result
 
     def preview_plan(
         self,
@@ -555,6 +638,7 @@ class ChargingController:
         solar_forecast_enabled: bool | None = None,
         precondition_min: int | None = None,
         departure_margin_min: int | None = None,
+        auto_margin: bool | None = None,
     ) -> PlanPreview:
         """Compute a live preview without persisting settings (for the Charging Plan modal)."""
         now = self.clock.now()
@@ -576,6 +660,8 @@ class ChargingController:
                 temp.smart.planner_precondition_min = max(0, min(120, precondition_min))
             if departure_margin_min is not None:
                 temp.smart.planner_departure_margin_min = departure_margin_min
+            if auto_margin is not None:
+                temp.smart.planner_auto_margin = auto_margin
             temp.smart.repeating_plans = []
         if solar_forecast_enabled is not None:
             temp.smart.solar_forecast_enabled = solar_forecast_enabled
@@ -607,6 +693,9 @@ class ChargingController:
                 logger.exception("Control loop tick error: %s", exc)
 
             timeout = max(1.0, self.settings.control.tick_interval_s)
+            if self._temporary:
+                remaining = (self._temporary.until - self.clock.now()).total_seconds()
+                timeout = min(timeout, max(0.1, remaining))
             try:
                 await asyncio.wait_for(self._wake_event.wait(), timeout=timeout)
             except TimeoutError:
@@ -640,7 +729,7 @@ class ChargingController:
                 self._active_session = await self.repo.create_session(
                     started_at=now,
                     driver=self.active_driver.name,
-                    mode_at_start=self.settings.smart.active_mode.value,
+                    mode_at_start=self.effective_mode.value,
                     meter_start_wh=baseline,
                     start_soc_pct=telemetry.vehicle_soc_pct,
                     vehicle_id=vehicle.id,
@@ -704,7 +793,7 @@ class ChargingController:
                 plan
                 and not plan.deadline_warning
                 and plan.energy_by_slot
-                and self.settings.smart.active_mode == ChargeMode.SMART
+                and self.effective_mode == ChargeMode.SMART
                 and not self.settings.smart.shadow_mode
                 and charger.vehicle_plugged
                 and self._active_session.planned_grid_cost is None
@@ -737,6 +826,7 @@ class ChargingController:
                 updated = self.settings.model_copy(deep=True)
                 updated.smart.guest_plan_enabled = False
                 self.settings = await self.repo.save_settings(updated)
+                self.settings_revision = uuid4().hex
             await self._close_session(now, charger, telemetry, current_price)
 
     def _baseline_power(self, charger: ChargerState | None) -> float:
@@ -801,7 +891,7 @@ class ChargingController:
             ),
             cost_delta=self._pending_cost,
             offered_current_a=charger.offered_current_a if charger else 0,
-            mode=self.settings.smart.active_mode.value,
+            mode=self.effective_mode.value,
             meter_wh=self._last_meter_wh or 0.0,
             baseline_immediate_cost=baseline,
             end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
@@ -849,7 +939,7 @@ class ChargingController:
             and plan
             and plan.departure_at
             and charger.vehicle_plugged
-            and self.settings.smart.active_mode == ChargeMode.SMART
+            and self.effective_mode == ChargeMode.SMART
         ):
             solar, house, _ = self.profiles.predict(now, self.settings, telemetry)
             data.update(
@@ -978,11 +1068,11 @@ class ChargingController:
         ha = self.settings.home_assistant
         plan = snap.plan
         if not (ha.enabled and ha.notify_deadline and snap.telemetry.ha_connected
-                and not snap.shadow_mode and snap.mode == ChargeMode.SMART
                 and self.settings.charger.driver != ChargerDriverType.MOCK
-                and plan and plan.departure_at and snap.charger.vehicle_plugged):
+                and plan and plan.departure_at):
             return
-        if not plan.deadline_warning or self._notified_deadline == plan.departure_at:
+        risk = departure_risk(snap)
+        if not risk or self._notified_deadline == (plan.departure_at, risk):
             return
         if self._notification_task and not self._notification_task.done():
             return
@@ -991,16 +1081,25 @@ class ChargingController:
         departure = plan.departure_at
         stamp = departure.astimezone(ZoneInfo(self.settings.site.timezone)).strftime("%H:%M")
         fi = self.settings.site.language == "fi"
+        advice = {
+            "departure_off": ("Ota älylataus käyttöön.", "Enable Smart charging."),
+            "departure_unplugged": ("Kytke auto laturiin.", "Plug in the vehicle."),
+            "departure_limit": ("Tarkista auton latausraja.", "Check the car's charge limit."),
+            "charger_waiting": ("Auto ei ota virtaa. Tarkista auton ajastus.",
+                                "No power draw. Check the car's timer."),
+            "departure_power": ("Latausteho ei ehkä riitä. Aloita aikaisemmin.",
+                                "Charging may be too slow. Start earlier."),
+            "deadline_warning": ("Tarkista lataussuunnitelma.", "Check the charging plan."),
+        }[risk]
         payload = {
             "notification_id": "lataamo_deadline",
             "title": "Lataamo · Lataustavoite vaarassa" if fi else "Lataamo · Charging target at risk",
-            "message": (f"Tarkista lataussuunnitelma ennen lähtöä klo {stamp}." if fi
-                        else f"Check the charging plan before departure at {stamp}."),
+            "message": f"Lähtö klo {stamp}. {advice[0]}" if fi else f"Departure at {stamp}. {advice[1]}",
         }
 
         async def send():
             if await self.ha_client.call_service("persistent_notification", "create", payload):
-                self._notified_deadline = departure
+                self._notified_deadline = (departure, risk)
 
         self._notify_after = snap.timestamp + timedelta(minutes=5)
         self._notification_task = asyncio.create_task(send())
@@ -1024,6 +1123,7 @@ class ChargingController:
                 )
                 smart.planner_enabled = False
                 await self.repo.save_settings(self.settings)
+                self.settings_revision = uuid4().hex
             if (
                 smart.guest_plan_enabled
                 and "T" in smart.guest_departure_time
@@ -1034,10 +1134,17 @@ class ChargingController:
             ):
                 smart.guest_plan_enabled = False
                 await self.repo.save_settings(self.settings)
+                self.settings_revision = uuid4().hex
             driver = self.active_driver
             charger = await driver.get_state()
 
             self._ensure_vehicle_selected(charger)
+            control = self.settings
+            if self._temporary and (now >= self._temporary.until or not self._can_override(charger)):
+                self._temporary = None
+            if self._temporary:
+                override = smart.model_copy(update={"active_mode": self.effective_mode})
+                control = self.settings.model_copy(update={"smart": override})
 
             if self.settings.home_assistant.enabled:
                 telemetry = self.ha_client.build_telemetry(now, charger.power_w)
@@ -1104,7 +1211,7 @@ class ChargingController:
 
             decision = self.state_machine.evaluate(
                 now=now,
-                settings=self.settings,
+                settings=control,
                 telemetry=telemetry,
                 charger=charger,
                 current_price=current_price,
@@ -1232,7 +1339,7 @@ class ChargingController:
                 if telemetry.vehicle_soc_pct is not None:
                     target_soc = vehicle.limit_soc_pct
                     if (
-                        smart.active_mode == ChargeMode.SMART
+                        self.effective_mode == ChargeMode.SMART
                         and plan
                         and plan.target_type == PlannerTargetType.SOC
                         and plan.departure_at
@@ -1249,15 +1356,21 @@ class ChargingController:
                 if rem_kwh is not None and rem_kwh > 0:
                     est_remaining_s = int((rem_kwh / (charger.power_w / 1000.0)) * 3600)
 
+            active, transition = schedule_state(now, smart.schedule, self.settings.site.timezone)
             snapshot = LiveSnapshot(
+                settings_revision=self.settings_revision,
+                schedule=smart.schedule,
+                schedule_active=active,
+                schedule_transition_at=transition,
+                temporary=self._temporary,
                 power_estimate=self._power_estimate(
                     self.settings, telemetry, charger,
-                    plan if smart.active_mode == ChargeMode.SMART else None,
+                    plan if control.smart.active_mode == ChargeMode.SMART else None,
                 ),
                 shadow_mode=shadow,
                 schedule_change=self._schedule_change if plan else "",
                 timestamp=now,
-                mode=self.settings.smart.active_mode,
+                mode=control.smart.active_mode,
                 control_state=decision.state,
                 target_current_a=decision.target_current_a,
                 pv_surplus_w=decision.pv_surplus_w,

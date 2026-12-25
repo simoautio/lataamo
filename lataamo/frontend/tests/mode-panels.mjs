@@ -21,6 +21,15 @@ try {
   assert.match(render(SchedulePanel, {
     windows: [{start: "22:00", end: "06:00", weekdays: [0,1,2,3,4]}],
   }), /22:00–06:00 \(\+1\)/);
+  const next = render(SchedulePanel, { windows: [], transition: slot(2), zone: "UTC", active: true });
+  assert.match(next, /10[.:]30/);
+  const { ScheduleTiming } = await server.ssrLoadModule("/src/components/ScheduleTiming.tsx");
+  const auto = render(ScheduleTiming, { plan: {
+    departure_at: slot(6), charge_by: slot(2), departure_margin_min: 60,
+    auto_margin: true, margin_extra_cost: 0.041, target_kwh_remaining: 3,
+  }});
+  assert.match(auto, /60 min/);
+  assert.match(auto, /4[.,]1/);
   const solar = price => render(SolarPanel, {
     snapshot: {timestamp: slot(0), charger: {active_phases: 3}, current_price: {feedin_price_c_kwh: price}},
     settings: {charger: {min_current_a: 6, max_current_a: 13}, site: {nominal_voltage_v: 230}},

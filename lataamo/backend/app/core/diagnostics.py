@@ -1,13 +1,47 @@
 """Derive alerts from a completed controller tick without changing its decisions."""
 
+from datetime import timedelta
+
 from app.core.models import (
     ActiveAlert,
     AppSettings,
     ChargeMode,
     ChargerDriverType,
+    ChargerHardwareStatus,
     ControlState,
     LiveSnapshot,
+    PlannerTargetType,
 )
+
+
+def departure_risk(snap: LiveSnapshot) -> str | None:
+    plan = snap.plan
+    if (
+        not plan or not plan.departure_at or snap.temporary or snap.shadow_mode
+        or snap.mode not in (ChargeMode.SMART, ChargeMode.OFF)
+        or (plan.target_kwh_remaining <= 0 and not plan.deadline_warning)
+    ):
+        return None
+    latest = plan.latest_start or plan.departure_at - timedelta(minutes=30)
+    near = latest <= snap.timestamp + timedelta(minutes=30)
+    car = snap.charger
+    if snap.mode == ChargeMode.OFF:
+        return "departure_off" if near else None
+    if not car.connected or not car.status_known or snap.control_state == ControlState.FAULT:
+        return None
+    if not car.vehicle_plugged:
+        return "departure_unplugged" if near and car.status == ChargerHardwareStatus.AVAILABLE else None
+    if (plan.target_type == PlannerTargetType.SOC
+            and snap.telemetry.vehicle_target_soc_pct is not None
+            and snap.telemetry.vehicle_target_soc_pct < plan.target_value):
+        return "departure_limit"
+    if snap.target_current_a > 0 and (car.waiting_for_power_s or 0) >= 180 and car.power_w == 0:
+        return "charger_waiting"
+    if plan.deadline_warning:
+        return "deadline_warning"
+    if near and snap.power_estimate and snap.power_estimate.schedule_risk:
+        return "departure_power"
+    return None
 
 
 def active_alerts(
@@ -58,9 +92,7 @@ def active_alerts(
         add("price_missing")
     if settings.mqtt.enabled and not snap.mqtt_connected:
         add("mqtt_offline")
-    if (
-        snap.mode == ChargeMode.SMART and snap.charger.vehicle_plugged
-        and snap.plan and snap.plan.deadline_warning and snap.control_state != ControlState.FAULT
-    ):
-        add("deadline_warning")
+    risk = departure_risk(snap)
+    if risk and snap.control_state != ControlState.FAULT:
+        add(risk)
     return list(alerts.values())

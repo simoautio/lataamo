@@ -1,6 +1,7 @@
 import type {
   AppSettings,
   ChargeMode,
+  TemporaryAction,
   PlanPreview,
   ControlEventRecord,
   HaEntityItem,
@@ -58,8 +59,10 @@ export type ReplayRun = {
 export const api = {
   replay: () => apiFetch<{runs:ReplayRun[]}>("./api/replay?days=28"),
   getStatus: () => apiFetch<LiveSnapshot>("./api/status"),
-  updateSchedule: (windows: AppSettings["smart"]["schedule"]) =>
-    apiFetch<LiveSnapshot>("./api/schedule", { method: "PUT", body: JSON.stringify({ windows }) }),
+  setTemporary: (action: TemporaryAction) =>
+    apiFetch<LiveSnapshot>("./api/temporary", { method: "POST", body: JSON.stringify({ action }) }),
+  updateSchedule: (windows: AppSettings["smart"]["schedule"], previous: AppSettings["smart"]["schedule"]) =>
+    apiFetch<LiveSnapshot>("./api/schedule", { method: "PUT", body: JSON.stringify({ windows, previous }) }),
   setMode: (mode: ChargeMode) =>
     apiFetch<LiveSnapshot>("./api/mode", {
       method: "POST",
@@ -102,6 +105,9 @@ export const api = {
     planner_strategy?: PlanStrategy;
     planner_precondition_min?: number;
     planner_departure_margin_min?: number;
+    planner_auto_margin?: boolean;
+    expected_revision?: string;
+    activate_smart?: boolean;
     repeating_plans?: RepeatingPlan[];
     solar_forecast_enabled?: boolean;
     guest_plan_enabled?: boolean;
@@ -119,6 +125,7 @@ export const api = {
     strategy: PlanStrategy;
     precondition_min?: number;
     departure_margin_min?: number;
+    auto_margin?: boolean;
     solar_forecast_enabled?: boolean;
   }) =>
     apiFetch<PlanPreview>("./api/planner/preview", {

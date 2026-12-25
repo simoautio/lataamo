@@ -35,6 +35,8 @@ export interface VehicleProfile {
 }
 
 export interface RepeatingPlan {
+  auto_margin?: boolean;
+  vehicle_id?: string | null;
   id: string;
   active: boolean;
   weekdays: number[]; // 0=Mon..6=Sun
@@ -170,6 +172,8 @@ export interface ChargePlan {
   next_three_hours_c_kwh?: number | null;
   charge_by: string | null;
   departure_margin_min: number;
+  auto_margin?: boolean;
+  margin_extra_cost?: number;
   margin_reduced: boolean;
   estimated_grid_cost: number;
   efficiency: { value: number; sample_count: number; learned: boolean } | null;
@@ -314,7 +318,14 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
   sim_sauna_spike_w?: number;
 }
 
+export type TemporaryAction = "charge_30" | "charge_60" | "pause_30" | "cancel";
+
 export interface LiveSnapshot {
+  settings_revision?: string;
+  schedule?: ChargingWindow[];
+  schedule_transition_at?: string | null;
+  schedule_active?: boolean;
+  temporary?: { action: TemporaryAction; until: string; return_mode: ChargeMode } | null;
   alerts: ActiveAlert[];
   power_estimate: PowerEstimate | null;
   shadow_mode: boolean;
@@ -413,6 +424,7 @@ export interface LogEntry {
 }
 
 export interface AppSettings {
+  settings_revision?: string;
   can_admin?: boolean;
   has_grid_meter?: boolean;
   readonly ha_supervisor_managed: boolean;
@@ -511,6 +523,7 @@ export interface AppSettings {
     planner_departure_time: string;
     planner_strategy: PlanStrategy;
     planner_precondition_min?: number;
+    planner_auto_margin?: boolean;
     planner_departure_margin_min?: number;
     repeating_plans: RepeatingPlan[];
     active_vehicle_id: string;

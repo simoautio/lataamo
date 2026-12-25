@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.24.0
+- Home Assistant chargers can now use a switch that pauses charging when on, or a selector with separate allow and pause options. Existing switch mappings retain their direction.
+- Setup and settings include examples for V2C Trydan and go-eCharger MQTT. Changing the controls returns charging to Off. Verify pause and cable detection on your own hardware.
+- OCPP 1.6J tries alternate meter combinations for stations that cannot report power or cumulative energy.
+
 ## 0.23.0
 - **Charging access is optional and defaults to open.** Administrators can enable a lock on the dashboard. Each new cable connection then requires approval, including Guest, Now, Timer and temporary charging.
 - Approve once or lock again from Lataamo or the native Home Assistant lock. Access changes appear in the event history. Power reported while locked triggers an alert.

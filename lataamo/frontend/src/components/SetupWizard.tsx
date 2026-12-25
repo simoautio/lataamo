@@ -144,7 +144,7 @@ export function SetupWizard({ snapshot, onDone }: {
 
   const offerDemo = id === "welcome" && driverChoice(saved) === "mock";
   const forward = editing ? review : step + 1;
-  const issue = chargerIssue(form);
+  const issue = chargerIssue(form, entities);
   const next = async () => {
     if (await f.save()) setStep(forward, true);
   };

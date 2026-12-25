@@ -340,9 +340,9 @@ class ChargingController:
             raise HTTPException(409, "Watch only cannot control access")
         if ch.driver == ChargerDriverType.HA_ENTITY and not (
             settings.home_assistant.enabled and ch.ha_status_entity.startswith("binary_sensor.")
-            and ch.ha_switch_entity.startswith("switch.")
+            and ch.ha_switch_entity.startswith(("switch.", "select.")) and ch.valid_ha_control()
         ):
-            raise HTTPException(409, "Access control needs a cable binary sensor and a charger switch")
+            raise HTTPException(409, "Access control needs a cable binary sensor and a charger switch or select")
 
     async def configure_access(self, enabled: bool) -> None:
         async with self._tick_lock:
@@ -422,12 +422,23 @@ class ChargingController:
             or old_charger.ocpp_experimental_21 != new_settings.charger.ocpp_experimental_21
         )
         shadow_changed = new_settings.smart.shadow_mode != self.settings.smart.shadow_mode
+        ha_control_changed = (
+            old_charger.ha_switch_entity != c.ha_switch_entity
+            or old_charger.ha_control_states() != c.ha_control_states()
+            or old_charger.ha_current_entity != c.ha_current_entity
+        )
+        if c.driver == ChargerDriverType.HA_ENTITY and not new_settings.smart.shadow_mode:
+            if (c.ha_selector or c.ha_switch_inverted) and not c.valid_ha_control():
+                raise HTTPException(422, "Choose distinct charging and pause controls")
+            if ha_control_changed:
+                new_settings.smart.active_mode = ChargeMode.OFF
         if new_settings.smart.shadow_mode and new_settings.charger.driver != ChargerDriverType.HA_ENTITY:
             raise HTTPException(422, "Shadow mode requires the read-only Home Assistant charger sensors")
         if (
             not self.settings.smart.shadow_mode
             and old_charger.driver != ChargerDriverType.MOCK
-            and (shadow_changed or listener_changed or old_charger.driver != new_settings.charger.driver)
+            and (shadow_changed or listener_changed or old_charger.driver != new_settings.charger.driver
+                 or (ha_control_changed and old_charger.driver == ChargerDriverType.HA_ENTITY))
             and self._last_snapshot
             and self._last_snapshot.charger.connected
             and (self._last_snapshot.target_current_a or self._last_snapshot.charger.power_w > 50)
@@ -450,9 +461,8 @@ class ChargingController:
         new_settings.battery.discharge_lock_owned = self.settings.battery.discharge_lock_owned
         reset_access = (
             shadow_changed or listener_changed or old_charger.driver != c.driver
-            or old_charger.ha_switch_entity != c.ha_switch_entity
+            or ha_control_changed
             or old_charger.ha_status_entity != c.ha_status_entity
-            or old_charger.ha_current_entity != c.ha_current_entity
             or old_ha.url != new_settings.home_assistant.url
         )
         cancel = (

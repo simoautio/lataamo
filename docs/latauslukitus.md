@@ -1,6 +1,6 @@
 # Latauslukitus
 
-Lataamo 0.23.0 voi pyytää luvan jokaiselle kaapelin kytkennälle. **Lukitus on oletuksena pois päältä myös päivityksen jälkeen.** Voit kokeilla sitä ensin simulaatiotilassa.
+Lataamo voi pyytää luvan jokaiselle kaapelin kytkennälle. **Lukitus on oletuksena pois päältä myös päivityksen jälkeen.** Voit kokeilla sitä ensin simulaatiotilassa.
 
 ## Käyttöönotto
 
@@ -16,7 +16,16 @@ Tavallinen ohjausoikeuden saanut käyttäjä voi hyväksyä yhden kytkennän tai
 Lataamo ei tunnista auton omistajaa. Se luottaa laturin ilmoitukseen kaapelin irrotuksesta. Lupa päättyy myös laturiyhteyden katketessa tai Lataamon käynnistyessä uudelleen. Jos laturi ei erota taukoa irrotuksesta, lupa voidaan tarvita uudelleen.
 
 - **OCPP** välittää kytkentätiedon ja latauskomennot. Lataamo torjuu valtuutuspyynnöt lukittuna. OCPP-asetusten ID-tunniste on etäkäynnistystä varten. Laturiin sisäänrakennettu kortinlukija ei vielä itsenäisesti avaa Lataamon lukitusta.
-- **Home Assistant ‑entiteetit** vaativat latausta ohjaavan kytkimen ja kaapelin binäärianturin. Anturin pitää pysyä päällä myös lataustauon ajan ja sammua kaapelia irrotettaessa. Latausteho ei yksin riitä. Varjotilassa lukitusta ei voi ottaa käyttöön.
+- **Home Assistant ‑entiteetit** vaativat latausta ohjaavan kytkimen tai valikon ja kaapelin binäärianturin. Käytä laturin omaa `switch`- tai `select`-entiteettiä. Anturin pitää pysyä päällä myös lataustauon ajan ja sammua kaapelia irrotettaessa. Latausteho ei yksin riitä. Varjotilassa lukitusta ei voi ottaa käyttöön.
+
+### V2C Trydan ja go-eCharger
+
+Valitse **Asetukset → Laturi → Home Assistant -entiteetit**. Keskeytä lataus ennen muutoksia. Tarkista, että kaikki entiteetit kuuluvat samalle laturille.
+
+- **[V2C Trydan](https://www.home-assistant.io/integrations/v2c/)**. Valitse **Pause session** ja sen toiminnoksi **Keskeytä lataus**. Kun kytkin on päällä, lataus on tauolla. Valitse virtarajaksi **Intensity** ja kaapelianturiksi **Connected**. Jätä dynaamisen kuormanhallinnan kytkin ennalleen.
+- **[go-eCharger MQTT](https://github.com/syssi/homeassistant-goecharger-mqtt)**. Valitse **Force state**. Aseta latauksen sallivaksi arvoksi `charge` ja keskeyttäväksi arvoksi `dont_charge`. Arvo `neutral` voi sallia latauksen. Valitse virtarajaksi **Requested current** ja kaapelianturiksi **Car connected**.
+
+Nimet voivat vaihdella integraation ja kielen mukaan. Nämä esimerkit on testattu simuloiduilla laitteilla. Varmista pysäytys ja uudelleenkytkennän lukitus omalla laturillasi ennen käyttöä.
 
 **Varmista myös laturin oma kulunvalvonta.** Tarkista valmistajan ohjeista, miten estät vapaan latauksen ja luvattoman käynnistyksen verkkoyhteyden katketessa. Kokeile omalla autolla, pysyykö lataus estettynä myös Lataamon ollessa pois käytöstä. Jos laturi antaa virtaa ilman lupaa, älä luota ohjelmistolukkoon ennen kuin syy on selvillä. [Wallboxin OCPP-ohje](https://support.wallbox.com/en/knowledge-base/ocpp-activation-and-setup-guide/)
 

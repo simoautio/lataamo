@@ -30,7 +30,7 @@ Choose **Home Assistant entities** if an existing integration can enable chargin
 
 | Field | Example | Expected behavior |
 | --- | --- | --- |
-| Pause/resume switch | `switch.garage_charging` | Required for live control. On permits charging and off pauses it. A switch that pauses when on has the opposite meaning. |
+| Pause/resume switch or selector | `switch.garage_charging` or `select.garage_force_state` | For a switch, choose what **on** does. For a selector, choose two distinct options that explicitly allow and pause charging. |
 | Max current number | `number.garage_current_limit` | Required for live control. The value is writable in whole amps and covers your configured range. |
 | Charger status or cable sensor | `sensor.garage_status` or `binary_sensor.garage_cable` | Recommended. Use a text status such as Available, Charging or Paused, or an on/off signal that stays on while a vehicle is connected. |
 | Charging power | `sensor.garage_power` | Live EV power in W or kW. Verify that it tracks charging and returns to zero on pause. |
@@ -38,7 +38,20 @@ Choose **Home Assistant entities** if an existing integration can enable chargin
 
 For a [binary plug sensor](https://www.home-assistant.io/integrations/binary_sensor/), `on` means plugged in and `off` means unplugged. A sensor that turns off during a charging pause can incorrectly end a session. A missing or unavailable configured cable signal makes status unknown. If you leave the status field blank, Lataamo assumes a car is connected while the Home Assistant link is up and cannot detect unplugging. This affects session boundaries and Guest plans.
 
-Helpers such as `input_boolean` and `input_number` need an automation that actually controls the charger. A power sensor alone is suitable for observation. For **Watch only**, supply at least one status, power or energy reading. Lataamo sends no charging commands in this mode.
+Helpers such as `input_boolean`, `input_select` and `input_number` need an automation that actually controls the charger. A power sensor alone is suitable for observation. For **Watch only**, supply at least one status, power or energy reading. Lataamo sends no charging commands in this mode.
+
+### V2C Trydan and go-eCharger
+
+Open **Settings → Charger → Home Assistant entities**. Select the entities belonging to one charger. These examples use the linked integrations' names. Entity IDs and translated labels vary. The command mappings have been tested with simulated devices.
+
+| Integration | Control | When the switch is on or selector values | Max current number | Cable sensor |
+| --- | --- | --- | --- | --- |
+| [V2C Trydan](https://www.home-assistant.io/integrations/v2c/) | [Pause session](https://github.com/home-assistant/core/blob/dev/homeassistant/components/v2c/switch.py) | **Pause charging**. Off resumes the session. | Intensity | Connected |
+| [go-eCharger MQTT](https://github.com/syssi/homeassistant-goecharger-mqtt) | [Force state](https://github.com/syssi/homeassistant-goecharger-mqtt/blob/main/custom_components/goecharger_mqtt/definitions/select.py) | Allow with `charge` and pause with `dont_charge`. The `neutral` option may allow a charge. | [Requested current](https://github.com/syssi/homeassistant-goecharger-mqtt/blob/main/custom_components/goecharger_mqtt/definitions/number.py) | [Car connected](https://github.com/syssi/homeassistant-goecharger-mqtt/blob/main/custom_components/goecharger_mqtt/definitions/binary_sensor.py) |
+
+On V2C, leave the separate **Pause dynamic control modulation** switch alone. On go-e, check that the integration exposes both Force state options and the adjustable current. Use the actual option values listed by Home Assistant. If you have only sensors, choose **Watch only**.
+
+Pause charging before changing the mapping. Changing the control, its meaning or the current entity selects **Off** and cancels any current approval. Existing switch setups retain their direction. A new switch requires choosing the direction. Check the actual charger after saving. Use **Now**, then **Off**, verify that charging stops and confirm that the cable sensor stays on until unplugged. For a locked installation also [test access after reconnection](#charging-access).
 
 ## Household access
 
@@ -62,7 +75,7 @@ Regular users with charging controls can approve or revoke one connection. Limit
 The lock controls Lataamo commands. Your station must report cable changes and enforce access locally when disconnected. Disable free charging, offline authorization for unknown users and any independent schedules that could start charging. Check the station manufacturer's instructions for your model. [Wallbox OCPP setup and authentication](https://support.wallbox.com/en/knowledge-base/ocpp-activation-and-setup-guide/)
 
 - **OCPP** — Wait for a confirmed connection before approving. Lataamo blocks automatic reactivation and remote starts while locked. It rejects incoming authorization requests until approved. Once approved, it accepts the configured remote start ID. A station that stays unavailable or never reports a plugged cable may need intervention in its own app.
-- **Home Assistant entities** — Use a charger switch and a dedicated binary cable sensor with a reliable state change timestamp. It must stay on during pauses and turn off on unplug. A sensor indicating only power draw cannot distinguish a different car. A missing or unknown cable reading prevents approval.
+- **Home Assistant entities** — Use a charger switch or selector (`switch` or `select`) and a dedicated binary cable sensor with a reliable state change timestamp. It must stay on during pauses and turn off on unplug. A sensor indicating only power draw cannot distinguish a different car. A missing or unknown cable reading prevents approval.
 - **Test with your own car** — While locked, select **Now** and check the actual charger reading. Approve once and confirm power starts. Lock again and verify it stops. Unplug, reconnect and verify it stays stopped. Also check offline behavior with the controller disconnected. If power flows without permission, use the station’s own access controls and investigate before leaving it unattended.
 
 ### Phone approval and external RFID readers
@@ -193,6 +206,8 @@ Back up the add-on or stop the standalone service and copy the data volume. Star
 4. Configure the station with `wss://<certificate-hostname>:8887/<charge-point-id>`, the issuing CA, its charge point ID as HTTP Basic username and a unique randomly generated charger password. Keep this separate from UI credentials and the remote start tag. Protect options, keys and backups, and rotate the password after commissioning. The server requires TLS 1.2 or newer in WSS mode. See the [Open Charge Alliance Security Operations Guide, sections 4 and 10](https://openchargealliance.org/wp-content/uploads/2026/01/ocpp_security_operations_guide-2.pdf). With open access, Lataamo accepts tags from the configured station. Enable [charging access](#charging-access) to require approval.
 5. Under supervision, verify connection, serial number, protocol, phase currents and register units. **Test connection** checks ping/pong. Request a meter reading and verify its timestamp advances. With a vehicle plugged in and charging already permitted, compare the 6 A test with measured current. Verify the pause actually stops draw. The next controller update may replace test limits. Select stop-transaction pausing if the charger cannot hold a 0 A profile. A rejected zero profile also attempts a transaction stop when possible.
 6. Verify recovery after a network interruption and test the charger's own offline limits before unattended use. A disconnected charger cannot be controlled. A missing power/current reading during charging requests a pause after three configured sample intervals, with a 30-second minimum. A heartbeat or energy-only report cannot release this fault. Check station time, sampling configuration and measured draw. Reconnecting with an active transaction requires fresh telemetry. A command acknowledgement alone does not establish that the current changed.
+
+On OCPP 1.6J, if a station rejects the requested measurements, Lataamo tries smaller combinations. A station can report current without power, or live measurements without a cumulative energy register. With current alone, power is estimated from voltage and phase information. Verify the phase count and compare the estimate with the station before scheduling.
 
 ### Simulated coverage
 

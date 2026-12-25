@@ -68,7 +68,7 @@ export function SettingsView({
   // Allow unrelated edits on older installations with incomplete entity mappings.
   const issue = form && saved && (JSON.stringify(form.charger) !== JSON.stringify(saved.charger)
     || form.smart.shadow_mode !== saved.smart.shadow_mode)
-    ? chargerIssue(form) : null;
+    ? chargerIssue(form, haEntities) : null;
   const doSave = useCallback(async () => {
     if (issue) return;
     setSavedMsg(null);

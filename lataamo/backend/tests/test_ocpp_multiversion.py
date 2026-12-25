@@ -1406,3 +1406,30 @@ async def test_charger_lock_stops_automatic_station_reactivation(station):
         handler.poll()
         assert not await handler.commands.unlock()
         assert "ChangeAvailability" not in cp.requests
+
+
+@pytest.mark.parametrize("unsupported", ["Power.Active.Import", "Energy.Active.Import.Register"])
+async def test_ocpp16_negotiates_alternative_meter_sets(station, unsupported):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        cp.reject_measurand = unsupported
+        await cp.call("BootNotification", chargePointVendor="Test", chargePointModel="AC")
+        for _ in range(60):
+            if cp.config_values and unsupported not in cp.config_values[-1]:
+                break
+            await asyncio.sleep(0.05)
+        accepted = cp.config_values[-1].split(",")
+        assert unsupported not in accepted
+        assert "Current.Import" in accepted or "Power.Active.Import" in accepted
+        if unsupported == "Power.Active.Import":
+            assert "Energy.Active.Import.Register" in accepted
+            await cp.call("MeterValues", connectorId=1, meterValue=[{
+                "timestamp": stamp(),
+                "sampledValue": [
+                    {"value": "8", "measurand": "Current.Import", "phase": "L1", "unit": "A"},
+                    {"value": "12800", "measurand": "Energy.Active.Import.Register", "unit": "Wh"},
+                ],
+            }])
+            state = await driver.get_state()
+            assert state.measured_current_a == 8 and state.power_w == 1840
+            assert state.meter_total_wh == 12800 and state.last_meter_at is not None

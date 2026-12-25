@@ -339,3 +339,61 @@ async def test_charger_lock_detects_ha_replug_between_samples():
     ha.states["binary_sensor.cable"]["last_changed"] = "2026-01-01T10:11:14Z"
     assert not await driver.set_current_limit(10)
     assert not driver.access.approved
+
+
+@pytest.mark.parametrize("selector", [False, True], ids=["v2c-pause", "go-e-force-state"])
+async def test_ha_charger_controls_and_lock(selector):
+    settings = AppSettings()
+    settings.home_assistant.enabled = True
+    settings.smart.require_approval = True
+    ch = settings.charger
+    ch.ha_current_entity = "number.amps"
+    ch.ha_status_entity = "binary_sensor.connected"
+    ha = _FakeHAClient()
+    ha.states[ch.ha_status_entity] = {"state": "on", "last_changed": "plug-1"}
+    ha.states[ch.ha_current_entity] = {"state": "8", "attributes": {"unit_of_measurement": "A"}}
+    if selector:
+        ch.ha_switch_entity = "select.force_state"
+        ch.ha_enable_option = "charge"
+        ch.ha_pause_option = "dont_charge"
+        control = {"state": "neutral", "attributes": {"options": ["neutral", "charge", "dont_charge"]}}
+        start = ("select", "select_option", {"entity_id": ch.ha_switch_entity, "option": "charge"})
+        stop = ("select", "select_option", {"entity_id": ch.ha_switch_entity, "option": "dont_charge"})
+    else:
+        ch.ha_switch_entity = "switch.pause_session"
+        ch.ha_switch_inverted = True
+        control = {"state": "off"}
+        start = ("switch", "turn_off", {"entity_id": ch.ha_switch_entity})
+        stop = ("switch", "turn_on", {"entity_id": ch.ha_switch_entity})
+    ha.states[ch.ha_switch_entity] = control
+    driver = HAChargerDriver(lambda: settings, lambda: ha)
+    assert not await driver.set_current_limit(10)
+    assert await driver.set_current_limit(0)
+    assert ha.calls == [stop]
+    control["state"] = "dont_charge" if selector else "on"
+    assert (await driver.get_state()).offered_current_a == 0
+    assert driver.access.allow(driver.access.connection_id)
+    assert await driver.set_current_limit(10)
+    assert ha.calls[1:] == [("number", "set_value", {"entity_id": "number.amps", "value": 10}), start]
+    control["state"] = "charge" if selector else "off"
+    assert (await driver.get_state()).offered_current_a == 8
+    ha.calls.clear()
+    assert await driver.set_current_limit(8)
+    assert not ha.calls
+
+    async def fail_current(domain, service, data):
+        ha.calls.append((domain, service, data))
+        return domain != "number"
+
+    ha.call_service = fail_current
+    assert not await driver.set_current_limit(12)
+    assert ha.calls[-1] == stop and start not in ha.calls
+    ha.calls.clear()
+    if selector:
+        control["attributes"]["options"].remove("dont_charge")
+        assert not await driver.set_current_limit(8)
+        assert not ha.calls
+    else:
+        ha.states[ch.ha_current_entity]["attributes"]["unit_of_measurement"] = "%"
+        assert not await driver.set_current_limit(8)
+        assert ha.calls == [stop]

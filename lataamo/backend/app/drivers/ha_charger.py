@@ -58,11 +58,7 @@ def _map_ha_status(
 
 
 class HAChargerDriver(ChargerDriver):
-    """
-    Fallback Home Assistant entity-based charger driver.
-    Controls pause/resume via `switch` entity and current (6A..32A) via `number` entity,
-    reading live power, status, and energy from HA `sensor` entities.
-    """
+    """Control a Home Assistant charger with an amp limit and a switch or selector."""
 
     name = "ha_entity"
 
@@ -127,7 +123,7 @@ class HAChargerDriver(ChargerDriver):
         if ch.ha_switch_entity:
             st = ha.get_entity_state(ch.ha_switch_entity)
             if st:
-                switch_on = str(st.get("state", "")).lower() == "on"
+                switch_on = st.get("state") == ch.ha_control_states()[0]
 
         if cable_sensor:
             # A cable can stay connected while a timer or the car pauses charging.
@@ -179,42 +175,70 @@ class HAChargerDriver(ChargerDriver):
         ha = self._get_ha()
         target_a = 0 if amps < ch.min_current_a else min(amps, ch.max_current_a)
 
-        if not ch.ha_switch_entity or (amps and not ch.ha_current_entity):
+        if not ch.valid_ha_control() or settings.smart.shadow_mode:
             return False
-        if target_a and settings.smart.require_approval:
+        enable, pause = ch.ha_control_states()
+        domain = ch.ha_switch_entity.split(".")[0]
+
+        async def set_control(desired: str) -> bool:
+            data = {"entity_id": ch.ha_switch_entity}
+            if ch.ha_selector:
+                return await ha.call_service(domain, "select_option", {**data, "option": desired})
+            return await ha.call_service(domain, f"turn_{desired}", data)
+
+        control = ha.get_entity_state(ch.ha_switch_entity) or {}
+        if not target_a:
+            # Even with missing metadata, try to pause and require HA readback.
+            if urgent or control.get("state") != pause:
+                if not await set_control(pause):
+                    return False
+            self._last_sent_amps = 0
+            return True
+
+        if settings.smart.require_approval:
             await self.get_state()
             if not self.access.approved:
                 return False
-        ok = True
-        want_on = target_a >= ch.min_current_a
+        if ch.ha_selector:
+            options = (control.get("attributes") or {}).get("options")
+            if not isinstance(options, list) or pause not in options or enable not in options:
+                if isinstance(options, list) and pause in options:
+                    await set_control(pause)
+                return False
 
-        reported = _parse_float((ha.get_entity_state(ch.ha_current_entity) or {}).get("state"))
-        switch = (ha.get_entity_state(ch.ha_switch_entity) or {}).get("state")
-        if want_on and (urgent or reported != target_a):
-            domain = ch.ha_current_entity.split(".")[0]
-            ok &= await ha.call_service(
-                domain, "set_value", {"entity_id": ch.ha_current_entity, "value": target_a}
-            )
-            if not ok:
-                await ha.call_service(
-                    ch.ha_switch_entity.split(".")[0], "turn_off", {"entity_id": ch.ha_switch_entity}
-                )
+        limit = ha.get_entity_state(ch.ha_current_entity) or {}
+        attrs = limit.get("attributes") or {}
+        unit = str(attrs.get("unit_of_measurement") or "").strip().lower()
+        minimum = _parse_float(attrs.get("min"))
+        maximum = _parse_float(attrs.get("max"))
+        if (
+            not re.fullmatch(r"(number|input_number)\.[a-z0-9_]+", ch.ha_current_entity)
+            or unit not in ("", "a")
+            or (minimum is not None and target_a < minimum)
+            or (maximum is not None and target_a > maximum)
+        ):
+            await set_control(pause)
+            return False
+
+        if urgent or _parse_float(limit.get("state")) != target_a:
+            if not await ha.call_service(
+                ch.ha_current_entity.split(".")[0], "set_value",
+                {"entity_id": ch.ha_current_entity, "value": target_a},
+            ):
+                await set_control(pause)
                 return False
             self._last_sent_amps = target_a
 
-        if want_on and settings.smart.require_approval:
+        if settings.smart.require_approval:
             await self.get_state()
             if not self.access.approved:
-                await ha.call_service("switch", "turn_off", {"entity_id": ch.ha_switch_entity})
+                await set_control(pause)
                 return False
-        if urgent or switch != ("on" if want_on else "off"):
-            domain = ch.ha_switch_entity.split(".")[0]
-            service = "turn_on" if want_on else "turn_off"
-            ok &= await ha.call_service(domain, service, {"entity_id": ch.ha_switch_entity})
-            if ok and not want_on:
-                self._last_sent_amps = 0
-
-        return ok
+        if urgent or (ha.get_entity_state(ch.ha_switch_entity) or {}).get("state") != enable:
+            if not await set_control(enable):
+                await set_control(pause)
+                return False
+        return True
 
     def get_diagnostics(self) -> dict[str, Any]:
         ch = self._get_settings().charger

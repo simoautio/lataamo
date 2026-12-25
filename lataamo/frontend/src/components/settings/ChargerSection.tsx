@@ -2,7 +2,7 @@ import { useI18n } from "../../i18n/I18nContext";
 import { EntityPicker } from "../EntityPicker";
 import { NumberField } from "../NumberField";
 import { Advanced, Card, Field, inputCls } from "./Field";
-import { chargerIssue } from "./chargerSetup";
+import { chargerIssue, isSelector } from "./chargerSetup";
 import { OcppConnect, OcppSettings } from "./OcppSettings";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings, LiveSnapshot } from "../../types/api";
@@ -29,8 +29,9 @@ export function ChargerSection({
 }) {
   const { t } = useI18n();
   const choice = driverChoice(form);
-  const issue = wizard && chargerIssue(form);
+  const issue = wizard && chargerIssue(form, entities);
   const c = form.charger;
+  const options = entities.find(e => e.entity_id === c.ha_switch_entity)?.options;
   const setChoice = (id: DriverChoice) => {
     patch("charger", { driver: id === "shadow" ? "ha_entity" : id });
     patch("smart", { shadow_mode: id === "shadow" });
@@ -101,9 +102,38 @@ export function ChargerSection({
           <div className="grid gap-4 sm:grid-cols-2">
             {choice !== "shadow" && <>
               <EntityPicker {...t.fields.haSwitch} required value={c.ha_switch_entity} entities={entities}
-                categories={["switch", "input_boolean"]} onChange={(v) => patch("charger", { ha_switch_entity: v })} />
+                categories={["switch", "input_boolean", "select", "input_select"]}
+                onChange={(v) => {
+                  if (v !== c.ha_switch_entity) onCharger({
+                    ha_switch_entity: v, ha_switch_inverted: isSelector(v) ? false : undefined, ha_enable_option: "", ha_pause_option: "",
+                  });
+                }} />
               <EntityPicker {...t.fields.haCurrent} required value={c.ha_current_entity} entities={entities}
                 categories={["number", "input_number"]} onChange={(v) => patch("charger", { ha_current_entity: v })} />
+              {isSelector(c.ha_switch_entity) ? <>
+                {(["ha_enable_option", "ha_pause_option"] as const).map(key => (
+                  <Field key={key} required {...(key === "ha_enable_option" ? t.fields.haEnable : t.fields.haPause)}>
+                    {options ? (
+                      <select className={inputCls} value={c[key]} onChange={e => onCharger({ [key]: e.target.value })}>
+                        <option value="">—</option>
+                        {options.map(value => <option key={value} value={value}>{value}</option>)}
+                      </select>
+                    ) : (
+                      <input className={inputCls} value={c[key]} maxLength={255}
+                        onChange={e => onCharger({ [key]: e.target.value })} />
+                    )}
+                  </Field>
+                ))}
+              </> : c.ha_switch_entity && (
+                <Field required {...t.fields.haDirection}>
+                  <select className={inputCls} value={c.ha_switch_inverted == null ? "" : c.ha_switch_inverted ? "pause" : "enable"}
+                    onChange={e => onCharger({ ha_switch_inverted: e.target.value === "pause" })}>
+                    <option value="" disabled>—</option>
+                    <option value="enable">{t.fields.haOnAllows}</option>
+                    <option value="pause">{t.fields.haOnPauses}</option>
+                  </select>
+                </Field>
+              )}
             </>}
             <EntityPicker {...t.fields.haPower} value={c.ha_power_entity} entities={entities}
               categories={["power"]} onChange={(v) => patch("charger", { ha_power_entity: v })} />

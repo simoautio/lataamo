@@ -415,6 +415,7 @@ export interface HaEntityItem {
   unit: string;
   device_class: string;
   categories: string[];
+  options?: string[];
 }
 
 export interface LogEntry {
@@ -498,6 +499,9 @@ export interface AppSettings {
     ocpp_id_tag: string;
     ocpp_auto_start: boolean;
     ha_switch_entity: string;
+    ha_switch_inverted?: boolean;
+    ha_enable_option: string;
+    ha_pause_option: string;
     ha_current_entity: string;
     ha_power_entity: string;
     ha_status_entity: string;

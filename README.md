@@ -13,11 +13,11 @@ Check the controls your charger exposes. Firmware and installation settings can 
 | What you have | Choose in setup | What to check |
 | --- | --- | --- |
 | A charger with a configurable OCPP server | **Built-in OCPP** | OCPP 1.6J or 2.0.1, current profiles, connector status and power or current readings. Use one charging outlet, EVSE 1 and connector 1. |
-| A charger already integrated into Home Assistant | **Home Assistant entities** | A switch that enables charging when on and a writable current limit in amps. A cable or status sensor lets Lataamo detect unplugging. |
+| A charger already integrated into Home Assistant | **Home Assistant entities** | An enable switch, pause switch or mode selector plus a writable current limit in amps. A cable or status sensor lets Lataamo detect unplugging. |
 | A charger managed by another controller | **Watch only** | Supply charger measurements through Home Assistant to compare decisions without sending commands. |
 | No charger yet | **Demo** | Open the simulated dashboard directly from Welcome. |
 
-[Check the Home Assistant entity mapping](lataamo/DOCS.md#home-assistant-charger-entities) · [OCPP setup and test coverage](lataamo/DOCS.md#ocpp-setup-and-commissioning) · [Wallbox Pulsar Plus example](lataamo/DOCS.md#connecting-wallbox-pulsar-plus-built-in-ocpp-16j)
+[V2C Trydan and go-eCharger examples](lataamo/DOCS.md#v2c-trydan-and-go-echarger) · [Check the Home Assistant entity mapping](lataamo/DOCS.md#home-assistant-charger-entities) · [OCPP setup and test coverage](lataamo/DOCS.md#ocpp-setup-and-commissioning) · [Wallbox Pulsar Plus example](lataamo/DOCS.md#connecting-wallbox-pulsar-plus-built-in-ocpp-16j)
 
 **Before live control**, check the current limits and phase count for your installation. Lataamo does not provide house fuse protection. Keep your installation’s load management in place. Use only one active charger controller.
 

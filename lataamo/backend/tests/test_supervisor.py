@@ -183,6 +183,12 @@ async def test_entity_listing_reports_why_it_is_empty() -> None:
     items, error = await client.list_entities_with_error()
     assert error is None and [i["entity_id"] for i in items] == ["sensor.a"]
 
+    options = ["neutral", "charge", "dont_charge"]
+    client._http = answer(200, [{"entity_id": "select.force_state", "state": "neutral",
+                                "attributes": {"options": options}}])
+    items, error = await client.list_entities_with_error()
+    assert error is None and items[0]["options"] == options
+
     def refuse(request):
         raise httpx.ConnectError("refused")
 

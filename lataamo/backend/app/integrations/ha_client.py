@@ -404,6 +404,8 @@ class HomeAssistantClient:
                     "unit": str(attrs.get("unit_of_measurement") or ""),
                     "device_class": str(attrs.get("device_class") or ""),
                     "categories": _categorize_entity(st),
+                    **({"options": [v for v in attrs["options"] if isinstance(v, str)]}
+                       if domain in ("select", "input_select") and isinstance(attrs.get("options"), list) else {}),
                 }
             )
         items.sort(key=lambda x: x["entity_id"])
@@ -556,6 +558,9 @@ class HomeAssistantClient:
                     value = state.get("state")
                     if service == "set_value":
                         if _parse_float(value) == data["value"]:
+                            return True
+                    elif service == "select_option":
+                        if value == data["option"]:
                             return True
                     elif value == service.removeprefix("turn_"):
                         return True

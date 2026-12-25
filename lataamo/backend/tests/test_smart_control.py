@@ -651,6 +651,10 @@ async def test_ha_command_needs_readback(controller, monkeypatch):
     ha.fetch_entity_rest.return_value = {"state": "on"}
     assert await ha.call_service("switch", "turn_on", {"entity_id": "switch.test"})
     assert ha.get_entity_state("switch.test")["state"] == "on"
+    request = {"entity_id": "select.charger", "option": "charge"}
+    assert not await ha.call_service("select", "select_option", request)
+    ha.fetch_entity_rest.return_value = {"state": "charge"}
+    assert await ha.call_service("select", "select_option", request)
 
 
 async def test_min_current_above_max_rejected(controller):

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from datetime import datetime
 from enum import StrEnum
 from typing import Any, Literal
@@ -278,12 +279,35 @@ class ChargerSettings(BaseModel):
     # charger waits for authorization and rejects the current limit until then.
     ocpp_auto_start: bool = True
     solar_phase_switch: bool = False
-    # Fallback Home Assistant charger entities
+    # Keep the original field name for existing Home Assistant installations.
     ha_switch_entity: str = ""
+    ha_switch_inverted: bool = False
+    ha_enable_option: str = Field(default="", max_length=255)
+    ha_pause_option: str = Field(default="", max_length=255)
     ha_current_entity: str = ""
     ha_power_entity: str = ""
     ha_status_entity: str = ""
     ha_energy_entity: str = ""
+
+    @property
+    def ha_selector(self) -> bool:
+        return self.ha_switch_entity.startswith(("select.", "input_select."))
+
+    def ha_control_states(self) -> tuple[str, str]:
+        if self.ha_selector:
+            return self.ha_enable_option, self.ha_pause_option
+        return ("off", "on") if self.ha_switch_inverted else ("on", "off")
+
+    def valid_ha_control(self) -> bool:
+        if not re.fullmatch(r"(switch|input_boolean|select|input_select)\.[a-z0-9_]+", self.ha_switch_entity):
+            return False
+        if self.ha_selector:
+            enable, pause = self.ha_control_states()
+            return (
+                not self.ha_switch_inverted and enable != pause
+                and all(v.strip() and v not in ("unknown", "unavailable") for v in (enable, pause))
+            )
+        return True
 
 
 class ControlSettings(BaseModel):

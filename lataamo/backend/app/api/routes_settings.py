@@ -110,6 +110,10 @@ async def put_settings(body: AppSettings, request: Request) -> PublicSettings:
     body.battery = old.battery.model_copy(
         update={k: getattr(body.battery, k) for k in SETTINGS_PAGE_BATTERY}
     )
+    # Older clients omit the direction. Never silently reverse a configured pause switch.
+    if (body.charger.ha_switch_entity == old.charger.ha_switch_entity
+            and "ha_switch_inverted" not in body.charger.model_fields_set):
+        body.charger.ha_switch_inverted = old.charger.ha_switch_inverted
     body.charger.phases_configured = old.charger.phases_configured
     if "setup_complete" not in body.site.model_fields_set:
         body.site.setup_complete = old.site.setup_complete

@@ -169,24 +169,22 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                 value=str(self.settings.charger.ocpp_meter_interval_s),
             )
         ]
-        # Wallbox firmware rejects the whole list when it names a measurand it lacks.
-        measurands = [
-            "Energy.Active.Import.Register",
-            "Power.Active.Import",
-            "Current.Import",
-            "Current.Offered",
-            "Voltage",
-        ]
+        # Some stations reject the whole list for a single unsupported measurand.
+        # Keep a live power or current reading even on devices without a register.
+        energy = "Energy.Active.Import.Register"
+        power = "Power.Active.Import"
+        current = "Current.Import"
         yield [
-            call.ChangeConfiguration(
-                key="MeterValuesSampledData",
-                value=",".join(m for m in measurands if m not in dropped),
-            )
-            for dropped in (
-                (),
-                ("Current.Offered",),
-                ("Current.Offered", "Voltage"),
-                ("Current.Offered", "Voltage", "Current.Import"),
+            call.ChangeConfiguration(key="MeterValuesSampledData", value=",".join(fields))
+            for fields in (
+                (energy, power, current, "Current.Offered", "Voltage"),
+                (energy, power, current, "Voltage"),
+                (energy, power, current),
+                (energy, power),
+                (energy, current),
+                (power, current),
+                (power,),
+                (current,),
             )
         ]
         yield [call.ChangeConfiguration(key="ClockAlignedDataInterval", value="0")]

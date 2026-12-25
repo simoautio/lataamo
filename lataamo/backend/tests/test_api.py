@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
+from threading import Event
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -401,7 +402,14 @@ async def test_cancelled_websocket_stops_receiver(monkeypatch):
 
 def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
     app = create_app(db_path=tmp_path / "roles.db", enable_ocpp=False)
-    with TestClient(app, client=("172.30.32.2", 1234)) as client:
+    closed = Event()
+
+    async def tracked_app(scope, receive, send):
+        await app(scope, receive, send)
+        if scope["type"] == "websocket":
+            closed.set()
+
+    with TestClient(tracked_app, client=("172.30.32.2", 1234)) as client:
         monkeypatch.setenv("SUPERVISOR_TOKEN", "test")
         client.headers.update({"X-Remote-User-Id": "member", "X-Remote-User-Groups": "system-users"})
         dashboard = client.get("/api/dashboard").json()
@@ -413,6 +421,9 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
         assert client.get("/api/status").json()["ocpp_diagnostics"] == {}
         with client.websocket_connect("/api/ws") as ws:
             assert ws.receive_json()["ocpp_diagnostics"] == {}
+            # Finish the ASGI disconnect before TestClient cancels its task.
+            ws.close()
+            assert closed.wait(timeout=2)
         assert client.post("/api/mode", json={"mode": "schedule"}).json()["mode"] == "schedule"
         assert client.put("/api/schedule", json={"windows": []}).status_code == 200
         other = [{"start": "12:00", "end": "13:00", "weekdays": [0]}]
@@ -514,3 +525,26 @@ def test_charger_lock_household_permissions(tmp_path, monkeypatch):
         client.headers["X-Remote-User-Groups"] = "system-users"
         assert client.post("/api/access/settings", json={"enabled": False}).status_code == 403
         assert client.post("/api/access", json=body).json()["access"] == "approved"
+
+
+def test_ha_selector_settings_and_access(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_config, "password", "test")
+    with TestClient(create_app(db_path=tmp_path / "ha.db", enable_ocpp=False)) as client:
+        client.auth = ("lataamo", "test")
+        settings = client.get("/api/settings").json()
+        settings["home_assistant"].update(enabled=True, url="", token="")
+        ch = settings["charger"]
+        ch.update(driver="ha_entity", ha_switch_entity="select.force_state",
+                  ha_current_entity="number.amps", ha_status_entity="binary_sensor.car")
+        for value in ("", "charge", "unknown"):
+            ch.update(ha_enable_option="charge", ha_pause_option=value)
+            assert client.put("/api/settings", json=settings).status_code == 422
+        ch.update(ha_pause_option="dont_charge")
+        assert client.put("/api/settings", json=settings).status_code == 200
+        assert client.post("/api/access/settings", json={"enabled": True}).status_code == 200
+        assert client.post("/api/mode", json={"mode": "now"}).status_code == 200
+        ch.update(ha_enable_option="allow")
+        saved = client.put("/api/settings", json=settings).json()
+        assert saved["smart"]["active_mode"] == "off" and saved["smart"]["require_approval"]
+        ch.update(ha_switch_entity="input_select.helper")
+        assert client.put("/api/settings", json=settings).status_code == 409

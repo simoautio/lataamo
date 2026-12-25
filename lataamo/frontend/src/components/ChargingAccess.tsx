@@ -32,8 +32,8 @@ export function ChargingAccess({ snapshot, admin, onUpdated }: {
       setDialog(null);
     } catch (e) {
       setError(e instanceof Error && e.message.includes("binary sensor")
-        ? fi ? "Määritä ensin kaapelin binäärianturi ja laturin kytkin asetuksissa."
-          : "Configure a binary cable sensor and charger switch in settings first."
+        ? fi ? "Määritä ensin kaapelin binäärianturi ja laturin kytkin tai valikko asetuksissa."
+          : "Configure a binary cable sensor and a charger switch or selector in settings first."
         : fi ? "Tarkista laturin yhteys ja kaapelin tila. Päivitä näkymä ennen uutta yritystä."
           : "Check the connection and cable status. Refresh before trying again.");
     } finally { setBusy(false); }

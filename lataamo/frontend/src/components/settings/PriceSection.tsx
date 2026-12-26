@@ -1,4 +1,5 @@
 import type { PriceSlot } from "../../types/api";
+import { validZone } from "./guide";
 import { useState } from "react";
 import { useI18n } from "../../i18n/I18nContext";
 import { EntityPicker } from "../EntityPicker";
@@ -87,7 +88,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
     ? (fi ? "Esimerkki" : "Example")
     : (fi ? "Nykyisellä pörssihinnalla" : "At current spot");
   const hour = Number(new Intl.DateTimeFormat("en-GB", {
-    timeZone: form.site.timezone, hour: "2-digit", hourCycle: "h23",
+    timeZone: validZone(form.site.timezone) ? form.site.timezone : "UTC", hour: "2-digit", hourCycle: "h23",
   }).format(new Date(currentPrice?.slot_start ?? Date.now())));
   const night = tf.night_start_hour > tf.night_end_hour
     ? hour >= tf.night_start_hour || hour < tf.night_end_hour
@@ -135,11 +136,88 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
     },
   ];
 
+  const transfer = (
+    <Card plain={wizard}
+        title={t.settings.price.transferTitle}
+        purpose={t.settings.price.transferPurpose}
+      >
+        <CheckField
+          {...t.fields.sameDayNight}
+          checked={sameTransfer}
+          onChange={(v) => {
+            setSameTransfer(v);
+            if (v) patch("tariff", { grid_transfer_night_c: tf.grid_transfer_day_c });
+          }}
+        />
+        <div className="grid gap-4 sm:grid-cols-2">
+          {sameTransfer ? (
+            <Field {...t.fields.transfer}>
+              <NumberField
+                step="0.01"
+                min={0}
+                value={tf.grid_transfer_day_c}
+                className={inputCls}
+                onChange={(v) =>
+                  patch("tariff", { grid_transfer_day_c: v, grid_transfer_night_c: v })
+                }
+              />
+            </Field>
+          ) : (
+            <>
+              <Field {...t.fields.dayTransfer}>
+                <NumberField
+                  step="0.01"
+                  min={0}
+                  value={tf.grid_transfer_day_c}
+                  className={inputCls}
+                  onChange={(v) => patch("tariff", { grid_transfer_day_c: v })}
+                />
+              </Field>
+              <Field {...t.fields.nightTransfer}>
+                <NumberField
+                  step="0.01"
+                  min={0}
+                  value={tf.grid_transfer_night_c}
+                  className={inputCls}
+                  onChange={(v) => patch("tariff", { grid_transfer_night_c: v })}
+                />
+              </Field>
+            </>
+          )}
+          <Field {...t.fields.electricityTax}>
+            <NumberField
+              step="0.01"
+              min={0}
+              value={tf.electricity_tax_c}
+              className={inputCls}
+              onChange={(v) => patch("tariff", { electricity_tax_c: v })}
+            />
+          </Field>
+          {needsNightHours && (
+            <>
+              <Field {...t.fields.nightStart}>
+                <HourSelect
+                  value={tf.night_start_hour}
+                  onChange={(h) => patch("tariff", { night_start_hour: h })}
+                />
+              </Field>
+              <Field {...t.fields.nightEnd}>
+                <HourSelect
+                  value={tf.night_end_hour}
+                  onChange={(h) => patch("tariff", { night_end_hour: h })}
+                />
+              </Field>
+            </>
+          )}
+        </div>
+      </Card>
+  );
+
   return (
     <div className="space-y-5">
       {/* 1. Contract type, VAT & buying margin */}
       <Card plain={wizard} title={t.settings.sections.price.title} purpose={t.settings.sections.price.purpose}>
-        <Field {...t.fields.priceSource}>
+        <Field label={t.fields.priceSource.label} help={wizard ? undefined : t.fields.priceSource.help}>
           <div className="grid gap-2 sm:grid-cols-3" role="radiogroup">
             {contractChoices.map((opt) => {
               const active = source === opt.id;
@@ -369,81 +447,18 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
         </div>
       </Card>
 
-      {/* 2. Grid transfer & electricity tax */}
-      <Card
-        title={t.settings.price.transferTitle}
-        purpose={t.settings.price.transferPurpose}
-      >
-        <CheckField
-          {...t.fields.sameDayNight}
-          checked={sameTransfer}
-          onChange={(v) => {
-            setSameTransfer(v);
-            if (v) patch("tariff", { grid_transfer_night_c: tf.grid_transfer_day_c });
-          }}
-        />
-        <div className="grid gap-4 sm:grid-cols-2">
-          {sameTransfer ? (
-            <Field {...t.fields.transfer}>
-              <NumberField
-                step="0.01"
-                min={0}
-                value={tf.grid_transfer_day_c}
-                className={inputCls}
-                onChange={(v) =>
-                  patch("tariff", { grid_transfer_day_c: v, grid_transfer_night_c: v })
-                }
-              />
-            </Field>
-          ) : (
-            <>
-              <Field {...t.fields.dayTransfer}>
-                <NumberField
-                  step="0.01"
-                  min={0}
-                  value={tf.grid_transfer_day_c}
-                  className={inputCls}
-                  onChange={(v) => patch("tariff", { grid_transfer_day_c: v })}
-                />
-              </Field>
-              <Field {...t.fields.nightTransfer}>
-                <NumberField
-                  step="0.01"
-                  min={0}
-                  value={tf.grid_transfer_night_c}
-                  className={inputCls}
-                  onChange={(v) => patch("tariff", { grid_transfer_night_c: v })}
-                />
-              </Field>
-            </>
-          )}
-          <Field {...t.fields.electricityTax}>
-            <NumberField
-              step="0.01"
-              min={0}
-              value={tf.electricity_tax_c}
-              className={inputCls}
-              onChange={(v) => patch("tariff", { electricity_tax_c: v })}
-            />
-          </Field>
-          {needsNightHours && (
-            <>
-              <Field {...t.fields.nightStart}>
-                <HourSelect
-                  value={tf.night_start_hour}
-                  onChange={(h) => patch("tariff", { night_start_hour: h })}
-                />
-              </Field>
-              <Field {...t.fields.nightEnd}>
-                <HourSelect
-                  value={tf.night_end_hour}
-                  onChange={(h) => patch("tariff", { night_end_hour: h })}
-                />
-              </Field>
-            </>
-          )}
-        </div>
-      </Card>
+      {wizard ? (
+        <details className="evcc-inset rounded-xl px-4 py-3" open={isFixed && !sameFixed}>
+          <summary className="cursor-pointer text-sm font-medium">{t.settings.price.transferTitle}
+            <span className="mt-1 block text-xs font-normal text-[var(--evcc-muted)]">
+              {sameTransfer ? tf.grid_transfer_day_c : (
+                <>{fi ? "Päivä" : "Day"} {tf.grid_transfer_day_c} · {fi ? "Yö" : "Night"} {tf.grid_transfer_night_c}</>
+              )} · {fi ? "Vero" : "Tax"} {tf.electricity_tax_c} {unit}
+            </span>
+          </summary>
+          <div className="mt-4">{transfer}</div>
+        </details>
+      ) : transfer}
 
       {/* 3. Selling / solar export margin */}
       {!wizard && (

@@ -56,11 +56,11 @@ export function ChargerSection({
             </label>
           ))}
         </fieldset>
-        {wizard && <Field {...t.fields.loadpointName}>
+        {wizard && choice !== "mock" && <Field {...t.fields.loadpointName}>
           <input value={form.site.loadpoint_name} className={inputCls}
             onChange={(e) => patch("site", { loadpoint_name: e.target.value })} />
         </Field>}
-        <div className="grid gap-4 sm:grid-cols-3">
+        {(!wizard || choice !== "mock") && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">
           <Field {...t.fields.minCurrent}>
             <NumberField min={6} max={16} value={c.min_current_a}
               onChange={(v) => patch("charger", { min_current_a: v })} className={inputCls} />
@@ -69,14 +69,14 @@ export function ChargerSection({
             <NumberField min={6} max={32} value={c.max_current_a}
               onChange={(v) => patch("charger", { max_current_a: v })} className={inputCls} />
           </Field>
-          <Field {...t.fields.phases}>
+          <div className="max-sm:col-span-2"><Field {...t.fields.phases}>
             <select value={c.default_phases} className={inputCls}
               onChange={(e) => patch("charger", { default_phases: Number(e.target.value) })}>
               <option value={3}>{t.settings.charger.phases3}</option>
               <option value={1}>{t.settings.charger.phases1}</option>
             </select>
-          </Field>
-        </div>
+          </Field></div>
+        </div>}
         {!wizard && (
           <Advanced>
             <Field {...t.fields.efficiency}>

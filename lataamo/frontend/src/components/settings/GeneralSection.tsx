@@ -1,3 +1,4 @@
+import { validZone } from "./guide";
 import { Download } from "lucide-react";
 import { api } from "../../api/client";
 import { useI18n } from "../../i18n/I18nContext";
@@ -5,6 +6,9 @@ import { Card, Field, inputCls } from "./Field";
 import type { SectionProps } from "./useSettingsForm";
 import type { Lang } from "../../i18n/translations";
 import type { ThemeMode } from "../../types/api";
+
+const zones = typeof Intl.supportedValuesOf === "function" ? ["UTC", ...Intl.supportedValuesOf("timeZone")]
+  : ["UTC", "Europe/Helsinki", "Europe/Stockholm", "Europe/Oslo", "Europe/Tallinn"];
 
 export function GeneralSection({ form, patch, wizard, onRunSetup }: SectionProps & { onRunSetup?: () => void }) {
   const { t, lang, setLang } = useI18n();
@@ -24,8 +28,15 @@ export function GeneralSection({ form, patch, wizard, onRunSetup }: SectionProps
           </select>
         </Field>
         <Field {...t.fields.timezone}>
-          <input value={form.site.timezone} className={inputCls}
+          <input value={form.site.timezone} className={inputCls} list="lataamo-timezones"
+            autoComplete="off" spellCheck={false} aria-invalid={!validZone(form.site.timezone)}
             onChange={(e) => patch("site", { timezone: e.target.value })} />
+          <datalist id="lataamo-timezones">
+            {zones.map(zone => <option key={zone} value={zone} />)}
+          </datalist>
+          {wizard && !validZone(form.site.timezone) && (
+            <span role="alert" className="mt-1 block text-xs text-rose-600 dark:text-rose-300">{t.setup.invalidZone}</span>
+          )}
         </Field>
         {!wizard && (
           <>

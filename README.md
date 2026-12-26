@@ -59,10 +59,14 @@ Compose publishes the OCPP listener on TCP port 8887. Keep plain WS on a trusted
 
 ## First setup
 
-1. **Welcome** — Confirm the site time zone. On standalone installations, enable Home Assistant if you need its entities. To explore first, select **Open demo dashboard**. Return through **Settings → General → Run setup again**.
+[**Käyttöönotto ja asetukset suomeksi**](docs/kayttoonotto.md)
+
+For scheduled charging, follow the five steps below. Select **Include grid meter and solar** on Welcome to add two steps for solar charging and home energy sensors.
+
+1. **Welcome** — Confirm the site time zone. On standalone installations, enable Home Assistant if you need its entities. To explore first, select **Open demo dashboard**. Return through **Settings → Guided setup**.
 2. **Charger** — Choose the connection method above, name the charger and check current limits and phases. **Save and continue** applies each step immediately. Switching from Demo or Watch only to live control selects **Off**, which can pause the charger.
-3. **Grid meter and price** — Skip the meter if you only need scheduled grid charging. For Solar, use a net power sensor or separate import and export sensors. Choose Nord Pool and your area, a fixed contract or a Home Assistant price sensor. Check local taxes and fees.
-4. **Solar and vehicle** — Skip solar equipment you don't have. Set the car’s usable battery capacity and limit. With a battery percentage sensor you can plan to a percentage. Otherwise choose a kWh target.
+3. **Price** — Choose Nord Pool and your area, a fixed contract or a Home Assistant price sensor. Check local taxes and fees.
+4. **Vehicle** — Set the car’s usable battery capacity and limit. With a battery percentage sensor you can plan to a percentage. Otherwise choose a kWh target.
 5. **Review** — Edit any row to correct a setting. Open the dashboard, select the car and confirm that the cable state matches the charger. Try **Now** and then **Off** while watching the charger. Verify the actual power response before scheduling unattended charging.
 
 | I want to… | On the dashboard |

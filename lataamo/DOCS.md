@@ -8,15 +8,21 @@ Local-first, evcc-inspired smart EV charger controller with a **built-in OCPP se
 
 ### First setup
 
-**Save and continue** applies each step immediately. Back and Skip discard the current step’s unsaved changes. Reloading in the same tab resumes first setup at the last step you opened. **Exit with saved settings** opens the dashboard with the steps you already saved. Run the wizard again from **Settings → General → Run setup again**.
+Use **Settings → Guided setup** to revisit setup. The basic route covers Welcome, Charger, Price, Vehicle and Review. Select **Include grid meter and solar** on Welcome for all seven steps. Either route keeps existing settings for steps you skip.
+
+**Save and continue** applies each step immediately. Back and Skip discard edits on the current step. Reloading the same tab returns to the current step with saved values. **Exit with saved settings** opens the dashboard. [Suomenkielinen ohje](../docs/kayttoonotto.md)
 
 1. **Welcome** — Confirm language and site time zone. To explore without a charger, choose **Open demo dashboard** on a fresh install. For standalone installations using Home Assistant sensors, enable **Use Home Assistant**, enter its URL and a long-lived access token, then test the connection. The URL must be reachable from the controller.
 2. **Charger** — Choose [OCPP](#ocpp-setup-and-commissioning) if the station supports a custom server and charging profiles. Alternatively, map [Home Assistant entities](#home-assistant-charger-entities) or try [Watch only](#trial-alongside-evcc) with an existing controller. Enter a recognizable charger name. Confirm minimum and maximum current and the number of phases. Before switching to live control, disconnect the other controller. Saving a live driver from Demo or Watch only selects **Off** and may pause charging immediately.
-3. **Grid meter** — For Solar, check the sign and units of the [grid readings](#configuring-sensors). Skip this step if you only want scheduled or immediate grid charging without a meter. Lataamo does not protect house fuses. Keep independent load management in place.
-4. **Price** — Choose the appropriate Nord Pool area, a fixed contract or a Home Assistant price sensor. Check VAT, transfer fees, tax and supplier margin against your bill. The initial values are examples for Finland.
-5. **Solar** — Review suggested sensors before saving. Skip this step to keep the current settings. A production forecast is optional.
+3. **Grid meter** (optional) — For Solar, check the sign and units of the [grid readings](#configuring-sensors). Skip this step if you only want scheduled or immediate grid charging without a meter. Lataamo does not protect house fuses. Keep independent load management in place.
+4. **Price** — Choose the appropriate Nord Pool area, a fixed contract or a Home Assistant price sensor. Expand **Grid transfer & electricity tax**. Check VAT, transfer fees, tax and supplier margin against your bill. The initial values are examples for Finland.
+5. **Solar** (optional) — Review suggested sensors before saving. Skip this step to keep the current settings. A production forecast is optional.
 6. **Vehicle** — Set the usable battery capacity and charge limit. Add a [battery level sensor](#vehicle-battery-level-from-home-assistant) for percentage goals. With no battery reading, plan in kWh. Add other cars later in **Settings → Vehicles**.
 7. **Review** — Select **Edit** beside a row to change it, then **Save and return to review**. A configured sensor still needs to be checked against a live reading. **Open dashboard** finishes setup.
+
+### Finding and saving settings
+
+Open **Settings** to see your charger connection, cars, price source and optional features. Search by topic such as OCPP, transfer or MQTT. Use **All settings** to return to the list or switch sections using the menu. The save bar follows you between sections. **Save** applies all pending edits and **Discard** restores the last saved settings. If a highlighted issue is in another section, follow the edit link. Leaving with unsaved changes prompts you to discard them or keep editing.
 
 ### First live charge
 

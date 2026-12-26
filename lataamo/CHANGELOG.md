@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.25.0
+- Guided setup now takes five steps by default. Add the grid meter and solar steps on Welcome or edit them from Review.
+- Search settings by topic, see connection status and jump to settings that need attention. Save or discard pending edits from any section.
+- The wizard remembers your step when you reload the same tab. Improved time zone selection, smaller vehicle and price forms, and new instructions in Finnish and English.
+
 ## 0.24.0
 - Home Assistant chargers can now use a switch that pauses charging when on, or a selector with separate allow and pause options. Existing switch mappings retain their direction.
 - Setup and settings include examples for V2C Trydan and go-eCharger MQTT. Changing the controls returns charging to Off. Verify pause and cable detection on your own hardware.

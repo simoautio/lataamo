@@ -1,23 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
-import {
-  AlertTriangle,
-  Car,
-  CheckCircle2,
-  Cpu,
-  FileText,
-  Plug,
-  RotateCcw,
-  Save,
-  Shield,
-  SlidersHorizontal,
-  Sun,
-  Zap,
-} from "lucide-react";
+import { AlertTriangle, ArrowLeft, CheckCircle2, RotateCcw, Save } from "lucide-react";
+import { SettingsIndex, tabs } from "./settings/SettingsIndex";
+import { settingsIssue, type Tab } from "./settings/guide";
+import { inputCls } from "./settings/Field";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { useSettingsForm } from "./settings/useSettingsForm";
 import { LogsTab } from "./settings/LogsTab";
-import { chargerIssue } from "./settings/chargerSetup";
 import { ChargerSection } from "./settings/ChargerSection";
 import { VehicleSection, VehicleSensorList } from "./settings/VehicleSection";
 import { GridSection, realCharger } from "./settings/GridSection";
@@ -27,23 +16,27 @@ import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 
-type Tab = "charger" | "grid" | "price" | "solar" | "vehicles" | "connections" | "general" | "logs";
-
 export function SettingsView({
   snapshot,
   timeZone,
   onSettingsSaved,
   onRunSetup,
+  onEditState,
 }: {
   snapshot: LiveSnapshot | null;
   /** Saved site timezone, not the one being edited. */
   timeZone?: string;
   onSettingsSaved: (s: AppSettings) => void;
   onRunSetup?: () => void;
+  onEditState: (state: "saved" | "dirty" | "saving") => void;
 }) {
-  const { t, lang } = useI18n();
-  const fi = lang === "fi";
-  const [tab, setTab] = useState<Tab>("charger");
+  const { t, lang, setLang } = useI18n();
+  const [tab, setTab] = useState<Tab | null>(null);
+  const [query, setQuery] = useState("");
+  const open = (next: Tab | null) => {
+    setTab(next);
+    window.scrollTo(0, 0);
+  };
   const {
     form,
     saved,
@@ -65,10 +58,15 @@ export function SettingsView({
   } = useSettingsForm();
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
 
-  // Allow unrelated edits on older installations with incomplete entity mappings.
-  const issue = form && saved && (JSON.stringify(form.charger) !== JSON.stringify(saved.charger)
-    || form.smart.shadow_mode !== saved.smart.shadow_mode)
-    ? chargerIssue(form, haEntities) : null;
+  useEffect(() => {
+    onEditState(saving ? "saving" : dirty ? "dirty" : "saved");
+  }, [dirty, saving, onEditState]);
+  useEffect(() => {
+    if (dirty || !savedMsg) return;
+    const timeout = setTimeout(() => setSavedMsg(null), 3000);
+    return () => clearTimeout(timeout);
+  }, [dirty, savedMsg]);
+  const issue = form && saved ? settingsIssue(form, saved, haEntities, t) : null;
   const doSave = useCallback(async () => {
     if (issue) return;
     setSavedMsg(null);
@@ -101,7 +99,7 @@ export function SettingsView({
     };
   }, [dirty, saving, doSave]);
 
-  if (!form) {
+  if (!form || !saved) {
     return (
       <div
         role={loadError ? "alert" : undefined}
@@ -114,7 +112,7 @@ export function SettingsView({
     );
   }
   const saveFailed = !!error || !!issue;
-  const statusMsg = issue ? t.setup.reasons[issue] : error ? `${t.settings.saveFailed}: ${error}` : dirty ? null : savedMsg;
+  const statusMsg = issue ? issue.message : error ? `${t.settings.saveFailed}: ${error}` : dirty ? null : savedMsg;
 
   const autodetectHa = async () => {
     const { url, token } = form.home_assistant;
@@ -123,96 +121,27 @@ export function SettingsView({
     return applySuggestions(res.suggestions || {});
   };
 
-  const tabs: { id: Tab; icon: React.ReactNode }[] = [
-    { id: "charger", icon: <Cpu className="h-3.5 w-3.5" /> },
-    { id: "grid", icon: <Shield className="h-3.5 w-3.5" /> },
-    { id: "price", icon: <Zap className="h-3.5 w-3.5" /> },
-    { id: "solar", icon: <Sun className="h-3.5 w-3.5" /> },
-    { id: "vehicles", icon: <Car className="h-3.5 w-3.5" /> },
-    { id: "connections", icon: <Plug className="h-3.5 w-3.5" /> },
-    { id: "general", icon: <SlidersHorizontal className="h-3.5 w-3.5" /> },
-    { id: "logs", icon: <FileText className="h-3.5 w-3.5" /> },
-  ];
-
+  const discard = () => {
+    setLang(saved.site.language);
+    setSavedMsg(null);
+    reset();
+  };
   return (
-    <div className="space-y-5">
-      {/* Sub-navigation + Save */}
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="evcc-card flex w-full flex-wrap gap-1 rounded-2xl p-1.5 md:flex-1">
-          {tabs.map((item) => {
-            const active = tab === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setTab(item.id)}
-                className={`flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-medium transition ${
-                  active
-                    ? "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300"
-                    : "text-[var(--evcc-muted)] hover:bg-[var(--evcc-surface-alt)] hover:text-[var(--evcc-text)]"
-                }`}
-              >
-                <span className={active ? "text-emerald-500" : "opacity-75"}>{item.icon}</span>
-                {t.settings.sections[item.id].title}
-              </button>
-            );
-          })}
-        </div>
-
-        <div className="flex items-center gap-2">
-          {dirty && (
-            <button
-              type="button"
-              disabled={saving}
-              onClick={reset}
-              className="evcc-card inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-medium text-[var(--evcc-muted)] transition hover:text-[var(--evcc-text)] disabled:opacity-50"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-              {fi ? "Kumoa" : "Discard"}
-            </button>
-          )}
-          <button
-            type="button"
-            disabled={saving || !!issue}
-            onClick={() => void doSave()}
-            className={`inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-semibold shadow-sm transition disabled:opacity-50 ${
-              dirty
-                ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 ring-2 ring-emerald-500/40 hover:brightness-105"
-                : "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 opacity-85 hover:opacity-100"
-            }`}
-          >
-            <Save className="h-4 w-4" />
-            {saving ? t.settings.saving : t.settings.save}
-            {dirty && <span className="h-2 w-2 rounded-full bg-slate-950/70" />}
+    <div className="space-y-4">
+      {tab ? (
+        <div className="flex items-center justify-between gap-3">
+          <button type="button" onClick={() => open(null)}
+            className="evcc-inset flex min-h-11 shrink-0 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold">
+            <ArrowLeft className="size-4" />{t.setup.all}
           </button>
+          <select className={inputCls + " min-h-11 min-w-0 max-w-60"} aria-label={t.app.settings}
+            value={tab} onChange={e => open(e.target.value as Tab)}>
+            {tabs.map(key => <option key={key} value={key}>{t.settings.sections[key].title}</option>)}
+          </select>
         </div>
-      </div>
-
-      {dirty && !statusMsg && (
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-amber-500/35 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-300">
-          <span>
-            {fi ? "Tallentamattomia muutoksia" : "You have unsaved changes"}
-          </span>
-          <span className="font-mono text-caption opacity-80">Ctrl / ⌘ + S</span>
-        </div>
-      )}
-
-      {statusMsg && (
-        <div
-          role={saveFailed ? "alert" : "status"}
-          className={`flex items-center gap-2.5 rounded-2xl border px-4 py-3 text-xs font-medium ${
-            saveFailed
-              ? "border-rose-500/35 bg-rose-500/10 text-rose-600 dark:text-rose-300"
-              : "border-emerald-500/35 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-          }`}
-        >
-          {saveFailed ? (
-            <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
-          ) : (
-            <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-          )}
-          <span>{statusMsg}</span>
-        </div>
+      ) : (
+        <SettingsIndex form={form} entities={haEntities} snapshot={snapshot}
+          query={query} onQuery={setQuery} onOpen={open} onRunSetup={onRunSetup} />
       )}
 
       {saved && realCharger(form) && !realCharger(saved) && (
@@ -271,6 +200,34 @@ export function SettingsView({
 
       {/* TAB: In-App Live Logs Viewer */}
       {tab === "logs" && <LogsTab timeZone={timeZone} />}
+
+      {(dirty || statusMsg || saving) && (
+        <div className="evcc-card sticky bottom-2 z-10 flex flex-wrap items-center justify-between gap-2 rounded-2xl p-3 shadow-lg">
+          <div role={saveFailed ? "alert" : "status"}
+            className={`min-w-0 flex-1 basis-44 text-xs [overflow-wrap:anywhere] ${saveFailed ? "text-rose-700 dark:text-rose-300" : ""}`}>
+            <span className="flex items-center gap-2">
+              {saveFailed ? <AlertTriangle className="size-4 shrink-0" /> :
+                !dirty && <CheckCircle2 className="size-4 shrink-0 text-emerald-500" />}
+              {statusMsg || t.setup.changed}
+            </span>
+            {issue && tab !== issue.tab && (
+              <button type="button" onClick={() => open(issue.tab)} className="mt-1 min-h-8 font-semibold underline">
+                {t.setup.edit} · {t.settings.sections[issue.tab].title}
+              </button>
+            )}
+          </div>
+          {dirty && <div className="ml-auto flex items-center gap-2">
+            <button type="button" aria-label={t.setup.discard} disabled={saving} onClick={discard}
+              className="evcc-inset inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-medium">
+              <RotateCcw className="size-4" />{lang === "fi" ? "Kumoa" : "Discard"}
+            </button>
+            <button type="button" aria-label={t.settings.save} disabled={saving || !!issue} onClick={() => void doSave()}
+              className="inline-flex min-h-11 items-center gap-2 rounded-xl bg-emerald-400 px-4 text-xs font-semibold text-slate-950 disabled:opacity-50">
+              <Save className="size-4" />{saving ? t.settings.saving : lang === "fi" ? "Tallenna" : "Save"}
+            </button>
+          </div>}
+        </div>
+      )}
     </div>
   );
 }

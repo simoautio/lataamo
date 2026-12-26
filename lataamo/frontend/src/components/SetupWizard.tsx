@@ -1,33 +1,38 @@
 import { useEffect, useRef, useState } from "react";
-import { AlertTriangle, Check, CheckCircle2, Minus } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Minus, Play } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 import { ChargerSection, driverChoice } from "./settings/ChargerSection";
 import { HaConnection } from "./settings/ConnectionsSection";
-import { GridSection, meterStatus, realCharger } from "./settings/GridSection";
+import { GridSection, realCharger } from "./settings/GridSection";
 import { GeneralSection } from "./settings/GeneralSection";
 import { PriceSection } from "./settings/PriceSection";
 import { BatterySection, SolarSection } from "./settings/SolarSection";
 import { VehicleFields, VehicleSensorList, newVehicle } from "./settings/VehicleSection";
 import { chargerIssue } from "./settings/chargerSetup";
 import { useSettingsForm } from "./settings/useSettingsForm";
+import { setupRows, setupSteps, STEPS, validZone, missingPrice, type Step } from "./settings/guide";
+import { CheckField } from "./settings/Field";
+import { validGridPair } from "../gridMeter";
 
-export const STEPS = ["welcome", "charger", "grid", "price", "solar", "vehicle", "done"] as const;
 const STEP_KEY = "lataamo_setup_step";
 
-function readStep(): number {
+function readStep(): Step {
   try {
     const n = Number(window.sessionStorage.getItem(STEP_KEY));
-    return Number.isInteger(n) && n >= 0 && n < STEPS.length ? n : 0;
+    return Number.isInteger(n) && n >= 0 && n < STEPS.length ? STEPS[n] : "welcome";
   } catch {
-    return 0;
+    return "welcome";
   }
 }
 
 function clearStep() {
   try {
+    window.sessionStorage.removeItem("lataamo_setup_open");
     window.sessionStorage.removeItem(STEP_KEY);
+    window.sessionStorage.removeItem(STEP_KEY + "_energy");
+    window.sessionStorage.removeItem(STEP_KEY + "_editing");
   } catch {
     // ignore
   }
@@ -39,7 +44,13 @@ export const STEP_SUGGESTIONS: Partial<Record<(typeof STEPS)[number], string[]>>
   solar: ["solar_power_entity", "solar_forecast_entity", "solar_forecast_tomorrow_entity", "battery_soc_entity", "battery_power_entity"],
 };
 
-type Status = "ok" | "warn" | "unused";
+function readEnergySteps() {
+  try {
+    return sessionStorage.getItem(STEP_KEY) !== null && sessionStorage.getItem(STEP_KEY + "_energy") !== "no";
+  } catch {
+    return false;
+  }
+}
 
 export function SetupWizard({ snapshot, onDone }: {
   snapshot: LiveSnapshot | null;
@@ -49,28 +60,36 @@ export function SetupWizard({ snapshot, onDone }: {
   const s = t.setup;
   const f = useSettingsForm();
   const { form, saved, patch, entities, hints } = f;
-  const [step, setStepState] = useState(readStep);
-
-  const review = STEPS.length - 1;
-  const [editing, setEditing] = useState(false);
-  const applied = useRef(new Set<string>());
-  const setStep = (n: number, keep = false) => {
-    if (!keep) {
-      if (STEPS[step] === "welcome" && saved) setLang(saved.site.language);
-      f.reset();
-      applied.current.delete(STEPS[step]);
+  const [id, setId] = useState(readStep);
+  const [includeEnergy, setIncludeEnergy] = useState(readEnergySteps);
+  const steps = setupSteps(includeEnergy);
+  const step = steps.indexOf(id);
+  const [editing, setEditing] = useState(() => {
+    try {
+      return step < 0 || (id !== "done" && sessionStorage.getItem(STEP_KEY) !== null
+        && sessionStorage.getItem(STEP_KEY + "_editing") === "yes");
+    } catch {
+      return step < 0;
     }
-    if (n === review) setEditing(false);
-    setStepState(n);
+  });
+  const applied = useRef(new Set<string>());
+  const setStep = (next: Step, keep = false, edit = false) => {
+    if (!keep) {
+      if (id === "welcome" && saved) setLang(saved.site.language);
+      f.reset();
+      applied.current.delete(id);
+    }
+    setEditing(edit);
+    setId(next);
     f.clearError();
     try {
-      window.sessionStorage.setItem(STEP_KEY, String(n));
+      sessionStorage.setItem(STEP_KEY, String(STEPS.indexOf(next)));
+      sessionStorage.setItem(STEP_KEY + "_editing", edit ? "yes" : "no");
+      sessionStorage.setItem(STEP_KEY + "_energy", includeEnergy ? "yes" : "no");
     } catch {
-      // ignore
+      // Storage is optional in embedded browsers.
     }
   };
-
-  const id = STEPS[step];
 
   // Prefill the timezone once, while it is still the default.
   useEffect(() => {
@@ -121,7 +140,7 @@ export function SetupWizard({ snapshot, onDone }: {
       heading.current?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
     }
-  }, [step, ready]);
+  }, [id, ready]);
 
   if (!form || !saved) {
     return (
@@ -143,8 +162,11 @@ export function SetupWizard({ snapshot, onDone }: {
   };
 
   const offerDemo = id === "welcome" && driverChoice(saved) === "mock";
-  const forward = editing ? review : step + 1;
+  const forward = editing ? "done" : steps[step + 1];
   const issue = chargerIssue(form, entities);
+  const blocked = (id === "charger" && !!issue) || (id === "welcome" && !validZone(form.site.timezone))
+    || (id === "grid" && form.home_assistant.grid_meter_mode === "split" && !validGridPair(form.home_assistant))
+    || (id === "price" && missingPrice(form));
   const next = async () => {
     if (await f.save()) setStep(forward, true);
   };
@@ -152,108 +174,27 @@ export function SetupWizard({ snapshot, onDone }: {
   const vehicle = form.vehicles.find((v) => v.id !== "guest");
   const sp = { form, patch, entities, wizard: true };
 
-  const rows = ((): { key: keyof typeof s.rows; to: number; status: Status; reason: string }[] => {
-    const r = s.reasons;
-    const diag = snapshot?.ocpp_diagnostics;
-    const choice = driverChoice(form);
-    let charger: [Status, string];
-    if (issue) {
-      charger = ["warn", r[issue]];
-    } else if (choice === "ocpp") {
-      charger = diag?.connected && diag.charge_point_id === form.charger.ocpp_charge_point_id
-        ? ["ok", [r.ocppConnected, `${diag.vendor ?? ""} ${diag.model ?? ""}`.trim()].filter(Boolean).join(": ")]
-        : ["warn", r.ocppWaiting];
-    } else if (choice === "mock") {
-      charger = ["ok", r.mock];
-    } else if (!snapshot?.telemetry.ha_connected || snapshot.charger.protocol_version !== "ha_entity" || !snapshot.charger.connected) {
-      charger = ["warn", r.haOffline];
-    } else if (!form.charger.ha_status_entity) {
-      charger = ["warn", s.noStatus];
-    } else {
-      charger = ["ok", choice === "shadow" ? r.shadow : r.haOk];
-    }
-    const meter = meterStatus(form);
-    const grid: [Status, string] =
-      meter === "noMeter"
-        ? realCharger(form) ? ["warn", r.noMeter] : ["unused", r.noMeterUnused]
-        : ["ok", r.gridOk];
-    const h = form.home_assistant;
-    const priceSource = form.tariff.price_source ?? "nordpool";
-    const priceConfigured = priceSource !== "home_assistant" || Boolean(h.enabled && h.price_entity);
-    const priceReason =
-      priceSource === "nordpool"
-        ? `Nord Pool · ${form.tariff.nordpool_area || "FI"}`
-        : priceSource === "fixed"
-          ? `${t.settings.price.sourceFixed} · ${(form.tariff.fixed_price_day_c ?? 8).toFixed(1)} ${t.energy.priceUnit}`
-          : priceConfigured
-            ? r.priceOk
-            : r.priceMissing;
-    return [
-      { key: "welcome", to: 0, status: "ok", reason: form.site.timezone },
-      { key: "charger", to: 1, status: charger[0], reason: charger[1] },
-      { key: "grid", to: 2, status: grid[0], reason: grid[1] },
-      {
-        key: "price",
-        to: 3,
-        status: priceConfigured ? "ok" : "warn",
-        reason: priceReason,
-      },
-      { key: "solar", to: 4, status: h.solar_power_entity ? "ok" : "unused", reason: h.solar_power_entity ? r.solarOk : r.solarNone },
-      {
-        key: "vehicle", to: 5, status: vehicle ? "ok" : "warn",
-        reason: vehicle ? `${vehicle.name} · ${vehicle.capacity_kwh} kWh` : r.vehicleNone,
-      },
-    ];
-  })();
-
+  const rows = setupRows(form, snapshot, entities, t);
+  const needsReview = rows.some(row => row.status === "warn");
+  const progress = editing ? steps.length : step + 1;
   return (
-    <div className="mx-auto max-w-2xl space-y-5 px-4 py-6 sm:py-10">
-      <div className="flex items-center gap-3">
-        <img
-          src="./favicon.png"
-          alt=""
-          className="h-9 w-9 rounded-xl shadow-sm ring-1 ring-black/10 dark:ring-white/10"
-        />
-        <div>
-          <div className="text-base font-semibold tracking-tight">Lataamo</div>
-          <div className="text-caption text-[var(--evcc-muted)]">
-            {step + 1} / {STEPS.length} · {s.steps[id].title}
-          </div>
-        </div>
+    <div className="mx-auto max-w-2xl space-y-4 px-3 py-4 sm:px-5 sm:py-8">
+      <div className="flex items-center gap-2.5 px-1">
+        <img src="./favicon.png" alt="" className="size-8 rounded-xl" />
+        <span className="text-base font-semibold">Lataamo</span>
+        <span className="ml-auto text-xs font-medium text-[var(--evcc-muted)]">
+          {editing ? s.edit : s.startSetup} · {progress} / {steps.length}
+        </span>
       </div>
-
-      {/* Stepper */}
-      <ol className="evcc-card flex flex-wrap gap-1.5 rounded-2xl p-2 text-caption">
-        {STEPS.map((k, i) => {
-          const current = i === step;
-          const past = i < step;
-          return (
-            <li
-              key={k}
-              aria-current={current ? "step" : undefined}
-              className={`inline-flex items-center gap-1.5 rounded-xl px-2.5 py-1.5 font-medium transition ${
-                current
-                  ? "bg-emerald-500/15 text-emerald-700 ring-1 ring-emerald-500/30 dark:text-emerald-300"
-                  : past
-                    ? "text-[var(--evcc-text)] opacity-80"
-                    : "text-[var(--evcc-muted)] opacity-60"
-              }`}
-            >
-              <span
-                className={`flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold ${
-                  current
-                    ? "bg-emerald-500 text-slate-950"
-                    : past
-                      ? "bg-emerald-500/20 text-emerald-500"
-                      : "bg-[var(--evcc-surface-alt)]"
-                }`}
-              >
-                {past ? <Check className="h-2.5 w-2.5" /> : i + 1}
-              </span>
-              {s.steps[k].title}
-            </li>
-          );
-        })}
+      <ol aria-label={s.startSetup} className="flex gap-1.5 px-1">
+        {steps.map((key, index) => (
+          <li key={key} aria-current={key === id ? "step" : undefined} className="min-w-0 flex-1">
+            <div className={`h-1 rounded-full ${index < progress ? "bg-emerald-500" : "bg-[var(--evcc-border)]"}`} />
+            <span className={`mt-1.5 block text-center text-caption max-sm:sr-only ${key === id ? "font-bold" : "text-[var(--evcc-muted)]"}`}>
+              {s.steps[key].title}
+            </span>
+          </li>
+        ))}
       </ol>
 
       <fieldset disabled={f.saving} className="evcc-card min-w-0 space-y-5 rounded-2xl p-5 sm:p-6">
@@ -264,22 +205,17 @@ export function SetupWizard({ snapshot, onDone }: {
 
         {id === "welcome" && (
           <>
-            <div className="evcc-inset space-y-3 rounded-xl p-3 text-sm">
-              <p>{s.savingHint}</p>
-              {offerDemo && <button type="button" disabled={f.saving} onClick={() => void complete()}
-                className="min-h-10 rounded-lg bg-emerald-500/15 px-3 text-xs font-semibold text-emerald-800 dark:text-emerald-300">
-                {s.openDemo}
-              </button>}
-            </div>
             <GeneralSection {...sp} />
-            {!form.ha_supervisor_managed && <p className="text-sm">{s.optionalHa}</p>}
-            <HaConnection
-              {...sp}
-              snapshot={snapshot}
-              onTested={(ok) =>
-                ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)
-              }
-            />
+            {!editing && <div className="evcc-inset rounded-xl p-3.5">
+              <CheckField label={s.energySteps} help={s.energyHelp} checked={includeEnergy} onChange={setIncludeEnergy} />
+            </div>}
+            <div className="space-y-2">
+              <HaConnection {...sp} snapshot={snapshot}
+                onTested={(ok) => ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)} />
+              {!form.ha_supervisor_managed && !form.home_assistant.enabled &&
+                <p className="ml-6 text-caption text-[var(--evcc-muted)]">{s.optionalHa}</p>}
+            </div>
+            <p className="text-xs text-[var(--evcc-muted)]">{s.savingHint}</p>
           </>
         )}
         {id === "charger" && (
@@ -296,9 +232,13 @@ export function SetupWizard({ snapshot, onDone }: {
         {id === "charger" && choiceNow === "ocpp" && !snapshot?.ocpp_diagnostics?.connected && (
           <p className="text-xs text-[var(--evcc-muted)]">{s.ocppWaitingNote}</p>
         )}
+        {(id === "grid" || id === "solar") && !form.home_assistant.enabled && (
+          <p role="status" className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
+            {s.reasons.haDisabled}
+          </p>
+        )}
         {id === "grid" && <GridSection {...sp} />}
-        {id === "price" && form.tariff.price_source === "home_assistant" &&
-          (!form.home_assistant.enabled || !form.home_assistant.price_entity) &&
+        {id === "price" && missingPrice(form) &&
           <p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{s.reasons.priceMissing}</p>}
         {id === "price" && <PriceSection {...sp} />}
         {id === "solar" && (
@@ -313,6 +253,7 @@ export function SetupWizard({ snapshot, onDone }: {
               refresh={() => f.reloadEntities(form.home_assistant.url, form.home_assistant.token)} />}
             {vehicle && (
               <VehicleFields
+                showSensors={form.home_assistant.enabled}
                 vehicle={vehicle}
                 entities={entities}
                 wizard
@@ -324,13 +265,16 @@ export function SetupWizard({ snapshot, onDone }: {
         )}
         {id === "done" && (
           <>
+            {needsReview && <p className="flex items-center gap-2 text-sm font-medium text-amber-700 dark:text-amber-300">
+              <AlertTriangle className="size-4" />{s.check}
+            </p>}
             <ul className="space-y-2.5">
-              {rows.map((r) => (
+              {rows.slice().sort((a,b) => Number(b.status === "warn") - Number(a.status === "warn")).map((r) => (
                 <li
                   key={r.key}
                   className="evcc-inset flex items-center justify-between gap-3 rounded-xl px-3.5 py-3 text-xs"
                 >
-                  <span className="flex items-start gap-2.5">
+                  <span className="flex min-w-0 items-start gap-2.5">
                     {r.status === "ok" ? (
                       <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-emerald-500" />
                     ) : r.status === "warn" ? (
@@ -339,10 +283,9 @@ export function SetupWizard({ snapshot, onDone }: {
                       <Minus className="mt-0.5 h-4 w-4 shrink-0 text-[var(--evcc-muted)]" />
                     )}
                     <span className="break-words [overflow-wrap:anywhere]">
-                      <strong className="font-semibold">{s.rows[r.key]}</strong>:{" "}
-                      <span className="text-[var(--evcc-muted)]">
-                        {r.status === "unused" ? `${s.notUsed}. ` : ""}
-                        {r.reason}
+                      <strong className="block font-semibold">{s.rows[r.key]}</strong>
+                      <span className="mt-1 block text-[var(--evcc-muted)]">
+                        {r.status === "unused" ? s.notUsed : r.reason}
                       </span>
                     </span>
                   </span>
@@ -351,7 +294,7 @@ export function SetupWizard({ snapshot, onDone }: {
                     className="min-h-10 shrink-0 rounded-lg px-2.5 text-xs font-semibold text-emerald-800 hover:bg-emerald-500/10 dark:text-emerald-300"
                     aria-label={`${s.edit} ${s.rows[r.key]}`}
                     disabled={f.saving}
-                    onClick={() => { setEditing(true); setStep(r.to); }}
+                    onClick={() => setStep(r.key, false, true)}
                   >
                     {s.edit}
                   </button>
@@ -363,7 +306,7 @@ export function SetupWizard({ snapshot, onDone }: {
           </>
         )}
 
-        {(id === "solar" || id === "grid") && (
+        {!editing && (id === "solar" || id === "grid") && (
           <button disabled={f.saving}
             type="button"
             className="evcc-inset rounded-xl px-3.5 py-2 text-xs font-semibold transition hover:border-emerald-500/45"
@@ -383,15 +326,20 @@ export function SetupWizard({ snapshot, onDone }: {
           <button
             type="button"
             className="evcc-inset rounded-xl px-4 py-2 text-xs font-semibold transition hover:border-emerald-500/45 disabled:cursor-not-allowed disabled:opacity-45"
-            disabled={f.saving || (step === 0 && !editing)}
-            onClick={() => setStep(editing ? review : step - 1)}
+            disabled={f.saving}
+            hidden={step === 0 && !editing}
+            onClick={() => setStep(editing ? "done" : steps[step - 1])}
           >
             {editing ? s.cancel : s.back}
           </button>
+          {offerDemo && !editing && <button type="button" onClick={() => void complete()}
+            className="evcc-inset inline-flex min-h-11 items-center gap-1.5 rounded-xl px-3 text-xs font-semibold">
+            <Play className="size-3.5" />{s.openDemo}
+          </button>}
           {id === "done" ? (
             <button
               type="button"
-              className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              className="ml-auto min-h-11 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
               disabled={f.saving}
               onClick={() => void complete()}
             >
@@ -400,18 +348,18 @@ export function SetupWizard({ snapshot, onDone }: {
           ) : (
             <button
               type="button"
-              className="rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-5 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
-              disabled={f.saving || (id === "charger" && !!issue)}
+              className="ml-auto min-h-11 rounded-xl bg-gradient-to-b from-emerald-400 to-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 shadow-sm transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-50"
+              disabled={f.saving || blocked}
               onClick={() => void next()}
             >
-              {editing ? s.saveReview : s.next}
+              {f.saving ? t.settings.saving : editing ? s.saveReview : s.next}
             </button>
           )}
         </div>
       </fieldset>
 
       <div className="flex flex-wrap items-center gap-3 px-1 text-caption text-[var(--evcc-muted)]">
-        {id !== "done" && !offerDemo && <button
+        {id !== "done" && !editing && !offerDemo && <button
           type="button"
           className="underline underline-offset-2 hover:text-[var(--evcc-text)] disabled:opacity-50"
           disabled={f.saving}
@@ -420,9 +368,6 @@ export function SetupWizard({ snapshot, onDone }: {
           {s.skipSetup}
         </button>}
         <span>{s.skippedNote}</span>
-        {realCharger(saved) && meterStatus(saved) === "noMeter" && (
-          <span className="text-amber-600 dark:text-amber-400">{s.reasons.noMeter}</span>
-        )}
       </div>
     </div>
   );

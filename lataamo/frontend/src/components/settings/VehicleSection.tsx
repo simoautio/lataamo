@@ -72,11 +72,12 @@ export function VehicleSensorList({ count, loading, error, refresh }: {
   );
 }
 
-export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
+export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSensors = true }: {
   vehicle: VehicleProfile;
   onChange: (p: Partial<VehicleProfile>) => void;
   entities: HaEntityItem[];
   wizard?: boolean;
+  showSensors?: boolean;
 }) {
   const { t, lang } = useI18n();
   const fi = lang === "fi";
@@ -91,6 +92,14 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
     };
     return [false, true].map((target) => [...entities].sort((a, b) => rank(b, target) - rank(a, target)));
   }, [entities, v.name]);
+  const distanceFields = (
+    <>
+      <EntityPicker dropdown {...t.fields.vehicleRange} value={v.range_entity} onChange={(e) => onChange({ range_entity: e })}
+        entities={entities} categories={["distance"]} placeholder="sensor.ev_range" />
+      <EntityPicker dropdown {...t.fields.vehicleOdometer} value={v.odometer_entity} onChange={(e) => onChange({ odometer_entity: e })}
+        entities={entities} categories={["distance"]} placeholder="sensor.ev_odometer" />
+    </>
+  );
   return (
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-4">
@@ -125,26 +134,25 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard }: {
             onChange={(n) => onChange({ limit_soc_pct: n })} className={inputCls} />
         </Field>
       </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <EntityPicker dropdown {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
-          entities={batteryEntities} categories={["battery_soc", "vehicle_soc_helper"]} placeholder="sensor.ev_battery_level" />
-        <EntityPicker dropdown {...t.fields.vehicleTargetSoc} value={v.target_soc_entity} onChange={(e) => onChange({ target_soc_entity: e })}
-          entities={targetEntities} categories={["vehicle_target_soc"]} placeholder="number.ev_charge_limit" />
-        <EntityPicker dropdown {...t.fields.vehicleRange} value={v.range_entity} onChange={(e) => onChange({ range_entity: e })}
-          entities={entities} categories={["distance"]} placeholder="sensor.ev_range" />
-        <EntityPicker dropdown {...t.fields.vehicleOdometer} value={v.odometer_entity} onChange={(e) => onChange({ odometer_entity: e })}
-          entities={entities} categories={["distance"]} placeholder="sensor.ev_odometer" />
-      </div>
-      <details className="text-xs text-[var(--evcc-muted)]">
-        <summary className="cursor-pointer font-medium">{fi ? "Miten saan auton varaustason Home Assistantiin?" : "How do I get the car’s battery level into Home Assistant?"}</summary>
-        <div className="mt-2 space-y-2 leading-relaxed">
-          <p><strong>CUPRA</strong> · <a className="underline" href="https://github.com/mikrohard/hass-vw-eu-data-act" target="_blank" rel="noreferrer">VW Group EU Data Act</a>
-            {fi ? " – Valitse portaalissa jatkuva tietopyyntö 15 minuutin välein. Lukema voi tulla viiveellä." : " – Set up a continuous 15-minute request in the portal. Readings can be delayed."}</p>
-          <p><strong>Jeep</strong> · <a className="underline" href="https://github.com/hass-uconnect/hass-uconnect" target="_blank" rel="noreferrer">Uconnect</a>
-            {fi ? " – Tarkista auton ja puhelinsovelluksen yhteensopivuus." : " – Check compatibility with the vehicle and its phone app."}</p>
-          <p>{fi ? "Kun integraatio on käytössä, avaa asetukset uudelleen ja valitse yllä ajoakun varausprosentti." : "Once the integration is running, reopen settings and select the traction battery percentage above."}</p>
+      {showSensors && <>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <EntityPicker dropdown {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
+            entities={batteryEntities} categories={["battery_soc", "vehicle_soc_helper"]} placeholder="sensor.ev_battery_level" />
+          <EntityPicker dropdown {...t.fields.vehicleTargetSoc} value={v.target_soc_entity} onChange={(e) => onChange({ target_soc_entity: e })}
+            entities={targetEntities} categories={["vehicle_target_soc"]} placeholder="number.ev_charge_limit" />
         </div>
-      </details>
+        {wizard ? <Advanced>{distanceFields}</Advanced> : <div className="grid gap-4 sm:grid-cols-2">{distanceFields}</div>}
+        <details className="text-xs text-[var(--evcc-muted)]">
+          <summary className="cursor-pointer font-medium">{fi ? "Miten saan auton varaustason Home Assistantiin?" : "How do I get the car’s battery level into Home Assistant?"}</summary>
+          <div className="mt-2 space-y-2 leading-relaxed">
+            <p><strong>CUPRA</strong> · <a className="underline" href="https://github.com/mikrohard/hass-vw-eu-data-act" target="_blank" rel="noreferrer">VW Group EU Data Act</a>
+              {fi ? " – Valitse portaalissa jatkuva tietopyyntö 15 minuutin välein. Lukema voi tulla viiveellä." : " – Set up a continuous 15-minute request in the portal. Readings can be delayed."}</p>
+            <p><strong>Jeep</strong> · <a className="underline" href="https://github.com/hass-uconnect/hass-uconnect" target="_blank" rel="noreferrer">Uconnect</a>
+              {fi ? " – Tarkista auton ja puhelinsovelluksen yhteensopivuus." : " – Check compatibility with the vehicle and its phone app."}</p>
+            <p>{fi ? "Kun integraatio on käytössä, avaa asetukset uudelleen ja valitse yllä ajoakun varausprosentti." : "Once the integration is running, reopen settings and select the traction battery percentage above."}</p>
+          </div>
+        </details>
+      </>}
       {!wizard && (
         <>
           <Field {...t.fields.vehicleMinSoc}>

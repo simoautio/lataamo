@@ -65,7 +65,13 @@ export default function App() {
     return () => window.clearTimeout(timer);
   }, [toast]);
   const [page, setPage] = useState<Page>("dashboard");
-  const [setupOpen, setSetupOpen] = useState(false);
+  const [setupOpen, setSetupOpen] = useState(() => {
+    try {
+      return sessionStorage.getItem("lataamo_setup_open") === "yes";
+    } catch {
+      return false;
+    }
+  });
   const [modal, setModal] = useState<ActiveModal>(null);
   const [prices, setPrices] = useState<PricesResponse | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -154,6 +160,29 @@ export default function App() {
   };
 
   const fi = lang === "fi";
+  const [editState, setEditState] = useState<"saved" | "dirty" | "saving">("saved");
+  const [leaving, setLeaving] = useState<Page | "setup" | null>(null);
+  const navigate = (to: Page | "setup", discard = false) => {
+    if (to === page) return;
+    if (page === "settings" && editState === "saving") return;
+    if (page === "settings" && editState === "dirty" && !discard) {
+      setLeaving(to);
+      return;
+    }
+    if (discard && settings) setLang(settings.site.language);
+    setEditState("saved");
+    setLeaving(null);
+    window.scrollTo(0, 0);
+    if (to === "setup") {
+      try {
+        sessionStorage.removeItem("lataamo_setup_step");
+        sessionStorage.setItem("lataamo_setup_open", "yes");
+      } catch {
+        // Embedded browsers can disable storage.
+      }
+      setSetupOpen(true);
+    } else setPage(to);
+  };
   const openEvents = useCallback(() => setModal("events"), []);
   const live = admin && !!settings?.site.setup_complete && settings.charger.driver !== "mock" && !snapshot?.shadow_mode;
   const notifications = useFaultNotifications(snapshot, live, stale, fi, openEvents);
@@ -164,7 +193,7 @@ export default function App() {
     return (
       <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
         <SetupWizard
-          snapshot={snapshot}
+          snapshot={stale ? null : snapshot}
           onDone={(s) => {
             onSettingsSaved(s);
             setSetupOpen(false);
@@ -235,7 +264,7 @@ export default function App() {
         <div className={`mx-auto flex ${pageWidth} items-center justify-between gap-1.5 px-2 py-1.5 sm:px-5 md:gap-2 md:py-2.5`}>
           <button
             type="button"
-            onClick={() => setPage("dashboard")}
+            onClick={() => navigate("dashboard")}
             className="group flex min-w-0 items-center gap-2.5 text-left max-md:shrink-0"
           >
             <div className="relative shrink-0">
@@ -275,7 +304,7 @@ export default function App() {
                 <button
                   key={item.id}
                   type="button"
-                  onClick={() => setPage(item.id)}
+                  onClick={() => navigate(item.id)}
                   aria-current={active ? "page" : undefined}
                   className={`flex min-h-10 flex-1 items-center justify-center gap-1 rounded-lg px-1 text-caption font-medium transition max-[359px]:text-[11px] md:min-h-8 md:flex-none md:px-2 md:text-xs lg:px-3 ${
                     active
@@ -387,21 +416,27 @@ export default function App() {
         {admin && page === "settings" && (
           <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
             <SettingsView
-              snapshot={snapshot}
+              snapshot={stale ? null : snapshot}
               timeZone={settings?.site.timezone}
               onSettingsSaved={onSettingsSaved}
-              onRunSetup={() => {
-                try {
-                  window.sessionStorage.removeItem("lataamo_setup_step");
-                } catch {
-                  /* ignore */
-                }
-                setSetupOpen(true);
-              }}
+              onEditState={setEditState}
+              onRunSetup={() => navigate("setup")}
             />
           </Suspense>
         )}
       </main>
+      {leaving && (
+        <ModalShell title={t.setup.discardTitle} onClose={() => setLeaving(null)}>
+          <div className="flex flex-wrap justify-end gap-3">
+            <button type="button" onClick={() => setLeaving(null)}
+              className="evcc-inset min-h-11 rounded-xl px-4 text-sm font-medium">{t.setup.stay}</button>
+            <button type="button" onClick={() => navigate(leaving, true)}
+              className="min-h-11 rounded-xl bg-rose-500/15 px-4 text-sm font-semibold text-rose-700 dark:text-rose-300">
+              {t.setup.discard}
+            </button>
+          </div>
+        </ModalShell>
+      )}
 
       {toast && (
         <div

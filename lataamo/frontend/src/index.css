@@ -17,6 +17,7 @@
 }
 
 :root {
+  color-scheme: light;
   --evcc-green: #10b981;
   --evcc-accent: #059669;
   --evcc-bg: #f3f5f8;
@@ -27,7 +28,7 @@
   --evcc-border: rgba(15, 23, 42, 0.09);
   --evcc-border-strong: rgba(15, 23, 42, 0.16);
   --evcc-text: #0f172a;
-  --evcc-muted: #5c6878;
+  --evcc-muted: #505e72;
   --evcc-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 28px -14px rgba(15, 23, 42, 0.12);
   --evcc-shadow-sm: 0 1px 2px rgba(15, 23, 42, 0.05);
   --evcc-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.75);
@@ -46,7 +47,7 @@
   --evcc-border: rgba(255, 255, 255, 0.08);
   --evcc-border-strong: rgba(255, 255, 255, 0.15);
   --evcc-text: #f1f5f9;
-  --evcc-muted: #94a3b8;
+  --evcc-muted: #a4b2c5;
   --evcc-shadow: 0 1px 2px rgba(0, 0, 0, 0.35), 0 16px 36px -18px rgba(0, 0, 0, 0.65);
   --evcc-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.3);
   --evcc-inner-highlight: inset 0 1px 0 rgba(255, 255, 255, 0.05);
@@ -198,6 +199,10 @@ input[type="range"]:not(.opacity-0)::-moz-range-thumb {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  body {
+    transition: none;
+  }
+
   .charge-shimmer::after,
   .modal-animate {
     animation: none;

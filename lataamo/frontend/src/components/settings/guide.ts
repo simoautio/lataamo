@@ -15,7 +15,7 @@ const keywords = {
   price: "tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin",
   vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range",
   solar: "pv paneelit ylijäämä kotiakku ennuste solar surplus forecast storage battery",
-  general: "suomi english aika ulkoasu nimi tumma teema export json kieli time zone",
+  general: "suomi english aika ulkoasu nimi tumma vaalea teema automaattinen light dark mode automatic theme export json kieli time zone",
   connections: "home assistant mqtt token tunnus palvelin anturit tunnista autodetect notifications ilmoitukset",
   logs: "vianetsintä virhe diagnostiikka tapahtumat raportti error diagnostics report events",
 };

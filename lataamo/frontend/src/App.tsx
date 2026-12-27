@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import {
   Activity,
   AlertTriangle,
@@ -6,6 +6,7 @@ import {
   Eye,
   History,
   Menu,
+  MonitorCog,
   Moon,
   Settings,
   Sun,
@@ -14,11 +15,11 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
+import { applyTheme, readTheme, storeTheme, watchTheme } from "./theme";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
 import { PlanAheadChart } from "./components/PlanAheadChart";
 import { LoadpointCard } from "./components/LoadpointCard";
-import { SessionHistory } from "./components/SessionHistory";
 import { AlertBanner } from "./components/Diagnostics";
 import { useFaultNotifications } from "./api/useFaultNotifications";
 import { BatteryModal } from "./components/modals/BatteryModal";
@@ -32,20 +33,13 @@ import { useI18n } from "./i18n/I18nContext";
 import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
+const SessionHistory = lazy(() => import("./components/SessionHistory").then(m => ({ default: m.SessionHistory })));
 const EventsModal = lazy(() => import("./components/modals/EventsModal").then(m => ({ default: m.EventsModal })));
 const SetupWizard = lazy(() => import("./components/SetupWizard").then(m => ({ default: m.SetupWizard })));
 const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
 
 type Page = "dashboard" | "sessions" | "settings";
 type ActiveModal = "more" | "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
-
-function applyTheme(mode: ThemeMode) {
-  const prefersDark = window.matchMedia?.("(prefers-color-scheme: dark)").matches ?? true;
-  const isDark = mode === "dark" || (mode === "system" && prefersDark);
-  document.documentElement.classList.toggle("dark", isDark);
-  const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", isDark ? "#0b0e13" : "#f3f5f8");
-}
 
 export default function App() {
   const { lang, setLang, t } = useI18n();
@@ -75,18 +69,16 @@ export default function App() {
   const [modal, setModal] = useState<ActiveModal>(null);
   const [prices, setPrices] = useState<PricesResponse | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    try {
-      const saved = window.localStorage.getItem("lataamo_theme") as ThemeMode | null;
-      return saved || "dark";
-    } catch {
-      return "dark";
-    }
-  });
+  const [browserTheme, setBrowserTheme] = useState(() => readTheme());
+  const defaultTheme = settings?.site.theme ?? "system";
+  const theme = browserTheme ?? defaultTheme;
+  useLayoutEffect(() => watchTheme(theme, applyTheme), [theme]);
 
-  useEffect(() => {
-    applyTheme(theme);
-  }, [theme]);
+  const chooseTheme = (next: ThemeMode) => {
+    const override = next === defaultTheme ? null : next;
+    setBrowserTheme(override);
+    storeTheme(override);
+  };
 
   const dashboardRequest = useRef(0);
   const refreshAuxiliary = useCallback(() => {
@@ -98,7 +90,8 @@ export default function App() {
         if (request !== dashboardRequest.current) return;
         setSettings(s);
         try {
-          if (s.site.theme && (s.can_admin || !window.localStorage.getItem("lataamo_theme"))) setTheme(s.site.theme);
+          // Before browser overrides, only non-admins had a local preference.
+          if (!s.can_admin) setBrowserTheme(current => current ?? readTheme("lataamo_theme"));
           if (!window.localStorage.getItem("lataamo_lang") && s.site.language) {
             setLang(s.site.language);
           }
@@ -134,25 +127,13 @@ export default function App() {
     }
   };
 
-  const toggleTheme = () => {
-    const next: ThemeMode = dark ? "light" : "dark";
-    setTheme(next);
-    try {
-      window.localStorage.setItem("lataamo_theme", next);
-    } catch {
-      // ignore
-    }
-    if (admin && settings) {
-      const updated: AppSettings = { ...settings, site: { ...settings.site, theme: next } };
-      setSettings(updated);
-      api.appearance({ theme: next }).then(setSettings).catch(refreshAuxiliary);
-    }
-  };
-
   const onSettingsSaved = (s: AppSettings) => {
     setSettings(s);
     if (s.site.language) setLang(s.site.language);
-    if (s.site.theme) setTheme(s.site.theme);
+    if (s.site.theme !== defaultTheme) {
+      setBrowserTheme(null);
+      storeTheme(null);
+    }
     api.getPrices().then(setPrices).catch(() => {});
     window.setTimeout(() => {
       api.getPrices().then(setPrices).catch(() => {});
@@ -205,13 +186,14 @@ export default function App() {
   }
 
   const moreLabel = fi ? "Lisää" : "More";
-  const dark = theme === "dark" || (theme === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  const ThemeIcon = theme === "system" ? MonitorCog : theme === "dark" ? Moon : Sun;
+  const themeNames = { system: t.settings.themeSystem, light: t.settings.themeLight, dark: t.settings.themeDark };
   const shortcuts = [
     { id: "events", label: fi ? "Tapahtumat ja ilmoitukset" : "Activity & Alerts", icon: Bell },
     { id: "energy", label: fi ? "Energiavirta" : "Energy flow", icon: Zap },
     { id: "forecast", label: fi ? "Ennuste" : "Forecast", icon: TrendingUp },
   ] as const;
-  const themeLabel = dark ? (fi ? "Vaalea tila" : "Light mode") : (fi ? "Tumma tila" : "Dark mode");
+  const themeLabel = fi ? "Teema tässä selaimessa" : "Theme in this browser";
   const toolClass = "evcc-inset relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium hover:border-emerald-500/45 md:min-h-0 md:p-2 md:text-[var(--evcc-muted)]";
   const actions = (
     <>
@@ -230,10 +212,21 @@ export default function App() {
           )}
         </button>
       ))}
-      <button type="button" onClick={toggleTheme} title={themeLabel} className={toolClass}>
-        {dark ? <Sun className="size-4" /> : <Moon className="size-4" />}
-        <span className="md:sr-only">{themeLabel}</span>
-      </button>
+      <label title={themeLabel + " · " + themeNames[theme]}
+        className={toolClass + " focus-within:ring-2 focus-within:ring-emerald-500"}>
+        <ThemeIcon aria-hidden="true" className="size-4" />
+        <span className="md:hidden">{fi ? "Teema" : "Theme"}</span>
+        <span className="ml-auto text-[var(--evcc-muted)] md:hidden">{themeNames[theme]}</span>
+        <select aria-label={themeLabel} value={theme} disabled={!settings}
+          onChange={event => chooseTheme(event.target.value as ThemeMode)}
+          className="absolute inset-0 size-full cursor-pointer opacity-0">
+          {(["system", "light", "dark"] as const).map(mode => (
+            <option key={mode} value={mode}>
+              {themeNames[mode]}{mode === defaultTheme ? (fi ? " (oletus)" : " (default)") : ""}
+            </option>
+          ))}
+        </select>
+      </label>
       <div className="evcc-inset flex items-center rounded-xl p-0.5 text-caption font-semibold">
         {(["fi", "en"] as const).map((code) => (
           <button
@@ -410,7 +403,9 @@ export default function App() {
         )}
 
         {page === "sessions" && (
-          <SessionHistory canEdit={admin} vehicles={settings?.vehicles} timeZone={settings?.site.timezone} />
+          <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
+            <SessionHistory canEdit={admin} vehicles={settings?.vehicles} timeZone={settings?.site.timezone} />
+          </Suspense>
         )}
 
         {admin && page === "settings" && (

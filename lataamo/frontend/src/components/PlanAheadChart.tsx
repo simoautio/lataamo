@@ -716,7 +716,7 @@ export function PlanAheadChart({
           {cheapest && priciest && (
             <span>
               {fi ? "Halvin" : "Cheapest"}{" "}
-              <strong className="text-emerald-600 dark:text-emerald-400">
+              <strong className="text-emerald-700 dark:text-emerald-400">
                 {cheapest.total.toFixed(1)}
               </strong>{" "}
               {dayTime(cheapest.start)} · {fi ? "Kallein" : "Highest"}{" "}
@@ -726,7 +726,7 @@ export function PlanAheadChart({
           {plannedHorizonKwh >= 0.1 && (
             <span>
               {fi ? "Lataus" : "Plan"}{" "}
-              <strong className="text-emerald-600 dark:text-emerald-400">
+              <strong className="text-emerald-700 dark:text-emerald-400">
                 {plannedHorizonKwh.toFixed(1)} kWh
               </strong>
               {plannedSolarHorizonKwh >= 0.1 && (
@@ -819,7 +819,7 @@ export function PlanAheadChart({
                   ? "bg-sky-500"
                   : bar.planned
                     ? "bg-emerald-500"
-                    : "bg-slate-400/80 dark:bg-slate-600";
+                    : "bg-slate-500/80 dark:bg-slate-500/75";
                 return (
                   <button
                     key={bar.start}

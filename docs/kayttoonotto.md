@@ -34,6 +34,12 @@ Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaa
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
 
+## Vaalea ja tumma teema
+
+Valitse yläpalkin teemavalikosta **Automaattinen**. Puhelimessa valinta löytyy kohdasta **Lisää → Teema**. Lataamo seuraa Home Assistantin vaaleaa tai tummaa tilaa heti. Erillisessä asennuksessa tai jos upotus ei välitä väritilaa, Lataamo seuraa selaimen asetusta.
+
+Voit myös valita tähän selaimeen **Vaalea** tai **Tumma**. Ylläpitäjä voi asettaa yhteisen oletuksen kohdassa **Asetukset → Yleiset → Oletusteema**. Valitse teemavalikosta oletukseksi merkitty vaihtoehto, kun haluat palata yhteiseen asetukseen.
+
 ## Jos Lataamo sammuu muutaman minuutin kuluttua käynnistyksestä
 
 Jos Home Assistantin sovelluslokissa näkyy osoitteesta `172.30.32.2` toistuvasti `GET /api/health` ja `403 Forbidden`, päivitä **Lataamo EV Charger** -sovellus versioon 0.25.1 tai uudempaan. Pelkkä HACS-integraation päivitys ei korjaa sovellusta.

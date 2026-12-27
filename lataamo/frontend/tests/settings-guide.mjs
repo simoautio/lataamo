@@ -17,6 +17,8 @@ try {
   assert(matchesSection("charger", "  GO-E  ", fi));
   assert(matchesSection("price", "siirto", fi));
   assert(matchesSection("connections", "home assistant", en));
+  assert(matchesSection("general", "vaalea", fi));
+  assert(matchesSection("general", "dark mode", en));
   assert(!matchesSection("general", "MQTT", en));
 
   const saved = {

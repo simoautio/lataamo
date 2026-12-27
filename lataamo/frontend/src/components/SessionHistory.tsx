@@ -116,7 +116,7 @@ export function SessionHistory({
           <a
             href={api.exportSessionsCsvUrl(period, vehicleId)}
             download
-            className="evcc-card inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-emerald-600 transition hover:border-emerald-500/50 hover:bg-emerald-500/8 dark:text-emerald-400"
+            className="evcc-card inline-flex items-center gap-1.5 rounded-xl px-3.5 py-2 text-xs font-semibold text-emerald-700 transition hover:border-emerald-500/50 hover:bg-emerald-500/8 dark:text-emerald-400"
           >
             <Download className="h-3.5 w-3.5" />
             {fi ? "Lataa CSV" : "Export CSV"}
@@ -158,7 +158,7 @@ export function SessionHistory({
               <Leaf className="h-3.5 w-3.5" />
             </span>
           </div>
-          <div className="mt-2.5 text-2xl font-bold tracking-tight text-emerald-500 tabular-nums">
+          <div className="mt-2.5 text-2xl font-bold tracking-tight text-emerald-700 dark:text-emerald-400 tabular-nums">
             {(stats?.solar_share_pct ?? 0).toFixed(0)}%
           </div>
           <div className="mt-1 text-caption text-[var(--evcc-muted)] tabular-nums">
@@ -185,11 +185,11 @@ export function SessionHistory({
         <div className="rounded-2xl border border-emerald-500/30 bg-gradient-to-br from-emerald-500/14 via-emerald-500/8 to-teal-500/10 p-4 shadow-sm">
           <div className="flex items-center justify-between text-caption font-medium text-emerald-700 dark:text-emerald-300">
             <span>{t.sessions.estimatedSavings}</span>
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-300">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">
               <Sparkles className="h-3.5 w-3.5" />
             </span>
           </div>
-          <div className="mt-2.5 text-2xl font-bold tracking-tight text-emerald-600 tabular-nums dark:text-emerald-400">
+          <div className="mt-2.5 text-2xl font-bold tracking-tight text-emerald-700 tabular-nums dark:text-emerald-400">
             €{(stats?.estimated_savings ?? 0).toFixed(2)}
           </div>
           <div className="mt-1 text-caption text-emerald-700/75 dark:text-emerald-300/75">
@@ -357,13 +357,13 @@ export function SessionHistory({
                             style={{ width: `${Math.min(100, s.solar_share_pct)}%` }}
                           />
                         </div>
-                        <span className="font-mono text-emerald-600 dark:text-emerald-400">
+                        <span className="font-mono text-emerald-700 dark:text-emerald-400">
                           {s.solar_share_pct.toFixed(0)}%
                         </span>
                       </div>
                     </td>
                     <td className="py-3 pr-3 font-mono">€{s.total_cost.toFixed(2)}</td>
-                    <td className="py-3 pr-3 font-mono font-medium text-emerald-600 dark:text-emerald-400">
+                    <td className="py-3 pr-3 font-mono font-medium text-emerald-700 dark:text-emerald-400">
                       {s.estimated_savings >= 0 ? "+" : ""}€{s.estimated_savings.toFixed(2)}
                     </td>
                     <td className="py-3 text-right">

@@ -34,7 +34,7 @@ export function Field({
       </span>
       {children}
       {help && (
-        <span className="mt-1.5 block text-caption text-[var(--evcc-muted)] opacity-85">{help}</span>
+        <span className="mt-1.5 block text-caption text-[var(--evcc-muted)]">{help}</span>
       )}
     </label>
   );
@@ -63,7 +63,7 @@ export function CheckField({
         {label}
       </span>
       {help && (
-        <span className="mt-1 ml-6.5 block text-caption text-[var(--evcc-muted)] opacity-85">
+        <span className="mt-1 ml-6.5 block text-caption text-[var(--evcc-muted)]">
           {help}
         </span>
       )}

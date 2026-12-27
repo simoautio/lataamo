@@ -98,7 +98,7 @@ export function LoadpointCard({
     ["charge_60", fi ? "Lataa 1 h" : "Charge 1 h"],
     ["pause_30", fi ? "Tauko 30 min" : "Pause 30 min"],
   ];
-  const quickClass = "evcc-inset min-h-10 rounded-xl px-2 text-xs font-medium hover:text-emerald-600 dark:hover:text-emerald-300 disabled:opacity-50";
+  const quickClass = "evcc-inset min-h-10 rounded-xl px-2 text-xs font-medium hover:text-emerald-700 dark:hover:text-emerald-300 disabled:opacity-50";
 
   const handleMode = async (mode: ChargeMode) => {
     setBusy(true);
@@ -415,7 +415,7 @@ export function LoadpointCard({
             <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
               {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
             </div>
-            <div className="mt-0.5 text-caption font-medium text-emerald-600 tabular-nums dark:text-emerald-400">
+            <div className="mt-0.5 text-caption font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
               {(snapshot.active_session?.solar_share_pct ?? 0).toFixed(0)}% ☀ · €
               {(snapshot.active_session?.total_cost ?? 0).toFixed(2)}
             </div>
@@ -607,7 +607,7 @@ export function LoadpointCard({
         className="group flex w-full items-center justify-between border-t border-[var(--evcc-border)] bg-[var(--evcc-surface-alt)]/60 px-4 py-3.5 text-xs transition hover:bg-emerald-500/8 sm:px-6"
       >
         <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[var(--evcc-muted)] tabular-nums">
-          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-600 dark:text-emerald-400">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
             <Zap className="h-3.5 w-3.5" />
             {(d30?.solar_share_pct ?? 0).toFixed(0)}% {fi ? "aurinkoa" : "solar"}
           </span>
@@ -616,7 +616,7 @@ export function LoadpointCard({
           </span>
           <span>
             {fi ? "Säästö (30 pv):" : "Saved (30d):"}{" "}
-            <strong className="font-semibold text-emerald-600 dark:text-emerald-400">
+            <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
               €{(d30?.estimated_savings ?? 0).toFixed(2)}
             </strong>
           </span>

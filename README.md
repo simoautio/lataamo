@@ -36,6 +36,8 @@ You need an administrator account and a supported host (`aarch64` or `amd64`). O
 4. Choose **Open Web UI**. For everyday access, enable **Show in sidebar**. [Household access](lataamo/DOCS.md#household-access) includes charging controls for regular users.
 5. On a new installation you should see **Welcome**. Supervisor supplies the Home Assistant connection automatically. Continue to [first setup](#first-setup).
 
+Choose **Automatic** in the toolbar theme menu (**More → Theme** on mobile) to follow Home Assistant's light or dark mode. Lataamo follows the browser when opened separately or when the host does not provide a single color scheme. The toolbar choice applies to this browser. Administrators can set the shared default under **Settings → General → Default theme**.
+
 ## Standalone Docker Compose
 
 Install Git and Docker with the Compose plugin. On the machine that will run Lataamo, run these commands from a new working directory.

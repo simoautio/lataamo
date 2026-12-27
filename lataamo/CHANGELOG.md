@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.26.0
+- Choose **Automatic** from the toolbar or **More → Theme** on mobile to follow Home Assistant's light or dark mode as it changes. Lataamo follows the browser when the host does not provide a color scheme.
+- Toolbar choices now apply to this browser only. Administrators can set the shared default under **Settings → General → Default theme**.
+- Improved contrast for price bars, charging statistics and settings help. Charging history now loads when you open it.
+
 ## 0.25.1
 - Fixed a 403 response to Home Assistant Supervisor's watchdog that could trigger a restart even when Lataamo was healthy. A stalled controller still returns 503.
 - Update the **Lataamo EV Charger** app and re-enable **Watchdog** if you turned it off temporarily.

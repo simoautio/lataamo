@@ -33,3 +33,9 @@ Jos haluat hyödyntää aurinkoylijäämää, valitse alussa **Lisää verkkomit
 Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaapelin tila ja valitse oma autosi. Kokeile **Heti** ja sitten **Pois**. Varmista laturista, että lataus käynnistyy ja pysähtyy. Jos haluat hyväksyä jokaisen kytkennän erikseen, [ota latauslukitus käyttöön](latauslukitus.md).
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
+
+## Jos Lataamo sammuu muutaman minuutin kuluttua käynnistyksestä
+
+Jos Home Assistantin sovelluslokissa näkyy osoitteesta `172.30.32.2` toistuvasti `GET /api/health` ja `403 Forbidden`, päivitä **Lataamo EV Charger** -sovellus versioon 0.25.1 tai uudempaan. Pelkkä HACS-integraation päivitys ei korjaa sovellusta.
+
+Tarkista sovelluksen tietosivulta, että automaattinen käynnistys ja **Watchdog** ovat päällä. Käynnistä sovellus tarvittaessa. Tarkista noin viiden minuutin kuluttua, että myös osoitteesta `172.30.32.2` tulevat terveystarkistukset saavat vastauksen `200 OK`. Jos sovellus sammuu edelleen, tarkista Supervisorin loki samalta ajalta.

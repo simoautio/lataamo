@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.25.1
+- Fixed a 403 response to Home Assistant Supervisor's watchdog that could trigger a restart even when Lataamo was healthy. A stalled controller still returns 503.
+- Update the **Lataamo EV Charger** app and re-enable **Watchdog** if you turned it off temporarily.
+
 ## 0.25.0
 - Guided setup now takes five steps by default. Add the grid meter and solar steps on Welcome or edit them from Review.
 - Search settings by topic, see connection status and jump to settings that need attention. Save or discard pending edits from any section.

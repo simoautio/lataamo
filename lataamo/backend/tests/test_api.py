@@ -190,13 +190,21 @@ def test_list_limits_are_bounded(tmp_path, monkeypatch) -> None:
         assert client.get("/api/events?limit=5").status_code == 200
 
 
-def test_health_reports_a_stalled_control_loop(tmp_path, monkeypatch) -> None:
+@pytest.mark.parametrize("supervisor", [False, True], ids=["standalone", "supervisor-watchdog"])
+def test_health_reports_a_stalled_control_loop(tmp_path, monkeypatch, supervisor) -> None:
     from datetime import timedelta
 
     monkeypatch.setattr(runtime_config, "password", "test")
     app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
-    with TestClient(app) as client:
-        client.auth = ("lataamo", "test")
+    host = "172.30.32.2" if supervisor else "testclient"
+    with TestClient(app, client=(host, 1234)) as client:
+        if supervisor:
+            monkeypatch.setenv("SUPERVISOR_TOKEN", "test")
+            assert client.get("/api/settings").status_code == 403
+            assert client.post("/api/health").status_code == 403
+        else:
+            assert client.get("/api/health").status_code == 401
+            client.auth = ("lataamo", "test")
         assert client.get("/api/health").status_code == 200
         controller = app.state.controller
         old = controller.last_snapshot.timestamp - timedelta(minutes=5)
@@ -315,6 +323,7 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
         app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
         with TestClient(app) as client:
             assert not app.state.controller.settings.mqtt.enabled
+            assert client.get("/api/health").status_code == 401
             assert client.get("/api/home-assistant").status_code == 401
             client.headers["Authorization"] = "Bearer supervisor-only"
             assert client.get("/api/home-assistant").status_code == 401

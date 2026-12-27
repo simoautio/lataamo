@@ -33,6 +33,7 @@ def restricted(conn: HTTPConnection) -> bool:
 
 
 USER_ROUTES = {
+    ("GET", "/api/health"),  # Supervisor watchdog probes have no signed-in user.
     ("GET", "/api/dashboard"),
     ("GET", "/api/status"),
     ("GET", "/api/prices"),

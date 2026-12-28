@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.27.0
+- Open **Dashboard view** in the toolbar or **More → Dashboard view** on mobile. Choose Standard, Compact or Wall display for each browser.
+- Compact puts charge limits behind a summary row. Wall display shows large readings and charging controls. Account permissions stay the same.
+- Show or hide quick actions, session metrics, savings and the price chart. Use Home Assistant's accent color when available.
+- The dashboard explains why charging is active or waiting and flags outdated power readings.
+
 ## 0.26.0
 - Choose **Automatic** from the toolbar or **More → Theme** on mobile to follow Home Assistant's light or dark mode as it changes. Lataamo follows the browser when the host does not provide a color scheme.
 - Toolbar choices now apply to this browser only. Administrators can set the shared default under **Settings → General → Default theme**.

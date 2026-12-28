@@ -90,6 +90,12 @@ export function formatStatusReason(
   const p = snapshot.reason_params || {};
   const cd = snapshot.countdown_s > 0 ? formatCountdown(snapshot.countdown_s) : "";
 
+  if (code === "standby_smart_plan") {
+    const next = p.next_start || snapshot.plan?.next_planned_start;
+    if (!next) return lang === "fi" ? "Odotetaan latausjaksoa" : "Waiting for a charging slot";
+    const start = formatTime(String(next), locale, timeZone, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    return lang === "fi" ? `Seuraava latausjakso alkaa ${start}` : `Next charging slot starts ${start}`;
+  }
   if (code === "command_failed") return lang === "fi" ? "Laturi ei vahvistanut komentoa" : snapshot.reason;
   if (code === "battery_lock_failed") return lang === "fi" ? "Akun purun estoa ei vahvistettu" : snapshot.reason;
   if (code === "plan_complete") return lang === "fi" ? "Tavoite saavutettu" : snapshot.reason;
@@ -128,13 +134,13 @@ export function formatStatusReason(
       case "charging_precondition":
         return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
       case "charging_now":
-        return `Ladataan heti • ${p.amps ?? 0} A`;
+        return `Heti-tila · ${p.amps ?? 0} A`;
       case "charging_schedule": return `Ajastettu lataus • ${p.amps ?? 0} A`;
       case "standby_schedule": return `Odotetaan seuraavaa latausaikaa`;
       case "schedule_empty": return `Lisää latausaika aloittaaksesi`;
       case "phase_pause": return `Lataus tauolla vaiheenvaihtoa varten`;
       case "charging_plan_slot":
-        return `Ladataan suunnitelman mukaan · ${p.amps ?? 0} A`;
+        return `Suunnitelman mukainen lataus · ${p.amps ?? 0} A`;
       case "charging_negative_feedin":
         return `Negatiivinen myyntihinta (${p.feedin ?? 0} snt) • ladataan autoon`;
       case "charging_pv": {
@@ -155,14 +161,10 @@ export function formatStatusReason(
         return "Halpa jakso päättyi — odottaa aurinkoa tai seuraavaa jaksoa";
       case "vehicle_full":
         return "Auto täynnä tai pysäytti latauksen";
-      case "standby_smart_plan": {
-        const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
-        return `Seuraava latausjakso klo ${nextStr}`;
-      }
       case "standby_smart_waiting":
-        return "Odotetaan aurinkoylijäämää";
+        return "Aurinkoylijäämää ei ole riittävästi. Aseta lähtöaika, jos haluat ajastaa latauksen.";
       case "standby_pv":
-        return `Odottaa aurinkoylijäämää (${p.pv_a ?? 0} A / ${p.min_a ?? 6} A)`;
+        return `Aurinkoylijäämä ${p.pv_a ?? 0} A · tarvitaan ${p.min_a ?? 6} A`;
       default:
         return "Valmiustila";
     }
@@ -195,7 +197,7 @@ export function formatStatusReason(
     case "charging_precondition":
       return `Preconditioning before departure (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
     case "charging_now":
-      return `Charging now • ${p.amps ?? 0} A`;
+      return `Now mode · ${p.amps ?? 0} A`;
     case "charging_schedule": return `Scheduled charging • ${p.amps ?? 0} A`;
     case "standby_schedule": return `Waiting for next charging window`;
     case "schedule_empty": return `Add a charging window to start`;
@@ -222,14 +224,10 @@ export function formatStatusReason(
       return "Cheap slot ended — waiting for solar or next slot";
     case "vehicle_full":
       return "Vehicle full or paused by car";
-    case "standby_smart_plan": {
-      const nextStr = p.next_start ? formatTime(String(p.next_start), locale, timeZone) : "";
-      return `Next scheduled charge at ${nextStr}`;
-    }
     case "standby_smart_waiting":
-      return "Waiting for solar surplus";
+      return "Not enough solar surplus. Set a departure time to schedule charging.";
     case "standby_pv":
-      return `Waiting for solar surplus (${p.pv_a ?? 0} A / ${p.min_a ?? 6} A)`;
+      return `Solar surplus ${p.pv_a ?? 0} A · ${p.min_a ?? 6} A needed`;
     default:
       return snapshot.reason || "Standby";
   }

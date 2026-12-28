@@ -40,6 +40,16 @@ Valitse yläpalkin teemavalikosta **Automaattinen**. Puhelimessa valinta löytyy
 
 Voit myös valita tähän selaimeen **Vaalea** tai **Tumma**. Ylläpitäjä voi asettaa yhteisen oletuksen kohdassa **Asetukset → Yleiset → Oletusteema**. Valitse teemavalikosta oletukseksi merkitty vaihtoehto, kun haluat palata yhteiseen asetukseen.
 
+## Kojelaudan muokkaaminen
+
+Avaa yläpalkista **Kojelaudan näkymä** tai puhelimessa **Lisää → Kojelaudan näkymä**. Valinnat tallentuvat tähän selaimeen, jos selain sallii tallennuksen.
+
+- **Tavallinen** näyttää laturin ohjaimet ja latausrajan suoraan.
+- **Tiivis** jättää enemmän tilaa kaaviolle. Napauta **Latausraja**-riviä, kun haluat säätää rajaa.
+- **Seinänäyttö** suurentaa lataustehon, varaustason ja ladatun energian. Voit vaihtaa lataustilaa ja hyväksyä latausluvan. Käytä yhteisellä tabletilla sopivilla käyttöoikeuksilla varustettua Home Assistant -tiliä. Näkymävalinta ei rajoita käyttöoikeuksia.
+
+Tavallisessa ja tiiviissä näkymässä voit piilottaa pikatoiminnot, latauskerran mittarit, säästöt ja kaavion erikseen. Hälytykset ja aktiivisen tauon peruutus pysyvät käytettävissä. Kun Home Assistant välittää korostusvärin, voit ottaa sen käyttöön tai pois samasta valikosta. **Palauta oletukset** palauttaa tämän selaimen näkymävalinnat. Latausasetukset säilyvät ennallaan.
+
 ## Jos Lataamo sammuu muutaman minuutin kuluttua käynnistyksestä
 
 Jos Home Assistantin sovelluslokissa näkyy osoitteesta `172.30.32.2` toistuvasti `GET /api/health` ja `403 Forbidden`, päivitä **Lataamo EV Charger** -sovellus versioon 0.25.1 tai uudempaan. Pelkkä HACS-integraation päivitys ei korjaa sovellusta.

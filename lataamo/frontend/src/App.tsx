@@ -5,6 +5,7 @@ import {
   Bell,
   Eye,
   History,
+  LayoutDashboard,
   Menu,
   MonitorCog,
   Moon,
@@ -15,7 +16,9 @@ import {
   WifiOff,
   X,
 } from "lucide-react";
-import { applyTheme, readTheme, storeTheme, watchTheme } from "./theme";
+import { applyTheme, readTheme, storeTheme, watchAccent, watchTheme } from "./theme";
+import { readView, storeView } from "./dashboardView";
+import { DashboardOptions } from "./components/DashboardOptions";
 import { api } from "./api/client";
 import { useLiveStatus } from "./api/useLiveStatus";
 import { PlanAheadChart } from "./components/PlanAheadChart";
@@ -39,7 +42,7 @@ const SetupWizard = lazy(() => import("./components/SetupWizard").then(m => ({ d
 const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
 
 type Page = "dashboard" | "sessions" | "settings";
-type ActiveModal = "more" | "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
+type ActiveModal = "view" | "more" | "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
 
 export default function App() {
   const { lang, setLang, t } = useI18n();
@@ -73,6 +76,16 @@ export default function App() {
   const defaultTheme = settings?.site.theme ?? "system";
   const theme = browserTheme ?? defaultTheme;
   useLayoutEffect(() => watchTheme(theme, applyTheme), [theme]);
+
+  const [view, setView] = useState(readView);
+  const [viewSaved, setViewSaved] = useState(true);
+  const [accent, setAccent] = useState("");
+  useLayoutEffect(() => watchAccent(setAccent), []);
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    if (view.accent && accent) root.style.setProperty("--host-accent", accent);
+    return () => { root.style.removeProperty("--host-accent"); };
+  }, [view.accent, accent]);
 
   const chooseTheme = (next: ThemeMode) => {
     const override = next === defaultTheme ? null : next;
@@ -193,6 +206,7 @@ export default function App() {
     { id: "energy", label: fi ? "Energiavirta" : "Energy flow", icon: Zap },
     { id: "forecast", label: fi ? "Ennuste" : "Forecast", icon: TrendingUp },
   ] as const;
+  const viewLabel = fi ? "Kojelaudan näkymä" : "Dashboard view";
   const themeLabel = fi ? "Teema tässä selaimessa" : "Theme in this browser";
   const toolClass = "evcc-inset relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium hover:border-emerald-500/45 md:min-h-0 md:p-2 md:text-[var(--evcc-muted)]";
   const actions = (
@@ -212,6 +226,10 @@ export default function App() {
           )}
         </button>
       ))}
+      <button type="button" className={toolClass} title={viewLabel} aria-haspopup="dialog" onClick={() => setModal("view")}>
+        <LayoutDashboard className="size-4" />
+        <span className="md:sr-only">{viewLabel}</span>
+      </button>
       <label title={themeLabel + " · " + themeNames[theme]}
         className={toolClass + " focus-within:ring-2 focus-within:ring-emerald-500"}>
         <ThemeIcon aria-hidden="true" className="size-4" />
@@ -247,12 +265,12 @@ export default function App() {
     </>
   );
 
-  const chartPrices = prices?.slots.length ? prices : null;
+  const chartPrices = view.chart && view.layout !== "wall" && prices?.slots.length ? prices : null;
   const wideDashboard = page === "dashboard" && chartPrices !== null;
   const pageWidth = wideDashboard ? "max-w-4xl lg:max-w-[100rem]" : "max-w-4xl lg:max-w-6xl";
 
   return (
-    <div className="min-h-screen pb-10">
+    <div className={`min-h-screen ${page === "dashboard" && view.layout === "wall" ? "" : "pb-10"} ${view.accent && accent ? "host-accent" : ""}`}>
       <header className="evcc-glass sticky top-0 z-20 border-b border-[var(--evcc-border)]">
         <div className={`mx-auto flex ${pageWidth} items-center justify-between gap-1.5 px-2 py-1.5 sm:px-5 md:gap-2 md:py-2.5`}>
           <button
@@ -307,7 +325,7 @@ export default function App() {
                 >
                   <Icon
                     className={`hidden size-3.5 sm:block ${
-                      active ? "text-emerald-500" : "opacity-75"
+                      active ? "text-[var(--ui-accent)]" : "opacity-75"
                     }`}
                   />
                   {item.id === "dashboard" && <span aria-hidden="true" className="sm:hidden">{fi ? "Koti" : "Home"}</span>}
@@ -331,7 +349,7 @@ export default function App() {
         </div>
       </header>
 
-      <main className={`mx-auto ${pageWidth} px-2.5 py-3 sm:px-5 sm:py-6`}>
+      <main className={`mx-auto ${pageWidth} px-2.5 py-3 sm:px-5 ${page === "dashboard" && view.layout !== "standard" ? "" : "sm:py-6"}`}>
         {error && (
           <div className="mb-4 flex items-center gap-2.5 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3 text-xs font-medium text-rose-600 dark:text-rose-300">
             <AlertTriangle className="size-4 shrink-0 text-rose-500" />
@@ -356,7 +374,7 @@ export default function App() {
         )}
 
         {page === "dashboard" && snapshot && (
-          <div className={`space-y-5 transition-opacity ${stale ? "opacity-55" : ""} ${chartPrices
+          <div data-layout={view.layout} className={`space-y-5 transition-opacity ${stale ? "opacity-55" : ""} ${chartPrices
             ? "min-[68rem]:grid min-[68rem]:grid-cols-[minmax(0,9fr)_minmax(0,11fr)] min-[68rem]:items-start min-[68rem]:gap-5 min-[68rem]:space-y-0"
             : ""}`}>
             {snapshot.shadow_mode && (
@@ -373,6 +391,8 @@ export default function App() {
               </div>
             )}
             <LoadpointCard
+              view={view}
+              stale={stale}
               prices={prices}
               snapshot={snapshot}
               settings={settings}
@@ -382,6 +402,7 @@ export default function App() {
             />
             {chartPrices && (
               <PlanAheadChart
+                compact={view.layout === "compact"}
                 prices={chartPrices}
                 plan={snapshot.plan}
                 targetSocPct={
@@ -453,6 +474,13 @@ export default function App() {
         </div>
       )}
 
+      {modal === "view" && (
+        <DashboardOptions view={view} saved={viewSaved} accent={accent} onClose={() => setModal(null)}
+          change={next => {
+            setView(next);
+            setViewSaved(storeView(next));
+          }} />
+      )}
       {modal === "more" && (
         <ModalShell title={moreLabel} onClose={() => setModal(null)}>
           <div className="grid gap-2">{actions}</div>

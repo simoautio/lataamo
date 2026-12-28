@@ -91,7 +91,8 @@ try {
   assert.doesNotMatch(warning, /Target reached|€/);
 
   const { LoadpointCard } = await server.ssrLoadModule("/src/components/LoadpointCard.tsx");
-  const dashboard = (overrides = {}, planOverrides = {}) => renderToStaticMarkup(createElement(LoadpointCard, {
+  const dashboard = (overrides = {}, planOverrides = {}, view) => renderToStaticMarkup(createElement(LoadpointCard, {
+    view,
     settings: null,
     snapshot: {
       mode: "smart", control_state: "connected_standby", reason_code: "standby_smart_plan",
@@ -145,6 +146,25 @@ try {
   assert.doesNotMatch(dashboard(charging), /~2h 0m/);
   assert.match(dashboard({ ...charging, mode: "now" }), /~2h 0m/);
   assert.match(dashboard({ ...charging, charger: { ...charging.charger, power_w: 0 } }), /Waiting for charging to start/);
+  assert.match(dashboard(charging), /Charging now.*Charging as scheduled/i);
+  const { defaults, readView } = await server.ssrLoadModule("/src/dashboardView.ts");
+  assert.deepEqual(readView(), defaults);
+  globalThis.localStorage = { getItem: () => '{"layout":"oops","chart":false,"metrics":"no"}' };
+  assert.deepEqual(readView(), { ...defaults, chart: false });
+  const wall = { ...defaults, layout: "wall" };
+  const screen = dashboard(charging, {}, wall);
+  assert.match(screen, /4.1 kW/);
+  assert.match(screen, /42%/);
+  assert.doesNotMatch(screen, /Saved \(30d\)|Charging schedule|type="range"/);
+  assert.match(dashboard({ access:"pending", connection_id:"cable" }, {}, wall), /Allow charging/);
+  assert.match(dashboard({control_state:"fault",reason_code:"charger_fault"}, {}, wall), /Charger reported hardware fault/);
+  const noSoc = dashboard({ telemetry: {vehicle_soc_pct:null},active_session:{total_kwh:5.54}}, {}, wall);
+  assert.match(noSoc, /5.5 kWh/);
+  assert.doesNotMatch(noSoc, /0%|NaN|undefined/);
+  const compact = { ...defaults, layout: "compact", metrics:false, quick:false, savings:false };
+  assert.match(dashboard({}, {}, compact), /<summary.*Charge limit/);
+  assert.doesNotMatch(dashboard({}, {}, compact), /Charge 30 min|Saved \(30d\)|>Duration</);
+  assert.match(dashboard({timestamp:"2026-12-15T20:45:00Z",temporary:{action:"pause_30",until:"2026-12-15T21:15:00Z",return_mode:"smart"}}, {}, compact), /Paused · 30 min.*Cancel/);
   const fault = dashboard({ control_state: "fault", reason_code: "charger_fault" });
   assert.match(fault, /Charger reported hardware fault/);
   assert.doesNotMatch(fault, /Ready by/);
@@ -152,6 +172,13 @@ try {
   assert.match(blocked, /SoC unavailable/);
   assert.doesNotMatch(blocked, /Ready by|Target reached/);
   const { formatStatusReason, formatChargerStatus } = await server.ssrLoadModule("/src/i18n/formatReason.ts");
+  const solarWait = { reason_code: "standby_smart_waiting" };
+  assert.match(formatStatusReason(solarWait, "fi", "fi-FI"), /ylijäämää.*lähtöaika/);
+  assert.match(formatStatusReason(solarWait, "en", "en-GB"), /solar.*departure/);
+  const next = { reason_code: "standby_smart_plan", plan: {next_planned_start:"2026-12-15T21:15:00Z"} };
+  assert.match(formatStatusReason(next, "fi", "fi-FI", "Europe/Helsinki"), /23[.:]15/);
+  assert.match(dashboard({ ...charging, charger:{...charging.charger, meter_stale:true} }, {}, wall), /Meter data outdated/);
+  assert.doesNotMatch(dashboard({ ...charging, charger:{...charging.charger, meter_stale:true} }, {}, wall), /4.1 kW|Charging now/);
   const mixed = { reason_code: "charging_pv", reason_params: { amps: 6, pv_a: 4 } };
   assert.match(formatStatusReason(mixed, "en", "en-GB"), /solar and grid/);
   assert.match(formatStatusReason(mixed, "fi", "fi-FI"), /verkosta/);

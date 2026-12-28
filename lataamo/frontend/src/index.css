@@ -18,6 +18,8 @@
 
 :root {
   color-scheme: light;
+  --ui-accent: var(--host-accent, var(--evcc-accent));
+  accent-color: var(--ui-accent);
   --evcc-green: #10b981;
   --evcc-accent: #059669;
   --evcc-bg: #f3f5f8;
@@ -137,7 +139,7 @@ input[type="range"]:not(.opacity-0)::-webkit-slider-thumb {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
-  background: var(--evcc-green);
+  background: var(--ui-accent);
   border: 2.5px solid var(--evcc-surface);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(16, 185, 129, 0.3);
   transition: transform 120ms ease, box-shadow 120ms ease;
@@ -152,7 +154,7 @@ input[type="range"]:not(.opacity-0)::-moz-range-thumb {
   width: 18px;
   height: 18px;
   border-radius: 9999px;
-  background: var(--evcc-green);
+  background: var(--ui-accent);
   border: 2.5px solid var(--evcc-surface);
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.3);
   transition: transform 120ms ease;
@@ -207,4 +209,22 @@ input[type="range"]:not(.opacity-0)::-moz-range-thumb {
   .modal-animate {
     animation: none;
   }
+}
+
+.view-choice:not([aria-pressed]),
+.view-choice[aria-pressed="true"],
+nav button[aria-current="page"] {
+  background-color: color-mix(in srgb, var(--ui-accent) 13%, var(--evcc-surface));
+  border-color: color-mix(in srgb, var(--ui-accent) 60%, var(--evcc-border));
+  color: color-mix(in srgb, var(--ui-accent) 24%, var(--evcc-text));
+}
+
+nav button[aria-current="page"] {
+  box-shadow: inset 0 -2px var(--ui-accent);
+}
+
+.host-accent .charge-modes button[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--ui-accent) 24%, var(--evcc-surface));
+  box-shadow: inset 0 0 0 2px var(--ui-accent);
+  color: var(--evcc-text);
 }

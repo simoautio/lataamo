@@ -59,3 +59,26 @@ export function storeTheme(mode: ThemeMode | null) {
     // The selection still works until the page is reloaded.
   }
 }
+
+// Read only the host's public CSS colors. Never copy arbitrary declarations.
+export function watchAccent(apply: (color: string) => void) {
+  let root: HTMLElement;
+  try {
+    const host = window.parent;
+    if (host === window) return;
+    root = host.document.documentElement;
+  } catch {
+    return;
+  }
+  const update = () => {
+    const styles = window.parent.getComputedStyle(root);
+    const color = ["--accent-color", "--primary-color"]
+      .map(name => styles.getPropertyValue(name).trim())
+      .find(value => value && CSS.supports("color", value));
+    apply(color ?? "");
+  };
+  const observer = new MutationObserver(update);
+  observer.observe(root, { attributeFilter: ["style", "class"] });
+  update();
+  return () => observer.disconnect();
+}

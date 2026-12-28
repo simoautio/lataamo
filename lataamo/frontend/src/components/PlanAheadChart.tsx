@@ -230,6 +230,7 @@ export interface PlanAheadChartProps {
   plan: ChargePlan | null;
   /** Render inside a modal without outer card chrome */
   embedded?: boolean;
+  compact?: boolean;
   /** Optional initial resolution override */
   defaultResolution?: "15m" | "1h";
   /** Optional target SoC % to show as a reference tick on the SoC axis */
@@ -247,6 +248,7 @@ export function PlanAheadChart({
   prices,
   plan,
   embedded = false,
+  compact = false,
   defaultResolution,
   targetSocPct = null,
 }: PlanAheadChartProps) {
@@ -542,12 +544,12 @@ export function PlanAheadChart({
   }
 
   const priceHeight = expanded ? "h-[clamp(10rem,26dvh,23rem)]"
-    : embedded ? "h-36" : "h-36 min-[68rem]:h-[clamp(9rem,24dvh,15rem)]";
+    : compact ? "h-28" : embedded ? "h-36" : "h-36 min-[68rem]:h-[clamp(9rem,24dvh,15rem)]";
   const powerHeight = expanded ? "h-[clamp(9rem,23dvh,20rem)]"
-    : embedded ? "h-28" : "h-28 min-[68rem]:h-[clamp(7rem,20dvh,12rem)]";
+    : compact ? "h-24" : embedded ? "h-28" : "h-28 min-[68rem]:h-[clamp(7rem,20dvh,12rem)]";
   const wrapperClass = embedded || expanded
     ? "space-y-3"
-    : "evcc-card space-y-3 rounded-2xl p-4 sm:p-6";
+    : compact ? "evcc-card space-y-2 rounded-2xl p-3" : "evcc-card space-y-3 rounded-2xl p-4 sm:p-6";
 
   const titleText = showPowerBand
     ? mode === "15m"

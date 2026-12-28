@@ -41,6 +41,24 @@ try {
   assert.deepEqual(changes, [false]);
   manual();
 
+  const { watchAccent } = await server.ssrLoadModule("/src/theme.ts");
+  const accent = [];
+  const root = window.parent.document.documentElement = {};
+  globalThis.MutationObserver = class {
+    constructor(fn) { callback = fn; }
+    observe(target) { assert.equal(target, root); }
+    disconnect() { callback = undefined; }
+  };
+  globalThis.CSS = { supports: (_, color) => color.startsWith("#") };
+  let color = "#6633dd";
+  window.parent.getComputedStyle = () => ({ getPropertyValue: name => name === "--accent-color" ? color : "#334455" });
+  const clean = watchAccent(value => accent.push(value));
+  color = "";
+  callback();
+  assert.deepEqual(accent, ["#6633dd", "#334455"]);
+  clean();
+  assert.equal(callback, undefined);
+
   Object.defineProperty(window, "parent", { get() { throw new Error("Restricted frame"); } });
   const fallback = watchTheme("system", apply);
   media.matches = false;

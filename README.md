@@ -38,6 +38,8 @@ You need an administrator account and a supported host (`aarch64` or `amd64`). O
 
 Choose **Automatic** in the toolbar theme menu (**More → Theme** on mobile) to follow Home Assistant's light or dark mode. Lataamo follows the browser when opened separately or when the host does not provide a single color scheme. The toolbar choice applies to this browser. Administrators can set the shared default under **Settings → General → Default theme**.
 
+Open **Dashboard view** in the toolbar (**More → Dashboard view** on mobile) to pick Standard, Compact or Wall display. Compact puts the charge limit controls behind a summary row. Wall display uses larger readings and keeps mode and approval controls available. It does not restrict account permissions. You can hide quick actions, metrics, savings and the chart in Standard and Compact. When Home Assistant exposes an accent color, you can turn it on or off in the same menu.
+
 ## Standalone Docker Compose
 
 Install Git and Docker with the Compose plugin. On the machine that will run Lataamo, run these commands from a new working directory.

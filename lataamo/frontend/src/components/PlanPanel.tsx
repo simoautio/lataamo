@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { PriceCertainty } from "./PlanCostSummary";
 import { PlanProgress } from "./PlanProgress";
 import { CalendarClock, ChevronDown, Pencil } from "lucide-react";
 import { formatTime } from "../i18n/formatReason";
@@ -117,11 +118,7 @@ export function PlanPanel({
               {fi ? "Säästöarvio" : "Save vs. charging now"} <strong>€{plan.estimated_savings.toFixed(2)}</strong>
             </span>
           )}
-          {plan.awaiting_tomorrow_prices && (
-            <span className="text-caption text-amber-700 dark:text-amber-300">
-              {fi ? "Osa hinnoista on arvioita" : "Some prices are estimates"}
-            </span>
-          )}
+          <PriceCertainty plan={plan} fi={fi} />
         </div>
       )}
       {!plugged && (

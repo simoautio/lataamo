@@ -92,7 +92,7 @@ async def get_settings(request: Request) -> PublicSettings:
     return public_settings(request.app.state.controller.settings)
 
 
-SETTINGS_PAGE_SMART = ("shadow_mode", "solar_forecast_confidence", "expected_house_baseload_w", "charging_efficiency")
+SETTINGS_PAGE_SMART = ("shadow_mode", "missing_price_policy", "solar_forecast_confidence", "expected_house_baseload_w", "charging_efficiency")
 SETTINGS_PAGE_BATTERY = ("enabled", "power_entity", "soc_entity", "capacity_kwh", "discharge_lock_entity", "power_inverted")
 
 
@@ -102,7 +102,9 @@ async def put_settings(body: AppSettings, request: Request) -> PublicSettings:
     old = controller.settings
     # The Settings page loads once and sends everything back. Take only the fields it edits;
     # mode, plans, vehicle choice and battery behaviour change through their own endpoints.
-    body.smart = old.smart.model_copy(update={k: getattr(body.smart, k) for k in SETTINGS_PAGE_SMART})
+    body.smart = old.smart.model_copy(update={
+        k: getattr(body.smart, k) for k in SETTINGS_PAGE_SMART if k in body.smart.model_fields_set
+    })
     # A mode tried in the simulator or shadow mode must not start a real charge.
     was_simulated = old.charger.driver == ChargerDriverType.MOCK or old.smart.shadow_mode
     if was_simulated and body.charger.driver != ChargerDriverType.MOCK and not body.smart.shadow_mode:

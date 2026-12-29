@@ -158,6 +158,16 @@ Select a saved car, open **Set schedule** or **Edit plan** and choose a target a
 
 If the target cannot be reached, the last column shows the missing energy. Prices for unpublished intervals are estimates. Solar first works best with a production forecast. Without a forecast, Lataamo can still use measured surplus now.
 
+### Missing prices
+
+For Nord Pool and Home Assistant price sensors, open **Settings → Electricity price → Missing prices**. This changes how Smart compares grid purchases. **Prefer known prices** minimizes purchases at unconfirmed prices. **Balanced** (default) adds a reserve to estimated grid prices when ranking periods. **Prefer the forecast** compares the estimates directly. The reserve never increases the displayed cost. All three keep unpublished periods available to meet the departure target. Solar first still prioritizes solar, and explicit immediate and late timing keep their original order.
+
+Lataamo looks back up to 28 days at the same local quarter-hour. It uses the same weekday when there are at least three observations, then falls back to weekdays or weekends, then all days. The estimate gives 75% weight to the median of those samples and 25% to the median of the three most recent observations for that time of day. It adds the applicable transfer charge, electricity tax and supplier margin. The Balanced reserve is the median absolute difference from the estimate, with a minimum of 1 c/kWh.
+
+With fewer than three observations, Lataamo averages the fallback night total and the lower quartile of available upcoming totals, adjusting for day and night transfer charges. With no upcoming prices it uses the fallback alone. The reserve in both cases is 3 c/kWh. These are planning heuristics. The chart marks estimates with hatching and dashed boundaries. The plan shows grid energy at known and estimated prices separately and recalculates as prices arrive.
+
+### Departure buffer
+
 Use **Departure buffer** to aim for an earlier finish. For example, a 30-minute buffer on a 07:00 departure asks the planner to finish by 06:30. If charging needs until 06:50, the planner uses 20 minutes of the buffer and shows 10 minutes left. If the target is still out of reach at 07:00, the plan shows the expected shortfall. Preheating and plan expiry stay tied to 07:00.
 
 With **Cheapest**, select **Automatic** to compare 60, 45, 30 and 15 minutes against the same plan with zero buffer. Lataamo takes the longest affordable option and falls back to zero if necessary. It aims to spend at most five cents extra on the remaining charge at each recalculation. The estimate can change with prices, solar production and actual power. The final bill can differ. The dashboard shows the time available and the estimated extra cost.

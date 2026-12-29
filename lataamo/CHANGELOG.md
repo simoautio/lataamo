@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.28.0
+- Open **Settings → Electricity price → Missing prices** when using Nord Pool or a Home Assistant price sensor. Choose **Prefer known prices**, **Balanced** (default) or **Prefer the forecast**. All three keep unpublished periods available when needed to reach the departure target.
+- Price estimates use up to 28 days of local price history. Balanced accounts for uncertainty when scheduling without adding the reserve to displayed costs.
+- The charging plan shows how much grid energy uses confirmed prices and how much uses estimates. Dashed lines mark the boundaries on the chart.
+- The vehicle selector gives the icon and the larger vehicle name separate space so they stay readable on small screens.
+
 ## 0.27.0
 - Open **Dashboard view** in the toolbar or **More → Dashboard view** on mobile. Choose Standard, Compact or Wall display for each browser.
 - Compact puts charge limits behind a summary row. Wall display shows large readings and charging controls. Account permissions stay the same.

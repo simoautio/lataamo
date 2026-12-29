@@ -201,6 +201,8 @@ export interface ChargePlan {
   estimated_cost: number;
   deadline_warning: boolean;
   awaiting_tomorrow_prices: boolean;
+  known_grid_kwh?: number;
+  estimated_grid_kwh?: number;
   precondition_min?: number;
   preconditioning_active?: boolean;
   message: string;
@@ -529,6 +531,7 @@ export interface AppSettings {
     planner_target_value: number;
     planner_departure_time: string;
     planner_strategy: PlanStrategy;
+    missing_price_policy: "known_first" | "balanced" | "forecast";
     planner_precondition_min?: number;
     planner_auto_margin?: boolean;
     planner_departure_margin_min?: number;

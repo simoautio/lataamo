@@ -80,6 +80,9 @@ try {
   assert.match(guest, /Charging schedule/);
   assert.equal(guest.match(/€0\.42/g).length, 1);
   assert.match(guest, /Some prices are estimates/);
+  const provisional = panel(true, true, { known_grid_kwh: 2, estimated_grid_kwh: 1 });
+  assert.match(provisional, /Known prices.*2.0 kWh.*Estimates.*1.0 kWh/);
+  assert.doesNotMatch(panel(true, true, { awaiting_tomorrow_prices: false }), /Estimates/);
   assert.doesNotMatch(panel(false), /Charging schedule/);
   assert.match(panel(false), /€0\.42/);
   assert.match(panel(true, false), /No plan/);

@@ -5,13 +5,12 @@ from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, Request
 
-from app.core.models import PriceSlot
 from app.core.planner import (
     SLOT_HOURS,
     compute_effective_slot_price,
-    estimate_price,
     floor_to_slot,
 )
+from app.core.pricing import PriceForecast
 
 router = APIRouter(prefix="/api/prices", tags=["prices"])
 
@@ -51,24 +50,14 @@ async def get_prices(request: Request) -> dict:
             tomorrow_solar_kwh += (watts / 1000.0) * SLOT_HOURS
 
     slots_out = []
-    prices = {p.slot_start: p for p in controller.price_slots if p.slot_end > now}
-    estimate = estimate_price(list(prices.values()), settings.tariff.fallback_night_price_c)
+    prices = {p.slot_start: p for p in controller.price_slots if p.slot_end > now and p.source != "estimate"}
+    outlook = PriceForecast(now, controller.price_slots, settings)
     for i in range(192):
         st = window_start + timedelta(minutes=15 * i)
         s = prices.get(st)
         known = s is not None
         if not s:
-            s = PriceSlot(
-                slot_start=st,
-                slot_end=st + timedelta(minutes=15),
-                source="estimate",
-                spot_price_c_kwh=estimate,
-                fees_c_kwh=0,
-                total_price_c_kwh=estimate,
-                feedin_price_c_kwh=settings.tariff.feedin_fixed_c
-                if settings.tariff.feedin_mode == "fixed"
-                else 0,
-            )
+            s, _ = outlook.estimate(st)
         predicted_solar_w = solar.get(st, 0)
         house_w = house.get(st)
         amps = plan.amps_by_slot.get(st, 0) if plan else 0

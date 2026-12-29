@@ -34,6 +34,22 @@ Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaa
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
 
+## Puuttuvien hintojen käsittely
+
+Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkön hinta → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.
+
+| Valinta | Milloin sitä kannattaa käyttää? |
+| --- | --- |
+| **Suosi tunnettuja hintoja** | Haluat käyttää vahvistetut jaksot ensin, vaikka yön ennuste näyttäisi halvemmalta. Lataamo voi käyttää myös arvioituja jaksoja, jotta lataus ehtii valmistua. |
+| **Tasapainoinen** (oletus) | Haluat odottaa halvempaa jaksoa, jos arvioitu hintaetu on riittävän suuri. |
+| **Suosi hintaennustetta** | Haluat verrata ennustetta suoraan tunnettuihin hintoihin ja hyväksyt, että lopullinen hinta voi nousta. |
+
+Esimerkiksi jos vahvistettu iltahinta on 10 snt/kWh ja yön arvio on 8 snt/kWh, Tasapainoinen valitsee illan, kun epävarmuusvara on 3 snt/kWh ja muut olosuhteet ovat samat. Vara vaikuttaa vain ajankohtien vertailuun. Näytetty kustannusarvio käyttää yön hintana 8 snt/kWh.
+
+Ennuste käyttää enintään 28 päivän hintahistoriaa, paikallista kellonaikaa, viikonpäivää ja viime päivien hintatasoa. Lataamo lisää arvioituun pörssihintaan kyseisen vartin siirtomaksun, veron ja marginaalin. Jos historiaa ei vielä ole tarpeeksi, Lataamo hyödyntää yöhinnan vara-arvoa ja saatavilla olevia hintoja.
+
+Kaavion viivoitetut pylväät ovat arvioita. Katkoviiva erottaa ne vahvistetuista jaksoista. Alustava suunnitelma kertoo verkkolatauksen määrän kummassakin ryhmässä ja päivittyy hintojen vahvistuessa. **Aurinko**-tila käyttää edelleen mitattua ylijäämää. Aurinkoa suosivassa lähtösuunnitelmassa aurinko on etusijalla. Heti ja mahdollisimman myöhään ajoitetut suunnitelmat noudattavat edelleen valittua ajoitusta.
+
 ## Vaalea ja tumma teema
 
 Valitse yläpalkin teemavalikosta **Automaattinen**. Puhelimessa valinta löytyy kohdasta **Lisää → Teema**. Lataamo seuraa Home Assistantin vaaleaa tai tummaa tilaa heti. Erillisessä asennuksessa tai jos upotus ei välitä väritilaa, Lataamo seuraa selaimen asetusta.

@@ -376,11 +376,6 @@ export function ChargingPlanModal({
             fi={fi} locale={locale} timeZone={tz}
             selected={strategy} onSelect={setStrategy} comparisons={preview?.comparisons ?? []}
           />
-          {preview?.awaiting_tomorrow_prices && (
-            <p className="text-xs text-amber-700 dark:text-amber-300">
-              {fi ? "Osa hinnoista on arvioita." : "Some prices are estimates."}
-            </p>
-          )}
           <EfficiencyNote estimate={preview?.efficiency ?? null} fi={fi} />
           <PowerPrediction estimate={preview?.power_estimate ?? null} fi={fi} />
 

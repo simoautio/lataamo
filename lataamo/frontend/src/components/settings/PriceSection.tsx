@@ -53,6 +53,23 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
   const fi = lang === "fi";
   const unit = fi ? "snt/kWh" : "c/kWh";
   const tf = form.tariff;
+  const policy = form.smart.missing_price_policy ?? "balanced";
+  const policies = {
+    known_first: fi ? "Suosi tunnettuja hintoja" : "Prefer known prices",
+    balanced: fi ? "Tasapainoinen" : "Balanced",
+    forecast: fi ? "Suosi hintaennustetta" : "Prefer the forecast",
+  };
+  const policyHelp = {
+    known_first: fi
+      ? "Käytä ensisijaisesti vahvistettuja hintoja. Lataa myös arvioiduilla jaksoilla, jos tavoite sitä vaatii."
+      : "Prefer confirmed prices. Use estimated periods when needed to reach the target.",
+    balanced: fi
+      ? "Lataamo suosii tunnettua hintaa, jos ero ennusteeseen on pieni. Epävarmuusvara ei nosta näytettyä hinta-arviota."
+      : "Choose an estimated period when the savings cover the uncertainty. The reserve does not increase the displayed cost.",
+    forecast: fi
+      ? "Vertaa ennustetta suoraan tunnettuihin hintoihin. Todellinen hinta voi olla arvioitua korkeampi."
+      : "Compare forecasts directly with known prices. The final price may be higher.",
+  };
   const source = tf.price_source ?? "nordpool";
   const isNordpool = source === "nordpool";
   const isFixed = source === "fixed";
@@ -460,6 +477,39 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
         </details>
       ) : transfer}
 
+      {!wizard && !isFixed && (
+        <Card title={fi ? "Puuttuvien hintojen käsittely" : "Missing prices"}
+          purpose={fi
+            ? "Älylataus huomioi lähtöajan kaikissa vaihtoehdoissa. Suunnitelma päivittyy, kun hinnat vahvistuvat."
+            : "Smart charging considers departure in every mode. The plan updates when prices arrive."}>
+          <Field label={fi ? "Hintojen vertailu" : "Price comparison"} help={policyHelp[policy]}>
+            <select className={inputCls} value={policy}
+              onChange={event => patch("smart", { missing_price_policy: event.target.value as typeof policy })}>
+              {Object.entries(policies).map(([value, name]) => (
+                <option key={value} value={value}>{name}</option>
+              ))}
+            </select>
+          </Field>
+          <p className="text-caption text-[var(--evcc-muted)]">
+            {fi
+              ? "Ennuste käyttää enintään 28 päivän hintahistoriaa. Jos tietoa on vähän, arvio perustuu tunnettuihin hintoihin ja yöhinnan vara-arvoon."
+              : "The forecast uses up to 28 days of price history. With limited data it uses known prices and the fallback night price."}
+          </p>
+          <Advanced>
+            <Field {...t.fields.fallbackNightPrice}>
+              <NumberField
+                step="0.1"
+                min={-50}
+                max={500}
+                value={tf.fallback_night_price_c}
+                onChange={(v) => patch("tariff", { fallback_night_price_c: v })}
+                className={inputCls}
+              />
+            </Field>
+          </Advanced>
+        </Card>
+      )}
+
       {/* 3. Selling / solar export margin */}
       {!wizard && (
         <Card
@@ -534,16 +584,6 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
 
           <Advanced>
             <div className="grid gap-4 sm:grid-cols-2">
-              <Field {...t.fields.fallbackNightPrice}>
-                <NumberField
-                  step="0.1"
-                  min={-50}
-                  max={500}
-                  value={tf.fallback_night_price_c}
-                  onChange={(v) => patch("tariff", { fallback_night_price_c: v })}
-                  className={inputCls}
-                />
-              </Field>
               <Field {...t.fields.currency}>
                 <input
                   value={tf.currency}

@@ -7,31 +7,7 @@ from zoneinfo import ZoneInfo
 
 from app.core.models import PriceSlot, TariffSettings
 from app.core.planner import SLOT_MINUTES, floor_to_slot
-
-
-def _is_night_hour(local_hour: int, night_start: int, night_end: int) -> bool:
-    if night_start > night_end:
-        return local_hour >= night_start or local_hour < night_end
-    if night_start < night_end:
-        return night_start <= local_hour < night_end
-    return False
-
-
-def compute_fees_c_kwh(
-    slot_start_utc: datetime,
-    tariff: TariffSettings,
-    tz_name: str,
-    *,
-    include_margin: bool = True,
-) -> float:
-    local_dt = slot_start_utc.astimezone(ZoneInfo(tz_name))
-    transfer = (
-        tariff.grid_transfer_night_c
-        if _is_night_hour(local_dt.hour, tariff.night_start_hour, tariff.night_end_hour)
-        else tariff.grid_transfer_day_c
-    )
-    margin = tariff.supplier_margin_c if include_margin else 0.0
-    return round(transfer + tariff.electricity_tax_c + margin, 4)
+from app.core.pricing import _is_night_hour, compute_feedin_c_kwh, compute_fees_c_kwh
 
 
 def _unit_scale(unit_hint: str, tariff: TariffSettings, attrs: dict[str, Any]) -> float:
@@ -113,15 +89,6 @@ def parse_iso(val: Any, tz: ZoneInfo) -> datetime | None:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=tz)
     return dt.astimezone(UTC)
-
-
-def compute_feedin_c_kwh(spot_c_with_vat: float, tariff: TariffSettings) -> float:
-    if tariff.feedin_mode == "fixed":
-        return round(tariff.feedin_fixed_c, 3)
-    # Apply the contract deduction after choosing the export VAT basis.
-    vat_factor = 1.0 + (tariff.vat_percent / 100.0)
-    base = spot_c_with_vat if tariff.feedin_includes_vat else spot_c_with_vat / vat_factor
-    return round(base - tariff.feedin_deduction_c, 3)
 
 
 def _expand_to_15min_slots(

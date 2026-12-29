@@ -336,6 +336,7 @@ class SmartSettings(BaseModel):
     planner_target_value: float = Field(default=80.0, ge=1.0, le=150.0)
     planner_departure_time: str = "07:00"
     planner_strategy: PlanStrategy = PlanStrategy.CHEAPEST
+    missing_price_policy: Literal["known_first", "balanced", "forecast"] = "balanced"
     planner_precondition_min: int = Field(default=0, ge=0, le=120)
     planner_auto_margin: bool = False
     planner_departure_margin_min: int = Field(default=0, ge=0, le=120)
@@ -584,6 +585,8 @@ class ChargePlan(StrategyEstimate):
     is_current_slot_planned: bool = False
     next_planned_start: datetime | None = None
     awaiting_tomorrow_prices: bool = False
+    known_grid_kwh: float = 0.0
+    estimated_grid_kwh: float = 0.0
     preconditioning_active: bool = False
     message: str = ""
 

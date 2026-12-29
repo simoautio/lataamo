@@ -47,6 +47,7 @@ from app.core.planner import (
     resolve_departure_time,
 )
 from app.core.prediction import Profiles, estimate_efficiency, power_observation
+from app.core.pricing import HISTORY_DAYS
 from app.core.schedule import schedule_state
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
@@ -211,7 +212,7 @@ class ChargingController:
                 self._spot_feedin_by_slot,
             )
             return
-        start = floor_to_slot(now) - timedelta(hours=24)
+        start = floor_to_slot(now) - timedelta(days=HISTORY_DAYS)
         end = floor_to_slot(now) + timedelta(hours=48)
         cached = await self.repo.get_price_slots(start, end)
         use_live = (

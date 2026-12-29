@@ -61,6 +61,11 @@ try {
 
   const partial = render(slots((h) => 10 + h, { knownHours: 30 }));
   assert.match(partial, /Prices are known until/);
+  assert.match(partial, /data-price-boundary/);
+  const gap = slots(h => 10 + h);
+  gap[8].known = false;
+  assert.doesNotMatch(render(gap), /Prices are known until/);
+  assert.match(render(gap), /hatched/i);
 
   const flat = render(slots(() => 6));
   assert.match(flat, /All known prices are identical/);

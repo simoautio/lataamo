@@ -312,7 +312,9 @@ export function PlanAheadChart({
   const lastKnownEnd = allKnownSlots.length
     ? Date.parse(allKnownSlots[allKnownSlots.length - 1].slot_end)
     : null;
-  const hasEstimates = allKnownSlots.length < prices.slots.length;
+  const firstEstimate = prices.slots.findIndex(slot => slot.known === false);
+  const hasEstimates = firstEstimate !== -1;
+  const hasGaps = hasEstimates && firstEstimate < allKnownSlots.length;
   const flat =
     prices.price_source !== "fixed" &&
     allKnownSlots.length >= 24 &&
@@ -401,6 +403,12 @@ export function PlanAheadChart({
   const effectiveTargetSoc =
     targetSocPct ?? (plan?.target_type === "soc" && plan.target_value > 0 ? plan.target_value : null);
 
+  const priceBoundaries = bars.map((bar, k) => k > 0 && bar.known !== bars[k - 1].known && (
+    <span key={bar.start} aria-hidden="true" data-price-boundary="true"
+      className="pointer-events-none absolute inset-y-0 z-10 border-l-2 border-dashed border-amber-600 dark:border-amber-400"
+      style={{ left: `${100 * k / bars.length}%` }} />
+  ));
+
   // Midnight dividers
   const midnightPcts: Array<{ ms: number; pct: number; label: string }> = [];
   bars.forEach((bar, k) => {
@@ -487,15 +495,18 @@ export function PlanAheadChart({
   let notice: string | null = null;
   if (!allKnownSlots.length) {
     notice = fi
-      ? `Hintatietoa ei ole saatu, joten kaikki hinnat ovat arvioita (${bars[0].total.toFixed(1)} ${unit}). Tarkista hintalähde asetuksista.`
-      : `No price data received, so every price is an estimate (${bars[0].total.toFixed(1)} ${unit}). Check the price source in Settings.`;
-  } else if (flat) {
+      ? "Vahvistettuja hintoja ei ole saatavilla. Kaikki hinnat ovat arvioita. Tarkista hintalähde asetuksista."
+      : "No price data received. Every price is an estimate. Check the price source in Settings.";
+  } else if (hasGaps) {
+    notice = fi ? "Hintatiedoissa on aukkoja. Viivoitetut hinnat ovat arvioita."
+      : "Some prices are missing. Hatched bars are estimates.";
+  } else if (flat && !hasEstimates) {
     notice = fi
       ? "Kaikki tunnetut hinnat ovat samat. Hintalähde ei ehkä anna tuntikohtaisia hintoja. Tarkista hintalähde asetuksista."
       : "All known prices are identical. The price source may not provide hourly prices. Check the price source in Settings.";
   } else if (hasEstimates && lastKnownEnd !== null) {
     notice = fi
-      ? `Hinnat tiedossa asti ${dayTime(lastKnownEnd)}. Sen jälkeen hinta on arvio.`
+      ? `Hinnat tiedossa ${dayTime(lastKnownEnd)} asti. Viivoitetut hinnat ovat arvioita.`
       : `Prices are known until ${dayTime(lastKnownEnd)}. After that the price is an estimate.`;
   }
 
@@ -795,6 +806,7 @@ export function PlanAheadChart({
               />
             ))}
 
+            {priceBoundaries}
             {/* Midnight vertical dividers */}
             {midnightPcts.map((m) => (
               <div
@@ -827,7 +839,7 @@ export function PlanAheadChart({
                     key={bar.start}
                     type="button"
                     data-bar="true"
-                    aria-label={`${dayTime(bar.start)} ${bar.total.toFixed(1)} ${unit}`}
+                    aria-label={`${dayTime(bar.start)} ${bar.total.toFixed(1)} ${unit}${bar.known ? "" : fi ? " (arvio)" : " (estimate)"}`}
                     onMouseEnter={() => setPicked(k)}
                     onFocus={() => setPicked(k)}
                     onClick={() => setPicked(k)}
@@ -932,6 +944,7 @@ export function PlanAheadChart({
                 />
               ))}
 
+              {priceBoundaries}
               {/* Midnight vertical dividers */}
               {midnightPcts.map((m) => (
                 <div

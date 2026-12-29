@@ -12,7 +12,7 @@ export function setupSteps(includeEnergy: boolean): Step[] {
 const keywords = {
   charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow",
   grid: "teho kuorma anturi sulake import export sensor power",
-  price: "tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin",
+  price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin",
   vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range",
   solar: "pv paneelit ylijäämä kotiakku ennuste solar surplus forecast storage battery",
   general: "suomi english aika ulkoasu nimi tumma vaalea teema automaattinen light dark mode automatic theme export json kieli time zone",

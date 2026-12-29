@@ -16,6 +16,8 @@ try {
   assert(!validZone("Helsinki/Unknown"));
   assert(matchesSection("charger", "  GO-E  ", fi));
   assert(matchesSection("price", "siirto", fi));
+  assert(matchesSection("price", "puuttuvien hintojen", fi));
+  assert(matchesSection("price", "forecast prices", en));
   assert(matchesSection("connections", "home assistant", en));
   assert(matchesSection("general", "vaalea", fi));
   assert(matchesSection("general", "dark mode", en));

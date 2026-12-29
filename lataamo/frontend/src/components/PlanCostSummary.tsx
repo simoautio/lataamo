@@ -62,12 +62,28 @@ export function PlanCostSummary({
             : "Total cost also includes the value of solar energy you could have exported."}
         </p>
       )}
-      {plan.awaiting_tomorrow_prices && (
-        <p className="mt-2 text-caption text-amber-600 dark:text-amber-400">
-          {fi
-            ? "Osa hinnoista on arvioita, koska huomisen hintoja ei ole vielä saatavilla. Hinta tarkentuu."
-            : "Some prices are estimates because tomorrow's prices are not published yet. The cost will be refined."}
-        </p>
+      <PriceCertainty plan={plan} fi={fi} />
+    </div>
+  );
+}
+
+export function PriceCertainty({ plan, fi }: { plan: ChargePlan; fi: boolean }) {
+  if (!plan.awaiting_tomorrow_prices) return null;
+  const known = plan.known_grid_kwh;
+  const estimated = plan.estimated_grid_kwh;
+  const format = (kwh: number) => kwh.toLocaleString(fi ? "fi-FI" : "en-GB", {
+    minimumFractionDigits: 1, maximumFractionDigits: 1,
+  }) + " kWh";
+  return (
+    <div className="mt-2 w-full space-y-1 text-caption tabular-nums">
+      <p className="text-amber-800 dark:text-amber-300">
+        {fi ? "Alustava suunnitelma · päivittyy hintojen vahvistuessa." : "Some prices are estimates. The plan updates when prices arrive."}
+      </p>
+      {known != null && estimated != null && plan.grid_kwh > 0 && (
+        <div className="flex flex-wrap gap-x-3 gap-y-1 text-[var(--evcc-muted)]">
+          <span>{fi ? "Verkosta tunnetuilla hinnoilla" : "Known prices"} <strong>{format(known)}</strong></span>
+          <span>{fi ? "Arviohinnoilla" : "Estimates"} <strong>{format(estimated)}</strong></span>
+        </div>
       )}
     </div>
   );

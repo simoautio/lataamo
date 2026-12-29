@@ -14,6 +14,7 @@ from app.core.models import (
     PriceSlot,
     RepeatingPlan,
 )
+from app.core.pricing import PriceForecast
 
 SLOT_MINUTES = 15
 SLOT_HOURS = SLOT_MINUTES / 60.0
@@ -176,14 +177,6 @@ def compute_effective_slot_price(
     return round(effective_c, 3), surplus_kw
 
 
-def estimate_price(prices: list[PriceSlot], fallback: float) -> float:
-    known = sorted(p.total_price_c_kwh for p in prices)
-    if not known:
-        return fallback
-    # Shrink the lower quartile toward the configured estimate until prices arrive.
-    return (known[len(known) // 4] + fallback) / 2
-
-
 @dataclass(frozen=True)
 class _ChargeCurve:
     # Each step holds AC energy in kWh and the corresponding acceptance rate in kW.
@@ -234,11 +227,11 @@ def _battery_curve(bands, soc, target, kwh_per_pct, peak_kw):
     return _ChargeCurve(tuple(steps))
 
 
-def _adaptive_allocation(curve, ranked, strategy, durations, rates, surplus, kw_per_a, needed, min_a):
+def _adaptive_allocation(curve, ranked, strategy, durations, rates, surplus, kw_per_a, needed, min_a, avoid_unknown):
     """Rank by the selected strategy, then simulate the chosen intervals in time order."""
 
     def simulate(offers):
-        charged = cost = 0.0
+        charged = cost = unknown_grid = 0.0
         allocation = {}
         for ts, amps in offers:
             if charged >= needed - 1e-8:
@@ -246,9 +239,11 @@ def _adaptive_allocation(curve, ranked, strategy, durations, rates, surplus, kw_
             energy, solar, elapsed = curve.deliver(charged, durations[ts], amps * kw_per_a, surplus[ts])
             buy, sell = rates[ts]
             cost += (energy - solar) * buy + solar * sell
+            if ts in avoid_unknown:
+                unknown_grid += energy - solar
             allocation[ts] = (energy, solar, amps, elapsed)
             charged += energy
-        return max(0.0, needed - charged), cost, allocation
+        return max(0.0, needed - charged), (round(unknown_grid, 6), round(cost, 8)), allocation
 
     if strategy == PlanStrategy.IMMEDIATE:
         return simulate((row.slot_start, row.amps) for row in ranked)
@@ -304,7 +299,7 @@ def _adaptive_allocation(curve, ranked, strategy, durations, rates, surplus, kw_
         elif strategy == PlanStrategy.LATE:
             if trial[2][marginal.slot_start][0] < best[2][marginal.slot_start][0] - 1e-8:
                 best = trial
-        elif trial[1] < best[1] - 1e-8:
+        elif trial[1] < best[1]:
             best = trial
         break
     return best
@@ -462,8 +457,10 @@ def _build_plan(
             elapsed = first_hours + curve.time_needed(gained, peak_kw)
         earliest = now_utc + timedelta(hours=min(8 * 24, elapsed))
         charge_by = min(goal.departure_utc, max(requested_finish, earliest))
-    prices = {floor_to_slot(p.slot_start): p for p in price_slots if p.slot_end > now_utc}
-    estimate = estimate_price(list(prices.values()), settings.tariff.fallback_night_price_c)
+    prices = {floor_to_slot(p.slot_start): p for p in price_slots if p.slot_end > now_utc and p.source != "estimate"}
+    outlook = None
+    ranking_rates = {}
+    avoid_unknown = set()
     forecast = solar_forecast_w_by_slot or {}
     house = house_by_slot or {}
     durations = {}
@@ -477,15 +474,19 @@ def _build_plan(
         hours = (min(cursor + step, charge_by) - max(cursor, now_utc)).total_seconds() / 3600
         durations[cursor] = hours
         price = prices.get(cursor)
-        buy = price.total_price_c_kwh if price else estimate
-        sell = (
-            price.feedin_price_c_kwh
-            if price
-            else settings.tariff.feedin_fixed_c
-            if settings.tariff.feedin_mode == "fixed"
-            else 0
-        )
+        reserve = 0.0
+        if price is None:
+            if outlook is None:
+                outlook = PriceForecast(now_utc, price_slots, settings)
+            price, uncertainty = outlook.estimate(cursor)
+            if smart.missing_price_policy == "known_first":
+                avoid_unknown.add(cursor)
+            elif smart.missing_price_policy == "balanced":
+                reserve = uncertainty
+        buy, sell = price.total_price_c_kwh, price.feedin_price_c_kwh
         rates[cursor] = (buy, sell)
+        # Only the grid share carries the reserve. Never include it in displayed prices or costs.
+        ranking_rates[cursor] = (buy + reserve, sell)
         pv = (
             forecast.get(cursor, 0) * (1 if calibrated else smart.solar_forecast_confidence)
             if smart.solar_forecast_enabled
@@ -504,7 +505,7 @@ def _build_plan(
         if limit:
             base = min(limit, max(min_a, math.floor(solar / kw_per_a + 1e-8)))
             split = goal.strategy == PlanStrategy.SOLAR or (
-                goal.strategy == PlanStrategy.CHEAPEST and sell < buy
+                goal.strategy == PlanStrategy.CHEAPEST and sell < buy + reserve
             )
             if not split or not solar:
                 base = limit
@@ -515,13 +516,13 @@ def _build_plan(
                 if power < 1e-8:
                     continue
                 solar_kw = min(power, max(0, solar - low * kw_per_a))
-                cost = buy + (sell - buy) * solar_kw / power
+                cost = buy + reserve + (sell - buy - reserve) * solar_kw / power
                 candidates.append(
                     _GridCandidate(
                         cursor,
                         round(cost, 6),
                         power * hours,
-                        price is not None,
+                        cursor in prices,
                         round(solar_kw / power, 6),
                         limit if high * kw_per_a >= peak else high,
                     )
@@ -531,15 +532,17 @@ def _build_plan(
     def fill(rows):
         left = total_kwh_needed
         allocation = {}
-        cost = 0
+        cost = unknown_grid = 0.0
         for row in rows:
             if left < 1e-8:
                 break
             take = min(row.capacity_kwh, left)
             allocation[row.slot_start] = allocation.get(row.slot_start, 0) + take
+            if row.slot_start in avoid_unknown:
+                unknown_grid += take * (1 - row.solar_share)
             cost += take * row.effective_price_c_kwh
             left -= take
-        return left, cost, allocation
+        return left, (round(unknown_grid, 6), cost), allocation
 
     if goal.strategy == PlanStrategy.LATE:
         candidates.reverse()
@@ -547,6 +550,7 @@ def _build_plan(
         candidates.sort(
             key=lambda c: (
                 -c.solar_share if goal.strategy == PlanStrategy.SOLAR else 0,
+                (1 - c.solar_share) if c.slot_start in avoid_unknown else 0,
                 c.effective_price_c_kwh,
                 not c.is_known,
                 c.slot_start,
@@ -559,11 +563,12 @@ def _build_plan(
             candidates,
             goal.strategy,
             durations,
-            rates,
+            ranking_rates,
             surplus,
             kw_per_a,
             total_kwh_needed,
             min_a,
+            avoid_unknown,
         )
         allocation = {ts: result[0] for ts, result in simulated.items()}
     elif goal.strategy == PlanStrategy.CONTINUOUS:
@@ -578,6 +583,7 @@ def _build_plan(
     solar_energy_by_slot = {}
     cost_c = 0.0
     grid_cost_c = 0.0
+    estimated_grid = 0.0
     grid_slots = []
     for ts, energy in sorted(allocation.items()):
         if learned is not None:
@@ -593,6 +599,8 @@ def _build_plan(
         if solar_energy > 0:
             solar_energy_by_slot[ts] = solar_energy
         buy, sell = rates[ts]
+        if ts not in prices:
+            estimated_grid += energy - solar_energy
         grid_cost_c += (energy - solar_energy) * buy
         cost_c += solar_energy * sell
     solar_kwh = sum(solar_energy_by_slot.values())
@@ -670,6 +678,8 @@ def _build_plan(
         estimated_savings=round((baseline - cost_c) / 100, 3),
         deadline_warning=warning,
         awaiting_tomorrow_prices=unknown,
+        known_grid_kwh=round(max(0, sum(allocation.values()) - solar_kwh - estimated_grid), 3),
+        estimated_grid_kwh=round(estimated_grid, 3),
         precondition_min=goal.precondition_min,
         preconditioning_active=precond_active,
         message=message,

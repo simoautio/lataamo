@@ -17,6 +17,7 @@ from app.core.models import (
     PriceSlot,
     SessionSummary,
 )
+from app.core.pricing import HISTORY_DAYS
 from app.db.database import Database
 from app.db.models import (
     ChargingSessionRow,
@@ -239,7 +240,7 @@ class Repository:
         )
         async with self.db.session_factory() as session:
             await session.execute(stmt)
-            cutoff = now - timedelta(days=14)
+            cutoff = now - timedelta(days=HISTORY_DAYS + 1)
             await session.execute(delete(PriceSlotRow).where(PriceSlotRow.slot_start < cutoff))
             await session.commit()
 

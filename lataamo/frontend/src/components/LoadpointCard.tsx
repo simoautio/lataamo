@@ -207,17 +207,17 @@ export function LoadpointCard({
             )}
             {wall && <strong className="text-lg [overflow-wrap:anywhere]">{activeVehicle?.name}</strong>}
             {!wall && vehicles.length > 0 && (
-              <div className="relative flex min-w-0 items-center">
+              <label className="evcc-inset flex min-w-0 items-center gap-1.5 rounded-xl pr-1 pl-2.5 hover:border-emerald-500/45 focus-within:ring-2 focus-within:ring-[var(--ui-accent)]">
                 <VehicleIcon
                   icon={activeVehicle?.icon}
-                  className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--evcc-muted)]"
+                  className="size-4 shrink-0 text-[var(--evcc-muted)]"
                 />
                 <select
                   aria-label={fi ? "Ajoneuvo" : "Vehicle"}
                   value={activeVehicle?.id ?? vehicles[0].id}
                   disabled={busy}
                   onChange={(e) => handleVehicleChange(e.target.value)}
-                  className="evcc-inset min-h-10 max-w-full min-w-0 cursor-pointer rounded-xl py-2 pr-3 pl-8 text-xs font-medium transition hover:border-emerald-500/45 focus:border-emerald-500 focus:outline-none"
+                  className="min-h-10 min-w-0 cursor-pointer truncate bg-transparent py-2 pr-1 text-base font-semibold text-[var(--evcc-text)] focus:outline-none disabled:opacity-60"
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
@@ -225,7 +225,7 @@ export function LoadpointCard({
                     </option>
                   ))}
                 </select>
-              </div>
+              </label>
             )}
 
             {!wall && settings?.can_admin && <button

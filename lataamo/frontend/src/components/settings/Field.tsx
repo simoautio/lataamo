@@ -27,7 +27,7 @@ export function Field({
   children: ReactNode;
 }) {
   return (
-    <label className="block">
+    <label data-field={typeof label === "string" ? label : undefined} className="block">
       <span className="mb-1.5 block text-xs font-medium text-[var(--evcc-muted)]">
         {label}
         {required && <RequiredMark />}
@@ -52,7 +52,7 @@ export function CheckField({
   onChange: (v: boolean) => void;
 }) {
   return (
-    <label className="block cursor-pointer">
+    <label data-field={typeof label === "string" ? label : undefined} className="block cursor-pointer">
       <span className="flex items-center gap-2.5 text-sm font-medium">
         <input
           type="checkbox"

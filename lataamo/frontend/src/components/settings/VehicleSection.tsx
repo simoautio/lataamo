@@ -5,7 +5,7 @@ import { EntityPicker } from "../EntityPicker";
 import { NumberField } from "../NumberField";
 import { VEHICLE_ICONS, VehicleIcon } from "../VehicleIcon";
 import { Advanced, Field, inputCls } from "./Field";
-import type { ChargeMode, HaEntityItem, VehicleProfile } from "../../types/api";
+import type { ChargeMode, HaEntityItem, LiveSnapshot, VehicleProfile } from "../../types/api";
 
 const MODES: ChargeMode[] = ["off", "pv", "schedule", "smart", "now"];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -74,7 +74,58 @@ export function VehicleSensorList({ count, loading, error, refresh }: {
   );
 }
 
-export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSensors = true }: {
+type LearningProps = {
+  snapshot?: LiveSnapshot | null;
+  efficiency?: number;
+  supply?: { voltage: number; phases: number; maxCurrent: number };
+};
+
+function Optimization({ vehicle: v, snapshot, efficiency, supply, onChange }: LearningProps & {
+  vehicle: VehicleProfile;
+  onChange: (p: Partial<VehicleProfile>) => void;
+}) {
+  const { lang, t } = useI18n();
+  const fi = lang === "fi";
+  const count = [v.learn_max_current, v.adaptive_charging, v.predict_charging_power].filter(Boolean).length;
+  const live = snapshot?.active_vehicle?.id === v.id ? snapshot : null;
+  const estimate = live?.current_estimate;
+  const learned = v.adaptive_charging && live?.plan?.efficiency?.learned ? live.plan.efficiency : null;
+  const ratio = learned?.value ?? efficiency;
+  const peak = v.learn_max_current ? estimate?.peak_kw : null;
+  const requested = v.planning_power_kw || peak;
+  const rated = supply
+    ? supply.voltage * supply.phases * Math.min(supply.maxCurrent, v.max_current_a || supply.maxCurrent) / 1000
+    : live?.plan?.power_range_kw?.[1];
+  const power = requested && rated && Math.min(requested, rated);
+  const minutes = power && ratio && v.capacity_kwh ? Math.round(36 * v.capacity_kwh / (power * ratio)) : null;
+  const number = (value: number) => value.toLocaleString(fi ? "fi-FI" : "en-GB", { maximumFractionDigits: 1 });
+  return (
+    <div className="evcc-inset space-y-2 rounded-xl p-3.5 text-xs">
+      <label data-field={t.fields.automaticOptimization.label} className="flex cursor-pointer items-center justify-between gap-3 text-sm font-semibold">
+        {t.fields.automaticOptimization.label}
+        <input type="checkbox" className="size-5 accent-emerald-500" checked={count === 3}
+          ref={node => { if (node) node.indeterminate = count > 0 && count < 3; }}
+          onChange={e => onChange({ learn_max_current: e.target.checked, adaptive_charging: e.target.checked,
+            predict_charging_power: e.target.checked })} />
+      </label>
+      <p className="text-[var(--evcc-muted)]">
+        {count === 3 ? (fi ? "Käytössä" : "Enabled") : count ? (fi ? "Osittain käytössä" : "Partially enabled")
+          : (fi ? "Pois käytöstä" : "Off")} · {fi ? "Maksimiteho, hyötysuhde ja latausaika" : "Peak power, efficiency and charging time"}
+      </p>
+      {peak ? <p>{fi ? "Opittu maksimiteho" : "Learned peak power"} <strong>{number(peak)} kW</strong></p>
+        : v.learn_max_current && live && <p>{fi ? "Tehon oppiminen" : "Learning peak power"} · {estimate?.history.length ?? 0}/4 {fi ? "mittausta" : "samples"}</p>}
+      {learned && <p>{fi ? "Opittu hyötysuhde" : "Learned efficiency"} · {number(learned.value * 100)} %</p>}
+      {v.planning_power_kw > 0 && <p className="font-medium text-amber-700 dark:text-amber-300">{fi
+        ? "Käsin asetettu teho ohittaa opitun tehon" : "Manual power overrides learning"} · {number(v.planning_power_kw)} kW</p>}
+      {!!power && !!requested && requested > power && <p>
+        {fi ? "Virtarajoilla enintään" : "Limited by current settings to"} {number(power)} kW
+      </p>}
+      {!!minutes && <p>{fi ? "Arvio 20–80%" : "Estimated 20–80%"} · {Math.floor(minutes / 60)} h {minutes % 60} min</p>}
+    </div>
+  );
+}
+
+export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSensors = true, snapshot, efficiency, supply }: LearningProps & {
   vehicle: VehicleProfile;
   onChange: (p: Partial<VehicleProfile>) => void;
   entities: HaEntityItem[];
@@ -102,6 +153,25 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
         entities={entities} categories={["distance"]} placeholder="sensor.ev_odometer" />
     </>
   );
+  const sensors = showSensors && <>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <EntityPicker dropdown {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
+            entities={batteryEntities} categories={["battery_soc", "vehicle_soc_helper"]} placeholder="sensor.ev_battery_level" />
+          <EntityPicker dropdown {...t.fields.vehicleTargetSoc} value={v.target_soc_entity} onChange={(e) => onChange({ target_soc_entity: e })}
+            entities={targetEntities} categories={["vehicle_target_soc"]} placeholder="number.ev_charge_limit" />
+        </div>
+        {wizard ? <Advanced>{distanceFields}</Advanced> : <div className="grid gap-4 sm:grid-cols-2">{distanceFields}</div>}
+        <details className="text-xs text-[var(--evcc-muted)]">
+          <summary className="cursor-pointer font-medium">{fi ? "Miten saan auton varaustason Home Assistantiin?" : "How do I get the car’s battery level into Home Assistant?"}</summary>
+          <div className="mt-2 space-y-2 leading-relaxed">
+            <p><strong>CUPRA</strong> · <a className="underline" href="https://github.com/mikrohard/hass-vw-eu-data-act" target="_blank" rel="noreferrer">VW Group EU Data Act</a>
+              {fi ? " – Valitse portaalissa jatkuva tietopyyntö 15 minuutin välein. Lukema voi tulla viiveellä." : " – Set up a continuous 15-minute request in the portal. Readings can be delayed."}</p>
+            <p><strong>Jeep</strong> · <a className="underline" href="https://github.com/hass-uconnect/hass-uconnect" target="_blank" rel="noreferrer">Uconnect</a>
+              {fi ? " – Tarkista auton ja puhelinsovelluksen yhteensopivuus." : " – Check compatibility with the vehicle and its phone app."}</p>
+            <p>{fi ? "Kun integraatio on käytössä, avaa asetukset uudelleen ja valitse yllä ajoakun varausprosentti." : "Once the integration is running, reopen settings and select the traction battery percentage above."}</p>
+          </div>
+        </details>
+      </>;
   return (
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-4">
@@ -136,88 +206,77 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
             onChange={(n) => onChange({ limit_soc_pct: n })} className={inputCls} />
         </Field>
       </div>
-      {showSensors && <>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <EntityPicker dropdown {...t.fields.vehicleSoc} value={v.soc_entity} onChange={(e) => onChange({ soc_entity: e })}
-            entities={batteryEntities} categories={["battery_soc", "vehicle_soc_helper"]} placeholder="sensor.ev_battery_level" />
-          <EntityPicker dropdown {...t.fields.vehicleTargetSoc} value={v.target_soc_entity} onChange={(e) => onChange({ target_soc_entity: e })}
-            entities={targetEntities} categories={["vehicle_target_soc"]} placeholder="number.ev_charge_limit" />
-        </div>
-        {wizard ? <Advanced>{distanceFields}</Advanced> : <div className="grid gap-4 sm:grid-cols-2">{distanceFields}</div>}
-        <details className="text-xs text-[var(--evcc-muted)]">
-          <summary className="cursor-pointer font-medium">{fi ? "Miten saan auton varaustason Home Assistantiin?" : "How do I get the car’s battery level into Home Assistant?"}</summary>
-          <div className="mt-2 space-y-2 leading-relaxed">
-            <p><strong>CUPRA</strong> · <a className="underline" href="https://github.com/mikrohard/hass-vw-eu-data-act" target="_blank" rel="noreferrer">VW Group EU Data Act</a>
-              {fi ? " – Valitse portaalissa jatkuva tietopyyntö 15 minuutin välein. Lukema voi tulla viiveellä." : " – Set up a continuous 15-minute request in the portal. Readings can be delayed."}</p>
-            <p><strong>Jeep</strong> · <a className="underline" href="https://github.com/hass-uconnect/hass-uconnect" target="_blank" rel="noreferrer">Uconnect</a>
-              {fi ? " – Tarkista auton ja puhelinsovelluksen yhteensopivuus." : " – Check compatibility with the vehicle and its phone app."}</p>
-            <p>{fi ? "Kun integraatio on käytössä, avaa asetukset uudelleen ja valitse yllä ajoakun varausprosentti." : "Once the integration is running, reopen settings and select the traction battery percentage above."}</p>
-          </div>
-        </details>
-      </>}
+      {wizard ? sensors : showSensors && <details className="space-y-4">
+        <summary className="cursor-pointer text-sm font-medium [overflow-wrap:anywhere]">{fi ? "Auton anturit" : "Car sensors"} · {v.soc_entity || (fi ? "Ei varaustietoa" : "No battery sensor")}</summary>
+        {sensors}
+      </details>}
       {!wizard && (
         <>
           <Field {...t.fields.vehicleMinSoc}>
             <NumberField min={0} max={80} value={v.min_soc_pct}
               onChange={(n) => onChange({ min_soc_pct: n })} className={inputCls} />
           </Field>
-          <Field {...t.fields.vehiclePlanningPower}>
-            <NumberField min={0} max={25} value={v.planning_power_kw ?? 0}
-              onChange={(n) => onChange({ planning_power_kw: n })} className={inputCls} />
-          </Field>
-          {v.id !== "guest" && (
-            <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
-              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
-                checked={v.learn_max_current ?? false}
-                onChange={(e) => onChange({ learn_max_current: e.target.checked })} />
-              <span>
-                {fi ? "Opi enimmäislatausvirta" : "Learn maximum charging current"}
-                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
-                  {fi
-                    ? "Lataamo arvioi maksimitehon neljän mitatun vartin jälkeen. Virtarajat pysyvät ennallaan. Näet mittaushistorian kojelaudalla."
-                    : "Lataamo estimates peak power after four qualifying quarters. Current limits stay the same. See the measurement history on the dashboard."}
-                </span>
-                {v.learn_max_current && v.planning_power_kw > 0 && (
-                  <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-300">
-                    {fi ? "Mittauksia kerätään. Aseta suunnittelutehoksi 0, jotta suunnitelma käyttää opittua tehoa."
-                      : "Measurements are being collected. Set planning power to 0 to use the learned estimate."}
+          {v.id !== "guest" && <Optimization vehicle={v} snapshot={snapshot} efficiency={efficiency} supply={supply} onChange={onChange} />}
+          <details className="space-y-3">
+            <summary className="cursor-pointer text-sm font-medium">{fi ? "Optimoinnin asetukset" : "Optimization settings"}</summary>
+            <Field {...t.fields.vehiclePlanningPower}>
+              <NumberField min={0} max={25} value={v.planning_power_kw ?? 0}
+                onChange={(n) => onChange({ planning_power_kw: n })} className={inputCls} />
+            </Field>
+            {v.id !== "guest" && (
+              <label data-field={t.fields.learnMaximumCurrent.label} className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                  checked={v.learn_max_current ?? false}
+                  onChange={(e) => onChange({ learn_max_current: e.target.checked })} />
+                <span>
+                  {t.fields.learnMaximumCurrent.label}
+                  <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                    {fi
+                      ? "Lataamo arvioi maksimitehon neljän mitatun vartin jälkeen. Virtarajat pysyvät ennallaan. Näet mittaushistorian kojelaudalla."
+                      : "Lataamo estimates peak power after four qualifying quarters. Current limits stay the same. See the measurement history on the dashboard."}
                   </span>
-                )}
-              </span>
-            </label>
-          )}
-          {v.id !== "guest" && (
-            <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
-              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
-                checked={v.adaptive_charging ?? false}
-                onChange={(e) => onChange({ adaptive_charging: e.target.checked })} />
-              <span>
-                {fi ? "Opi latauksen hyötysuhde" : "Learn charging efficiency"}
-                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
-                  {fi
-                    ? "Lataussuunnitelma käyttää asetettua hyötysuhdetta, kunnes autolta on vähintään kolme latausta 90 päivän ajalta. Varaustason on noustava vähintään 10 prosenttiyksikköä."
-                    : "Plans use the configured efficiency until this car has three qualifying sessions in 90 days. Battery level must rise by at least 10 percentage points per session."}
+                  {v.learn_max_current && v.planning_power_kw > 0 && (
+                    <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-300">
+                      {fi ? "Mittauksia kerätään. Aseta suunnittelutehoksi 0, jotta suunnitelma käyttää opittua tehoa."
+                        : "Measurements are being collected. Set planning power to 0 to use the learned estimate."}
+                    </span>
+                  )}
                 </span>
-              </span>
-            </label>
-          )}
-          {v.id !== "guest" && (
-            <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
-              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
-                checked={v.predict_charging_power ?? false}
-                onChange={(e) => onChange({
-                  predict_charging_power: e.target.checked,
-                })} />
-              <span>
-                {fi ? "Ennusta latausteho varaustason mukaan" : "Predict charging power by battery level"}
-                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
-                  {fi
-                    ? "Arvioi latausaikaa auton varaustason ja mitatun lataustehon perusteella. Arvio ei vaikuta ajoitukseen."
-                    : "Estimate charging time from battery level and measured power. This estimate does not affect scheduling."}
+              </label>
+            )}
+            {v.id !== "guest" && (
+              <label data-field={t.fields.learnEfficiency.label} className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                  checked={v.adaptive_charging ?? false}
+                  onChange={(e) => onChange({ adaptive_charging: e.target.checked })} />
+                <span>
+                  {t.fields.learnEfficiency.label}
+                  <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                    {fi
+                      ? "Lataussuunnitelma käyttää asetettua hyötysuhdetta, kunnes autolta on vähintään kolme latausta 90 päivän ajalta. Varaustason on noustava vähintään 10 prosenttiyksikköä."
+                      : "Plans use the configured efficiency until this car has three qualifying sessions in 90 days. Battery level must rise by at least 10 percentage points per session."}
+                  </span>
                 </span>
-              </span>
-            </label>
-          )}
+              </label>
+            )}
+            {v.id !== "guest" && (
+              <label data-field={t.fields.predictPower.label} className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
+                <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                  checked={v.predict_charging_power ?? false}
+                  onChange={(e) => onChange({
+                    predict_charging_power: e.target.checked,
+                  })} />
+                <span>
+                  {t.fields.predictPower.label}
+                  <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                    {fi
+                      ? "Arvioi latausaikaa auton varaustason ja mitatun lataustehon perusteella. Arvio ei vaikuta ajoitukseen."
+                      : "Estimate charging time from battery level and measured power. This estimate does not affect scheduling."}
+                  </span>
+                </span>
+              </label>
+            )}
+          </details>
           <Advanced>
             <div className="grid gap-4 sm:grid-cols-3">
               <Field {...t.fields.vehicleDefaultMode}>
@@ -241,7 +300,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
   );
 }
 
-export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }: {
+export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities, snapshot, efficiency, supply }: LearningProps & {
   vehicles: VehicleProfile[];
   patchVehicle: (id: string, p: Partial<VehicleProfile>) => void;
   setVehicles: (v: VehicleProfile[]) => void;
@@ -269,7 +328,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities }
               </button>
             )}
           </div>
-          <VehicleFields vehicle={v} entities={entities} onChange={(p) => patchVehicle(v.id, p)} />
+          <VehicleFields vehicle={v} entities={entities} snapshot={snapshot} efficiency={efficiency} supply={supply} onChange={(p) => patchVehicle(v.id, p)} />
         </section>
       ))}
       <button type="button" onClick={() => setVehicles([...vehicles, newVehicle(t.settings.newVehicleName)])}

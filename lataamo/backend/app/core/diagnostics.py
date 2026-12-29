@@ -86,6 +86,32 @@ def load_management_hint(
     )
 
 
+def plan_on_track(snap: LiveSnapshot, settings: AppSettings) -> bool:
+    """Only show a readiness estimate for a confirmed live Smart schedule."""
+    plan, car = snap.plan, snap.charger
+    if (
+        not plan or not plan.departure_at or not plan.estimated_finish_at
+        or not snap.timestamp < plan.estimated_finish_at <= plan.departure_at
+        or plan.deadline_warning or snap.mode != ChargeMode.SMART or snap.temporary
+        or snap.shadow_mode or settings.charger.driver == ChargerDriverType.MOCK
+        or snap.access not in ("open", "approved") or snap.load_management
+        or not car.connected or not car.vehicle_plugged or not car.status_known or car.meter_stale
+        or (snap.power_estimate and snap.power_estimate.schedule_risk)
+        or any(a.severity == "error" or a.code.startswith("departure_") for a in snap.alerts)
+    ):
+        return False
+    car_limit = snap.telemetry.vehicle_target_soc_pct
+    if plan.target_type == PlannerTargetType.SOC and car_limit is not None and car_limit < plan.target_value:
+        return False
+    if snap.telemetry.vehicle_soc_pct is None and settings.smart.limit_energy_kwh > 0:
+        delivered = snap.active_session.total_kwh if snap.active_session else 0
+        if delivered + plan.grid_kwh + plan.expected_solar_kwh > settings.smart.limit_energy_kwh + 0.01:
+            return False
+    if snap.control_state == ControlState.CHARGING:
+        return car.power_w > 0
+    return snap.control_state == ControlState.CONNECTED_STANDBY and snap.reason_code == "standby_smart_plan"
+
+
 def departure_risk(snap: LiveSnapshot) -> str | None:
     plan = snap.plan
     if (

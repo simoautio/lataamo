@@ -73,12 +73,12 @@ export function GridSection({ form, patch, entities, wizard }: SectionProps) {
           </p>
           {([1, 2, 3] as const).map(n => {
             const field = `phase_l${n}_current_entity` as const;
-            return <EntityPicker key={n} label={`L${n} · ${fi ? "Verkkovirta" : "Grid current"}`}
+            return <EntityPicker key={n} {...t.fields[`gridL${n}`]}
               value={ha[field] ?? ""} entities={entities} categories={["current"]}
               placeholder={`sensor.grid_current_l${n}`} required={ha.grid_phase_limit_a > 0}
               onChange={v => patch("home_assistant", { [field]: v })} />;
           })}
-          <Field label={fi ? "Kuormanhallinnan vaihekohtainen raja (A)" : "Load management limit per phase (A)"}
+          <Field {...t.fields.gridPhaseLimit}
             help={fi ? "Kopioi kuormanhallinnan nykyinen raja. Tämä asetus vaikuttaa vain seurantaan. Arvo 0 poistaa vaihevertailun käytöstä."
               : "Copy the existing limit from the load manager for monitoring only. Set to 0 to disable phase comparison."}>
             <NumberField min={0} max={1000} value={ha.grid_phase_limit_a ?? 0}

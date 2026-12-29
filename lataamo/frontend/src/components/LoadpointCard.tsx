@@ -83,14 +83,6 @@ export function LoadpointCard({
   const amps = stale ? null : chargingAmps(snapshot.charger);
   const phasesConfigured = settings?.charger.phases_configured ?? 0;
 
-  const modes: { id: ChargeMode; label: string; icon: typeof Power }[] = [
-    { id: "off", label: t.modes.off, icon: Power },
-    { id: "pv", label: t.modes.pv, icon: Sun },
-    { id: "schedule", label: t.modes.schedule, icon: CalendarClock },
-    { id: "smart", label: t.modes.smart, icon: Sparkles },
-    { id: "now", label: t.modes.now, icon: Zap },
-  ];
-
   const [quickError, setQuickError] = useState(false);
   const quick = async (action: TemporaryAction) => {
     setBusy(true);
@@ -262,7 +254,10 @@ export function LoadpointCard({
               snapshot.charger.vehicle_plugged ? "bg-sky-500" : "bg-slate-400"}`} />
             {heading}
           </strong>
-          <p className={`min-w-0 text-[var(--evcc-muted)] [overflow-wrap:anywhere] ${wall ? "w-full text-lg sm:mt-2 sm:text-2xl" : compact ? "text-xs" : "text-sm"}`}>
+          {!wall && isCharging && <strong className="ml-auto text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
+            {formatPower(snapshot.charger.power_w)}
+          </strong>}
+          <p className={`w-full min-w-0 text-[var(--evcc-muted)] [overflow-wrap:anywhere] ${wall ? "w-full text-lg sm:mt-2 sm:text-2xl" : compact ? "text-xs" : "text-sm"}`}>
             {statusText}
             {waitingForPower && snapshot.charger.profile_retried && (
               <span className="block text-xs">{fi ? "Virtaraja lähetettiin uudelleen" : "Current limit sent again"}</span>
@@ -301,34 +296,26 @@ export function LoadpointCard({
         )}
 
         {wall && <WallReadings snapshot={snapshot} stale={stale} />}
-        <div className={`evcc-inset charge-modes grid grid-cols-5 gap-0.5 rounded-2xl p-1 sm:gap-1 ${compact ? "mt-2" : "mt-4"}`}>
-          {modes.map((m) => {
-            const Icon = m.icon;
-            const active = snapshot.mode === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                disabled={busy}
-                aria-pressed={active}
-                onClick={() => handleMode(m.id)}
-                className={`flex items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition max-[359px]:text-[11px] sm:px-1 ${wall ? "min-h-16 flex-col sm:min-h-20 sm:text-lg" : "min-h-11 sm:text-[13px]"} ${
-                  active
-                    ? m.id === "off"
-                      ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
-                      : m.id === "now"
-                        ? "bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-sm"
-                        : "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-sm"
-                    : "text-[var(--evcc-muted)] hover:bg-[var(--evcc-surface)]/60 hover:text-[var(--evcc-text)]"
-                }`}
-              >
-                <Icon className={wall ? "size-5 sm:size-6" : "hidden size-3.5 shrink-0 sm:block lg:max-xl:hidden"} />
-                <span>{m.label}</span>
-              </button>
-            );
-          })}
-        </div>
+        {!wall && (savedMode === "schedule" ? (
+          settings && <SchedulePanel windows={snapshot.schedule ?? settings.smart.schedule ?? []}
+            active={snapshot.schedule_active} transition={snapshot.schedule_transition_at}
+            zone={timeZone} onUpdated={onUpdated} />
+        ) : savedMode === "pv" ? (
+          settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
+        ) : <PlanPanel stale={stale} snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />)}
+        {!wall && snapshot.current_estimate && !snapshot.plan?.departure_at && (
+          <div className="evcc-inset mt-3 rounded-xl px-3 py-1">
+            <PlanningPower estimate={snapshot.current_estimate} timeZone={timeZone} />
+          </div>
+        )}
 
+        {!wall && (savedMode === "schedule" || savedMode === "pv" || !snapshot.plan?.departure_at || snapshot.plan.target_type !== "soc") && snapshot.telemetry.vehicle_soc_pct != null && (
+          <div className="mt-3 flex items-center justify-between gap-3 text-sm">
+            <span>{fi ? "Auton akku" : "Car battery"}</span>
+            <strong className="text-xl tabular-nums">{formatVehicleSoc(snapshot.telemetry, locale)}</strong>
+          </div>
+        )}
+        <ChargingModes mode={snapshot.mode} busy={busy} wall={wall} noMeter={!!noMeter} onChange={handleMode} />
         {temporary ? (
           <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-sky-500/10 p-2 text-sm" role="status">
             <div className="px-1">
@@ -355,136 +342,123 @@ export function LoadpointCard({
           ? "Komento epäonnistui. Tarkista auton ja laturin yhteys."
           : "Command failed. Check the car and charger connection."}</p>}
 
-        {!wall && (savedMode === "schedule" ? (
-          settings && <SchedulePanel windows={snapshot.schedule ?? settings.smart.schedule ?? []}
-            active={snapshot.schedule_active} transition={snapshot.schedule_transition_at}
-            zone={timeZone} onUpdated={onUpdated} />
-        ) : savedMode === "pv" ? (
-          settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
-        ) : <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />)}
-        {!wall && snapshot.current_estimate && !snapshot.plan?.departure_at && (
-          <div className="evcc-inset mt-3 rounded-xl px-3 py-1">
-            <PlanningPower estimate={snapshot.current_estimate} timeZone={timeZone} />
-          </div>
-        )}
-
-        {/* Interactive VehicleSoC Battery Bar */}
-        {!wall && (compact ? (
-          <details className="mt-1" key={activeVehicle?.id}>
-            <summary className="cursor-pointer rounded-xl py-2 text-sm font-medium">
-              {fi ? "Latausraja" : "Charge limit"}
-              <span className="float-right text-[var(--evcc-muted)] tabular-nums">
-                {snapshot.telemetry.vehicle_soc_pct != null
-                  ? formatVehicleSoc(snapshot.telemetry, locale) + " → " + (activeVehicle?.limit_soc_pct ?? 80) + "%"
-                  : settings?.smart.limit_energy_kwh ? settings.smart.limit_energy_kwh + " kWh" : fi ? "Ei rajaa" : "No limit"}
-              </span>
-            </summary>
-            <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
-          </details>
-        ) : (
-          <div className="mt-4 sm:mt-5">
-            <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
-          </div>
-        ))}
-
-        {/* Live charging indicator: power now and the price per kWh right now */}
-        {!wall && isCharging && (
-          <div
-            className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 tabular-nums"
-            aria-label={fi ? "Latausteho ja hinta nyt" : "Charging power and price now"}
-          >
-            <span className="inline-flex items-baseline gap-2">
-              <Zap className="h-4 w-4 self-center text-emerald-500" />
-              <strong className="text-xl font-bold">{formatPower(snapshot.charger.power_w)}</strong>
-              {snapshot.current_price && (
-                <>
-                  <span className="text-[var(--evcc-muted)]">×</span>
-                  <button type="button" className="text-xl font-bold enabled:underline enabled:decoration-dotted enabled:underline-offset-4"
-                    aria-label={fi ? "Näytä nykyhinnan erittely" : "Show current price breakdown"}
-                    aria-expanded={showCost} disabled={!settings} onClick={() => setShowCost(!showCost)}>
-                    {snapshot.current_price.total_price_c_kwh.toFixed(1)}
-                  </button>
-                  <span className="text-xs text-[var(--evcc-muted)]">
-                    {fi ? "snt/kWh" : "c/kWh"}
-                  </span>
-                </>
-              )}
+        {!wall && <details className="group/readings mt-3 border-t border-[var(--evcc-border)]" key={activeVehicle?.id}>
+          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
+            {fi ? "Latauksen lisätiedot" : "Charging details"}
+            <span className="ml-auto text-xs text-[var(--evcc-muted)]">
+              {fi ? "Latausraja" : "Charge limit"} {snapshot.telemetry.vehicle_soc_pct != null
+                ? (activeVehicle?.limit_soc_pct ?? 80) + "%"
+                : settings?.smart.limit_energy_kwh ? settings.smart.limit_energy_kwh + " kWh" : fi ? "Ei rajaa" : "No limit"}
             </span>
-            {snapshot.current_price && (
-              <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                ≈ €
-                {(
-                  (snapshot.charger.power_w / 1000) *
-                  ((snapshot.current_price.effective_price_c_kwh ??
-                    snapshot.current_price.total_price_c_kwh) /
-                    100)
-                ).toFixed(2)}
-                /h
-                {snapshot.current_price.effective_price_c_kwh !== undefined &&
-                  snapshot.current_price.effective_price_c_kwh <
-                    snapshot.current_price.total_price_c_kwh - 0.1 &&
-                  (fi ? " (aurinko huomioitu)" : " (solar included)")}
+            <ChevronRight className="size-4 transition group-open/readings:rotate-90" />
+          </summary>
+          <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
+          <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-[var(--evcc-muted)] sm:grid-cols-3">
+            <span>{fi ? "Virtapyyntö" : "Requested"} {stale ? "—" : snapshot.target_current_a != null ? snapshot.target_current_a + " A" : "—"}</span>
+            <span>{fi ? "Toteutunut" : "Measured"} {stale || snapshot.charger.meter_stale || snapshot.charger.measured_current_a == null ? "—" : snapshot.charger.measured_current_a.toLocaleString(locale, {maximumFractionDigits: 1}) + " A"}</span>
+            {!stale && !snapshot.charger.meter_stale && snapshot.charger.phase_currents_a?.map((value, i) =>
+              <span key={i}>L{i + 1} · {value == null ? "—" : value.toLocaleString(locale, {maximumFractionDigits: 1}) + " A"}</span>)}
+          </div>
+          {/* Live charging indicator: power now and the price per kWh right now */}
+          {isCharging && (
+            <div
+              className="mt-5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 tabular-nums"
+              aria-label={fi ? "Latausteho ja hinta nyt" : "Charging power and price now"}
+            >
+              <span className="inline-flex items-baseline gap-2">
+                <Zap className="h-4 w-4 self-center text-emerald-500" />
+                <strong className="text-xl font-bold">{formatPower(snapshot.charger.power_w)}</strong>
+                {snapshot.current_price && (
+                  <>
+                    <span className="text-[var(--evcc-muted)]">×</span>
+                    <button type="button" className="text-xl font-bold enabled:underline enabled:decoration-dotted enabled:underline-offset-4"
+                      aria-label={fi ? "Näytä nykyhinnan erittely" : "Show current price breakdown"}
+                      aria-expanded={showCost} disabled={!settings} onClick={() => setShowCost(!showCost)}>
+                      {snapshot.current_price.total_price_c_kwh.toFixed(1)}
+                    </button>
+                    <span className="text-xs text-[var(--evcc-muted)]">
+                      {fi ? "snt/kWh" : "c/kWh"}
+                    </span>
+                  </>
+                )}
               </span>
-            )}
-            {showCost && settings && snapshot.current_price && (
-              <div className="w-full text-xs">
-                <PriceBreakdown fi={fi} prices={{ tariff: settings.tariff, price_source: settings.tariff.price_source }}
-                  slot={{ known: true, spot: snapshot.current_price.spot_price_c_kwh,
-                    fees: snapshot.current_price.fees_c_kwh, total: snapshot.current_price.total_price_c_kwh,
-                    feedin: snapshot.current_price.feedin_price_c_kwh ?? null }} />
+              {snapshot.current_price && (
+                <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
+                  ≈ €
+                  {(
+                    (snapshot.charger.power_w / 1000) *
+                    ((snapshot.current_price.effective_price_c_kwh ??
+                      snapshot.current_price.total_price_c_kwh) /
+                      100)
+                  ).toFixed(2)}
+                  /h
+                  {snapshot.current_price.effective_price_c_kwh !== undefined &&
+                    snapshot.current_price.effective_price_c_kwh <
+                      snapshot.current_price.total_price_c_kwh - 0.1 &&
+                    (fi ? " (aurinko huomioitu)" : " (solar included)")}
+                </span>
+              )}
+              {showCost && settings && snapshot.current_price && (
+                <div className="w-full text-xs">
+                  <PriceBreakdown fi={fi} prices={{ tariff: settings.tariff, price_source: settings.tariff.price_source }}
+                    slot={{ known: true, spot: snapshot.current_price.spot_price_c_kwh,
+                      fees: snapshot.current_price.fees_c_kwh, total: snapshot.current_price.total_price_c_kwh,
+                      feedin: snapshot.current_price.feedin_price_c_kwh ?? null }} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* 3-Column Live Metrics Strip */}
+          {view.metrics && <div className={`grid grid-cols-3 gap-1.5 sm:gap-3 ${compact ? "mt-1" : "mt-4"}`}>
+            <div className={metricClass}>
+              <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
+                <Gauge className="h-3.5 w-3.5 text-sky-400" />
+                <span>{fi ? "Teho" : "Power"}</span>
               </div>
-            )}
-          </div>
-        )}
+              <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
+                {stale || snapshot.charger.meter_stale ? "—" : formatPower(snapshot.charger.power_w)}
+              </div>
+              <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
+                {amps == null ? "—" : amps.toLocaleString(locale, { maximumFractionDigits: 1 }) + " A"} ·{" "}
+                {phasesConfigured || snapshot.charger.active_phases}P
+                {phasesConfigured ? "" : " (auto)"}
+              </div>
+            </div>
 
-        {/* 3-Column Live Metrics Strip */}
-        {!wall && view.metrics && <div className={`grid grid-cols-3 gap-1.5 sm:gap-3 ${compact ? "mt-1" : "mt-4"}`}>
-          <div className={metricClass}>
-            <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
-              <Gauge className="h-3.5 w-3.5 text-sky-400" />
-              <span>{fi ? "Teho" : "Power"}</span>
+            <div className={metricClass}>
+              <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
+                <Zap className="h-3.5 w-3.5 text-emerald-500" />
+                <span>{fi ? "Ladattu" : "Charged"}</span>
+              </div>
+              <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
+                {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
+              </div>
+              <div className="mt-0.5 text-caption font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
+                {(snapshot.active_session?.solar_share_pct ?? 0).toFixed(0)}% ☀ · €
+                {(snapshot.active_session?.total_cost ?? 0).toFixed(2)}
+              </div>
             </div>
-            <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
-              {stale || snapshot.charger.meter_stale ? "—" : formatPower(snapshot.charger.power_w)}
-            </div>
-            <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
-              {amps == null ? "—" : amps.toLocaleString(locale, { maximumFractionDigits: 1 }) + " A"} ·{" "}
-              {phasesConfigured || snapshot.charger.active_phases}P
-              {phasesConfigured ? "" : " (auto)"}
-            </div>
-          </div>
 
-          <div className={metricClass}>
-            <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
-              <Zap className="h-3.5 w-3.5 text-emerald-500" />
-              <span>{fi ? "Ladattu" : "Charged"}</span>
+            <div className={metricClass}>
+              <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
+                <Clock className="h-3.5 w-3.5 text-amber-400" />
+                <span>{fi ? "Kesto" : "Duration"}</span>
+              </div>
+              <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
+                {formatDuration(snapshot.session_duration_s)}
+              </div>
+              <div className="mt-0.5 text-caption [overflow-wrap:anywhere] text-[var(--evcc-muted)] tabular-nums">
+                {snapshot.estimated_remaining_s && !(snapshot.mode === "smart" && snapshot.plan?.departure_at)
+                  ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
+                  : snapshot.charger.status_known === false
+                    ? fi ? "Ei tilatietoa" : "No status yet"
+                    : formatChargerStatus(snapshot.charger.status, lang)}
+              </div>
             </div>
-            <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
-              {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
-            </div>
-            <div className="mt-0.5 text-caption font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
-              {(snapshot.active_session?.solar_share_pct ?? 0).toFixed(0)}% ☀ · €
-              {(snapshot.active_session?.total_cost ?? 0).toFixed(2)}
-            </div>
-          </div>
+          </div>}
 
-          <div className={metricClass}>
-            <div className="flex items-center gap-1.5 text-caption font-medium text-[var(--evcc-muted)]">
-              <Clock className="h-3.5 w-3.5 text-amber-400" />
-              <span>{fi ? "Kesto" : "Duration"}</span>
-            </div>
-            <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
-              {formatDuration(snapshot.session_duration_s)}
-            </div>
-            <div className="mt-0.5 text-caption [overflow-wrap:anywhere] text-[var(--evcc-muted)] tabular-nums">
-              {snapshot.estimated_remaining_s && !(snapshot.mode === "smart" && snapshot.plan?.departure_at)
-                ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
-                : snapshot.charger.status_known === false
-                  ? fi ? "Ei tilatietoa" : "No status yet"
-                  : formatChargerStatus(snapshot.charger.status, lang)}
-            </div>
-          </div>
-        </div>}
+        </details>}
 
         {!wall && settings?.can_admin && batEnabled && (
           <div className="mt-3">
@@ -671,6 +645,57 @@ export function LoadpointCard({
       </button>}
     </section>
   );
+}
+
+function ChargingModes({ mode, busy, wall, noMeter, onChange }: {
+  mode: ChargeMode; busy: boolean; wall: boolean; noMeter: boolean;
+  onChange: (mode: ChargeMode) => void;
+}) {
+  const { lang, t } = useI18n();
+  const fi = lang === "fi";
+  const icons = { off: Power, smart: Sparkles, now: Zap, schedule: CalendarClock, pv: Sun };
+  const button = (id: ChargeMode) => {
+    const Icon = icons[id];
+    const active = mode === id;
+    return (
+      <button
+        key={id}
+        type="button"
+        disabled={busy}
+        aria-pressed={active}
+        onClick={() => onChange(id)}
+        className={`flex items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition max-[359px]:text-[11px] sm:px-1 ${wall ? "min-h-16 flex-col sm:min-h-20 sm:text-lg" : "min-h-11 sm:text-[13px]"} ${
+          active
+            ? id === "off"
+              ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
+              : id === "now"
+                ? "bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-sm"
+                : "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-sm"
+            : "text-[var(--evcc-muted)] hover:bg-[var(--evcc-surface)]/60 hover:text-[var(--evcc-text)]"
+        }`}
+      >
+        <Icon className={wall ? "size-5 sm:size-6" : "size-4 shrink-0"} />
+        <span>{t.modes[id]}</span>
+      </button>
+    );
+  };
+  return <div className="charge-modes mt-3">
+    <div role="group" aria-label={fi ? "Lataustila" : "Charging mode"}
+      className="evcc-inset grid grid-cols-3 gap-1 rounded-2xl p-1">
+      {button("off")}{button("smart")}{button("now")}
+    </div>
+    <details className="group mt-1 text-xs">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-2 font-medium text-[var(--evcc-muted)] [&::-webkit-details-marker]:hidden">
+        {fi ? "Muut lataustavat" : "More charging modes"}
+        {(mode === "pv" || mode === "schedule") && <strong className="rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-700 dark:text-emerald-300">{t.modes[mode]}</strong>}
+        <ChevronRight className="size-4 transition group-open:rotate-90" />
+      </summary>
+      <div className="evcc-inset grid grid-cols-2 gap-1 rounded-2xl p-1">
+        {button("schedule")}{button("pv")}
+      </div>
+      {noMeter && <p className="my-2 text-center text-[var(--evcc-muted)]">{fi ? "Aurinkolataus vaatii verkkomittarin." : "Solar charging needs a grid meter."}</p>}
+    </details>
+  </div>;
 }
 
 /** Slider state that saves once on release instead of on every step. */

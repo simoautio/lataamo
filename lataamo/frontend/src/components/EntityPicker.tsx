@@ -80,7 +80,7 @@ export function EntityPicker({
   };
 
   return (
-    <div ref={containerRef} className="relative min-w-0">
+    <div data-field={label} ref={containerRef} className="relative min-w-0">
       <label htmlFor={id} className="mb-1.5 block text-xs font-medium text-[var(--evcc-muted)]">
         {label}
         {required && <RequiredMark />}

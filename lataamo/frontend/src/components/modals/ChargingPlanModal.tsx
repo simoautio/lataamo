@@ -11,6 +11,7 @@ import { DepartureMargin, ScheduleTiming } from "../ScheduleTiming";
 import { PriceScheduleChart } from "../PriceScheduleChart";
 import type {
   AppSettings,
+  ChargePlan,
   PlanPreview,
   LiveSnapshot,
   PlannerTargetType,
@@ -41,7 +42,22 @@ export function nextClockDatetime(hhmm: string, timeZone: string): string {
   return date.toISOString().slice(0, 10) + "T" + hhmm;
 }
 
+export function chargingMinutes(plan: ChargePlan): number {
+  const end = Date.parse(plan.estimated_finish_at ?? plan.departure_at ?? "");
+  if (!Number.isFinite(end)) return 0;
+  // Sum only occupied quarters, clipping the first and last partial slots.
+  const start = Date.parse(plan.generated_at);
+  return Math.round(Object.keys(plan.energy_by_slot).reduce((minutes, key) => {
+    const t = Date.parse(key);
+    return minutes + Math.max(0, Math.min(end, t + 900000) - Math.max(start, t)) / 60000;
+  }, 0));
+}
+
+type Tab = "next" | "once" | "repeating";
+
 export function ChargingPlanModal({
+  snapshot,
+  startRoutines = false,
   settings,
   needsActivation,
   prices,
@@ -49,6 +65,8 @@ export function ChargingPlanModal({
   onSaved,
 }: {
   settings: AppSettings;
+  snapshot?: LiveSnapshot | null;
+  startRoutines?: boolean;
   needsActivation?: boolean;
   prices: PricesResponse | null;
   onClose: () => void;
@@ -61,30 +79,55 @@ export function ChargingPlanModal({
   const [revision] = useState(settings.settings_revision);
   const conflict = fi ? "Asetukset muuttuivat. Avaa suunnitelma uudelleen." : "Settings changed. Reopen the plan.";
 
-  const [tab, setTab] = useState<"once" | "repeating">("once");
-  const [enabled, setEnabled] = useState(settings.smart.planner_enabled);
-  const [targetType, setTargetType] = useState<PlannerTargetType>(
-    settings.smart.planner_target_type
-  );
-  const [targetValue, setTargetValue] = useState(settings.smart.planner_target_value);
-  const [departure, setDeparture] = useState(() => {
-    const saved = settings.smart.planner_departure_time;
-    if (saved.includes("T") && Date.parse(saved) > Date.now()) {
-      return formatLocalDatetime(new Date(saved), tz);
-    }
-    const hhmm = saved.includes("T") ? formatLocalDatetime(new Date(saved), tz).slice(-5) : saved;
-    return nextClockDatetime(hhmm, tz);
+  const { smart } = settings;
+  const [current] = useState(() => {
+    const plan = snapshot?.plan;
+    const routine = smart.repeating_plans?.find(rp => rp.id === plan?.source_plan_id);
+    if (!plan?.departure_at || !routine) return null;
+    const departure = formatLocalDatetime(new Date(plan.departure_at), tz);
+    return { routine, day: departure.slice(0, 10), departure,
+      targetType: plan.target_type, targetValue: plan.target_value };
   });
+  const [tab, setTab] = useState<Tab>(startRoutines ? "repeating" : current ? "next" : "once");
+  const occurrence = tab === "next" ? current : null;
+  const [enabled, setEnabled] = useState(smart.planner_enabled);
+  const noSoc = snapshot?.telemetry?.vehicle_soc_pct == null && snapshot?.telemetry?.vehicle_soc_estimated_pct == null;
+  const fresh = !smart.planner_enabled && smart.planner_departure_time === "07:00" &&
+    smart.planner_target_type === "soc" && smart.planner_target_value === 80 &&
+    !smart.planner_precondition_min && !smart.planner_departure_margin_min &&
+    (!smart.planner_strategy || smart.planner_strategy === "cheapest");
+  const [onceDraft, setOnceDraft] = useState(() => {
+    const saved = smart.planner_departure_time;
+    // A datetime-local value already refers to the installation's time zone.
+    const local = /Z|[+-]\d{2}:?\d{2}$/.test(saved) ? formatLocalDatetime(new Date(saved), tz) : saved;
+    const upcoming = local.includes("T") && local > formatLocalDatetime(new Date(), tz);
+    return {
+      departure: upcoming ? local.slice(0, 16) : nextClockDatetime(local.includes("T") ? local.slice(11, 16) : local, tz),
+      targetType: fresh && noSoc ? "kwh" as const : smart.planner_target_type,
+      targetValue: fresh && noSoc ? 20 : smart.planner_target_value,
+    };
+  });
+  const [nextDraft, setNextDraft] = useState(current ?? onceDraft);
+  const draft = occurrence ? nextDraft : onceDraft;
+  const setDraft = occurrence ? setNextDraft : setOnceDraft;
+  const { targetType, targetValue, departure } = draft;
+  const setDeparture = (value: string) => setDraft({ ...draft, departure: value });
+  const setTargetValue = (value: number) => setDraft({ ...draft, targetValue: value });
   const [error, setError] = useState("");
-  const [strategy, setStrategy] = useState<PlanStrategy>(
+  const [onceStrategy, setStrategy] = useState<PlanStrategy>(
     settings.smart.planner_strategy || "cheapest"
   );
-  const [preconditionMin, setPreconditionMin] = useState(
+  const [oncePreconditionMin, setPreconditionMin] = useState(
     settings.smart.planner_precondition_min ?? 0
   );
-  const [auto, setAuto] = useState(settings.smart.planner_auto_margin ?? false);
-  const [margin, setMargin] = useState(settings.smart.planner_departure_margin_min ?? 0);
-  const [useSolar, setUseSolar] = useState(settings.smart.solar_forecast_enabled);
+  const [onceAuto, setAuto] = useState(fresh || !!smart.planner_auto_margin);
+  const [onceMargin, setMargin] = useState(settings.smart.planner_departure_margin_min ?? 0);
+  const [onceUseSolar, setUseSolar] = useState(settings.smart.solar_forecast_enabled);
+  const strategy = occurrence?.routine.strategy ?? onceStrategy;
+  const preconditionMin = occurrence ? occurrence.routine.precondition_min ?? 0 : oncePreconditionMin;
+  const margin = occurrence ? occurrence.routine.departure_margin_min ?? 0 : onceMargin;
+  const auto = occurrence ? !!occurrence.routine.auto_margin : onceAuto;
+  const useSolar = occurrence ? smart.solar_forecast_enabled : onceUseSolar;
   const [repeating, setRepeating] = useState<RepeatingPlan[]>(settings.smart.repeating_plans || []);
   const [preview, setPreview] = useState<PlanPreview | null>(null);
   const [saving, setSaving] = useState(false);
@@ -94,7 +137,7 @@ export function ChargingPlanModal({
     let active = true;
     setPreview(null);
     setError("");
-    if (!departure) return;
+    if (!departure || tab === "repeating") return;
     const timer = window.setTimeout(() => {
       api
         .previewPlanner({
@@ -124,7 +167,7 @@ export function ChargingPlanModal({
       window.clearTimeout(timer);
       active = false;
     };
-  }, [targetType, targetValue, departure, strategy, preconditionMin, margin, auto, useSolar, fi]);
+  }, [tab, targetType, targetValue, departure, strategy, preconditionMin, margin, auto, useSolar, fi]);
 
   // Overlay preview planned slots onto prices chart
   const previewPrices: PricesResponse | null = prices
@@ -150,8 +193,9 @@ export function ChargingPlanModal({
         vehicle_id: settings.smart.active_vehicle_id,
         weekdays: [0, 1, 2, 3, 4],
         departure_time: "07:00",
-        target_type: "soc",
-        target_value: 80,
+        target_type: noSoc ? "kwh" : "soc",
+        target_value: noSoc ? 20 : 80,
+        auto_margin: true,
         strategy: "cheapest",
         precondition_min: 0,
         departure_margin_min: 0,
@@ -181,7 +225,6 @@ export function ChargingPlanModal({
     } else {
       setDeparture(nextClockDatetime(kind, tz));
     }
-    setEnabled(true);
   };
 
   const disableOneTime = async () => {
@@ -197,27 +240,46 @@ export function ChargingPlanModal({
     }
   };
 
-  const canActivate = tab === "once" || repeating.some(rp =>
+  const canActivate = tab !== "repeating" || repeating.some(rp =>
     rp.active && rp.weekdays.length && (!rp.vehicle_id || rp.vehicle_id === settings.smart.active_vehicle_id));
   const showActivate = (needsActivation || (tab === "once" && !enabled)) && canActivate;
-  const changed = revision !== settings.settings_revision;
-  const save = async (activate = false) => {
+  const changed = revision !== settings.settings_revision ||
+    !!(occurrence && (snapshot?.plan?.source_plan_id !== occurrence.routine.id ||
+      !snapshot.plan.departure_at || formatLocalDatetime(new Date(snapshot.plan.departure_at), tz) !== occurrence.departure));
+  const today = formatLocalDatetime(new Date(), tz).slice(0, 10);
+  const changedDeparture = occurrence?.routine.changes?.some(c =>
+    c.vehicle_id === smart.active_vehicle_id && c.day === occurrence.day);
+  const save = async (activate = false, restore = false) => {
     setSaving(true);
     try {
-      const next = await api.updatePlanner({
-        expected_revision: revision,
-        activate_smart: activate,
-        planner_enabled: enabled || (activate && tab === "once"),
-        planner_target_type: targetType,
-        planner_target_value: Number(targetValue),
-        planner_departure_time: departure,
-        planner_strategy: strategy,
-        planner_precondition_min: preconditionMin,
-        planner_departure_margin_min: margin,
-        planner_auto_margin: auto,
-        repeating_plans: repeating,
-        solar_forecast_enabled: useSolar,
-      });
+      // Saving a tab must never apply a hidden draft from another tab.
+      const options = { expected_revision: revision, activate_smart: activate };
+      let payload: Parameters<typeof api.updatePlanner>[0];
+      if (occurrence) {
+        const changes = (occurrence.routine.changes ?? []).filter(c => c.day >= today &&
+          !(c.day === occurrence.day && c.vehicle_id === smart.active_vehicle_id));
+        if (!restore) changes.push({
+          day: occurrence.day, vehicle_id: smart.active_vehicle_id, departure_time: departure.slice(-5),
+          target_type: targetType, target_value: targetValue,
+        });
+        payload = { repeating_plans: smart.repeating_plans.map(rp =>
+          rp.id === occurrence.routine.id ? { ...rp, changes } : rp) };
+      } else if (tab === "repeating") {
+        payload = { repeating_plans: repeating };
+      } else {
+        payload = {
+          planner_enabled: enabled || activate,
+          planner_target_type: targetType,
+          planner_target_value: targetValue,
+          planner_departure_time: departure,
+          planner_strategy: strategy,
+          planner_precondition_min: preconditionMin,
+          planner_departure_margin_min: margin,
+          planner_auto_margin: auto,
+          solar_forecast_enabled: useSolar,
+        };
+      }
+      const next = await api.updatePlanner({ ...options, ...payload });
       onSaved(next);
       onClose();
     } catch (e) {
@@ -234,15 +296,16 @@ export function ChargingPlanModal({
     "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
 
   const labels = strategyLabels(fi);
+  const duration = preview ? chargingMinutes(preview) : 0;
 
   return (
     <ModalShell
       title={fi ? "Lataussuunnitelma" : "Charging Plan"}
-      subtitle={
-        fi
-          ? "Vertaa latauksen hintaa, aurinkosähkön osuutta ja valmistumisaikaa."
-          : "Compare cost, solar share and finish time for your departure."
-      }
+      subtitle={occurrence
+        ? (fi ? "Muutos koskee vain tätä autoa ja päivää. Viikkorutiini jatkuu sen jälkeen."
+          : "Only this car and date will change. The weekly routine resumes afterwards.")
+        : tab === "repeating" ? (fi ? "Valitse auto ja lähtöpäivät. Aikaisin lähtö on aina etusijalla." : "Choose the car and departure days. The earliest departure takes priority.")
+        : (fi ? "Mihin mennessä auton pitää olla valmis?" : "When do you need the car ready?")}
       onClose={onClose}
     >
       {error && (
@@ -254,173 +317,84 @@ export function ChargingPlanModal({
         </p>
       )}
 
-      {/* Tabs: One-Time vs Repeating Weekly */}
-      <div className="evcc-inset mb-4 grid grid-cols-2 gap-1 rounded-xl p-1 text-xs font-semibold">
-        <button
-          type="button"
-          onClick={() => setTab("once")}
-          className={`rounded-lg py-2 transition ${
-            tab === "once"
-              ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-xs"
-              : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-          }`}
-        >
-          {fi ? "Kertaluonteinen lähtö" : "One-Time Departure"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setTab("repeating")}
-          className={`rounded-lg py-2 transition ${
-            tab === "repeating"
-              ? "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-xs"
-              : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-          }`}
-        >
-          {fi
-            ? `Toistuvat viikkoajat (${repeating.length})`
-            : `Repeating Plans (${repeating.length})`}
-        </button>
+      <div className="evcc-inset mb-4 flex gap-1 rounded-xl p-1 text-xs font-semibold">
+        {(["next", "once", "repeating"] as const).map(key => (current || key !== "next") && (
+          <button key={key} type="button" aria-pressed={tab === key} disabled={saving}
+            onClick={() => setTab(key)}
+            className={`min-h-10 flex-1 rounded-lg px-1 transition ${tab === key
+              ? "bg-emerald-400 text-slate-950" : "text-[var(--evcc-muted)]"}`}>
+            {key === "next" ? (fi ? "Vain tämä lähtö" : "This departure only")
+              : key === "once" ? (fi ? "Kertalähtö" : "One-time plan")
+              : (fi ? "Viikkorutiinit" : "Weekly routines")}
+          </button>
+        ))}
       </div>
 
-      {tab === "once" ? (
+      {tab !== "repeating" ? (
         <div className="space-y-4">
-          <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-sm font-medium">
-            <span>
-              {fi ? "Kertaluonteinen suunnitelma käytössä" : "Enable one-time departure plan"}
-              {!enabled && <span className="mt-1 block text-xs font-normal text-[var(--evcc-muted)]">{fi
-                ? "Luonnoksen tallentaminen poistaa kertaluonteisen suunnitelman käytöstä."
-                : "Saving a draft disables the one-time plan."}</span>}
-            </span>
-            <input
-              type="checkbox"
-              checked={enabled}
-              onChange={(e) => setEnabled(e.target.checked)}
-              className="h-4 w-4 accent-emerald-500"
-            />
-          </label>
-
-          {/* Quick departure presets */}
-          <div className="flex flex-wrap items-center gap-1.5 text-caption">
-            <span className="mr-1 text-[var(--evcc-muted)]">{fi ? "Pikavalinta:" : "Quick:"}</span>
-            {(
-              [
-                { id: "07:00", label: fi ? "Huomenna 07:00" : "Next 07:00" },
-                { id: "08:00", label: fi ? "Huomenna 08:00" : "Next 08:00" },
-                { id: "4h", label: "+4h" },
-                { id: "8h", label: "+8h" },
-              ] as const
-            ).map((p) => (
-              <button
-                key={p.id}
-                type="button"
-                onClick={() => applyPreset(p.id)}
-                className="evcc-inset rounded-lg px-2.5 py-1 font-medium text-[var(--evcc-text)] transition hover:border-emerald-500/45 hover:text-emerald-600 dark:hover:text-emerald-400"
-              >
-                {p.label}
-              </button>
-            ))}
-          </div>
-
-          <div className="grid gap-3 sm:grid-cols-3">
-            <div>
-              <label className="mb-1 block text-xs text-[var(--evcc-muted)]">
-                {fi ? "Tavoitetyyppi" : "Target Type"}
-              </label>
-              <select
-                value={targetType}
-                onChange={(e) => setTargetType(e.target.value as PlannerTargetType)}
-                className={inputCls}
-              >
-                <option value="soc">{fi ? "Varaustaso (SoC %)" : "Battery SoC (%)"}</option>
+          <div className="grid grid-cols-2 gap-3 text-xs">
+            <label>{fi ? "Tavoite" : "Target"}
+              <select value={targetType} className={inputCls + " mt-1"}
+                onChange={e => setDraft({ ...draft, targetType: e.target.value as PlannerTargetType,
+                  targetValue: e.target.value === "soc" ? 80 : 20 })}>
+                <option value="soc">{fi ? "Varaus (%)" : "Battery (%)"}</option>
                 <option value="kwh">{fi ? "Energia (kWh)" : "Energy (kWh)"}</option>
               </select>
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-[var(--evcc-muted)]">
-                {targetType === "soc" ? (fi ? "Tavoite %" : "Target %") : "kWh"}
-              </label>
-              <input
-                type="number"
-                min={targetType === "soc" ? 20 : 1}
-                max={targetType === "soc" ? 100 : 150}
-                value={targetValue}
-                onChange={(e) => setTargetValue(Number(e.target.value))}
-                className={inputCls}
-              />
-            </div>
-            <div>
-              <label className="mb-1 block text-xs text-[var(--evcc-muted)]">
-                {fi ? "Lähtöaika" : "Departure Time"}
-              </label>
-              <input
-                type="datetime-local"
-                aria-label={fi ? "Lähtöaika" : "Departure"}
-                value={departure}
-                onChange={(e) => setDeparture(e.target.value)}
-                className={inputCls}
-              />
-            </div>
-          </div>
-
-          <div className="evcc-inset space-y-2 rounded-xl p-3">
-            <DepartureMargin value={margin} onChange={setMargin} auto={auto}
-              onAuto={strategy === "cheapest" ? setAuto : undefined} />
-            <p className="text-xs text-[var(--evcc-muted)]">
-              {fi
-                ? "Lataus pyritään päättämään etuajassa. Pelivaraa käytetään tarvittaessa tavoitteen saavuttamiseen."
-                : "Aim to finish early. Charging can use this extra time if needed to reach the target."}
-            </p>
-            {preview && <ScheduleTiming plan={preview} timeZone={tz} />}
-          </div>
-          <StrategyComparison
-            fi={fi} locale={locale} timeZone={tz}
-            selected={strategy} onSelect={setStrategy} comparisons={preview?.comparisons ?? []}
-          />
-          <EfficiencyNote estimate={preview?.efficiency ?? null} fi={fi} />
-          <PowerPrediction estimate={preview?.power_estimate ?? null} fi={fi} />
-
-          {/* Preconditioning Window + Solar Forecast */}
-          <div className="evcc-inset space-y-3 rounded-xl p-3.5 text-xs">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                <Flame className="h-3.5 w-3.5 text-amber-500" />
-                {fi ? "Esilämmitys ennen lähtöä" : "Preconditioning before departure"}
-              </span>
-              <div className="flex gap-1 tabular-nums">
-                {PRECOND_OPTIONS.map((mins) => (
-                  <button
-                    key={mins}
-                    type="button"
-                    onClick={() => setPreconditionMin(mins)}
-                    className={`rounded-lg px-2.5 py-1 text-caption font-semibold transition ${
-                      preconditionMin === mins
-                        ? "bg-amber-500/20 text-amber-700 ring-1 ring-amber-500/40 dark:text-amber-300"
-                        : "evcc-card text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-                    }`}
-                  >
-                    {mins === 0 ? (fi ? "Pois" : "Off") : `${mins}m`}
-                  </button>
-                ))}
-              </div>
-            </div>
-            <p className="text-caption text-[var(--evcc-muted)]">
-              {fi
-                ? "Pitää laturin päällä viimeiset minuutit ennen lähtöä, jotta ohjaamon esilämmitys käyttää verkkovirtaa akun sijaan."
-                : "Keeps charger power available for the final minutes before departure so cabin preheating runs off wall power."}
-            </p>
-            <label className="flex cursor-pointer items-center gap-2.5 border-t border-[var(--evcc-border)] pt-2.5">
-              <input
-                type="checkbox"
-                checked={useSolar}
-                onChange={(e) => setUseSolar(e.target.checked)}
-                className="h-4 w-4 accent-amber-400"
-              />
-              <span>
-                {fi ? "Huomioi aurinkotuottoennuste" : "Factor in predicted solar output"}
-              </span>
+            </label>
+            <label>{targetType === "soc" ? (fi ? "Tavoite %" : "Target %") : "kWh"}
+              <input type="number" min={1} max={targetType === "soc" ? 100 : 150}
+                value={targetValue || ""} onChange={e => setTargetValue(Number(e.target.value))}
+                className={inputCls + " mt-1"} />
             </label>
           </div>
-
+          {targetType === "soc" && <div className="grid grid-cols-4 gap-2">
+            {[60,80,90,100].map(value =>
+              <button type="button" key={value} onClick={() => setTargetValue(value)}
+                aria-pressed={targetValue === value}
+                className={`min-h-10 rounded-xl text-sm font-semibold ${targetValue === value
+                  ? "bg-emerald-400 text-slate-950" : "evcc-inset"}`}>{value}%</button>)}
+          </div>}
+          {noSoc && targetType === "kwh" && <p className="text-xs text-[var(--evcc-muted)]">
+            {fi ? "Varaustieto puuttuu. Valitse autoon ladattava energiamäärä." : "Battery level unavailable. Choose how much energy to add."}
+          </p>}
+          <label className="block text-xs">
+            {fi ? "Lähtöaika" : "Departure"}
+            {occurrence && " · " + formatTime(occurrence.day + "T12:00Z", locale, "UTC", { dateStyle: "full" })}
+            <input type={occurrence ? "time" : "datetime-local"} aria-label={fi ? "Lähtöaika" : "Departure"}
+              value={occurrence ? departure.slice(-5) : departure}
+              onChange={e => setDeparture(occurrence && e.target.value ? occurrence.day + "T" + e.target.value : e.target.value)}
+              className={inputCls + " mt-1 min-w-0"} />
+          </label>
+          {!occurrence && (
+            <div className="flex flex-wrap items-center gap-1.5 text-caption">
+              <span className="mr-1 text-[var(--evcc-muted)]">{fi ? "Pikavalinta" : "Quick"}</span>
+              {(
+                [
+                  { id: "07:00", label: fi ? "Seuraava 07:00" : "Next 07:00" },
+                  { id: "08:00", label: fi ? "Seuraava 08:00" : "Next 08:00" },
+                  { id: "4h", label: "+4h" },
+                  { id: "8h", label: "+8h" },
+                ] as const
+              ).map((p) => (
+                <button
+                  key={p.id}
+                  type="button"
+                  onClick={() => applyPreset(p.id)}
+                  className="evcc-inset rounded-lg px-2.5 py-1 font-medium text-[var(--evcc-text)] transition hover:border-emerald-500/45 hover:text-emerald-600 dark:hover:text-emerald-400"
+                >
+                  {p.label}
+                </button>
+              ))}
+            </div>
+          )}
+          {targetType === "soc" && snapshot?.telemetry?.vehicle_target_soc_pct != null &&
+            targetValue > snapshot.telemetry.vehicle_target_soc_pct &&
+            <p className="text-xs text-amber-700 dark:text-amber-300">{fi
+              ? `Auton latausraja on ${snapshot.telemetry.vehicle_target_soc_pct} %. Tarkista raja autosta.`
+              : `The car's charge limit is ${snapshot.telemetry.vehicle_target_soc_pct}%. Check the limit in the car.`}</p>}
+          {preview?.power_estimate?.schedule_risk && <p className="text-xs text-amber-700 dark:text-amber-300">
+            {fi ? "Aiemmissa latauksissa auto on tarvinnut enemmän aikaa." : "Past charges suggest the car may need more time."}
+          </p>}
           {/* Live Preview Banner + Chart */}
           {preview && (
             <div className="space-y-3">
@@ -443,7 +417,7 @@ export function ChargingPlanModal({
                       : preview.message
                     : preview.target_kwh_remaining <= 0
                       ? fi ? "Tavoite saavutettu" : "Target reached"
-                      : `${labels[preview.strategy]} · ${Object.keys(preview.amps_by_slot).length} ${fi ? "latausjaksoa" : "charging intervals"}`}
+                      : `${fi ? "Latausaika" : "Charging time"} · ${duration >= 60 ? Math.floor(duration / 60) + " h " : ""}${duration % 60} min`}
                 </span>
                 <div className="flex items-center gap-3 text-[var(--evcc-muted)] tabular-nums">
                   {preview.expected_solar_kwh > 0.1 && (
@@ -453,20 +427,98 @@ export function ChargingPlanModal({
                   )}
                   {preview.estimated_finish_at && !preview.deadline_warning && (
                     <span>
-                      {preview.power_estimate?.schedule_risk
-                        ? fi ? "Lopetus" : "End"
-                        : fi ? "Valmis" : "Done"}{" "}
+                      {fi ? "Suunniteltu lopetus" : "Planned end"}{" "}
                       <strong className="text-[var(--evcc-text)]">
-                        {formatTime(preview.estimated_finish_at, locale, tz)}
+                        {formatTime(preview.estimated_finish_at, locale, tz, { weekday:"short", hour:"2-digit", minute:"2-digit" })}
                       </strong>
                     </span>
                   )}
                 </div>
               </div>
               <PlanCostSummary plan={preview} fi={fi} compact />
-              <PriceScheduleChart prices={previewPrices} compact />
+
             </div>
           )}
+          <details className="space-y-3 text-sm">
+            <summary className="cursor-pointer py-2 font-semibold">
+              {fi ? "Lisävalinnat" : "More options"} · {labels[strategy]}
+            </summary>
+            {!occurrence && <>
+              <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 text-sm font-medium">
+                <span>
+                  {fi ? "Kertaluonteinen suunnitelma käytössä" : "Enable one-time departure plan"}
+                  {!enabled && <span className="mt-1 block text-xs font-normal text-[var(--evcc-muted)]">{fi
+                    ? "Luonnoksen tallentaminen poistaa kertaluonteisen suunnitelman käytöstä."
+                    : "Saving a draft disables the one-time plan."}</span>}
+                </span>
+                <input
+                  type="checkbox"
+                  checked={enabled}
+                  onChange={(e) => setEnabled(e.target.checked)}
+                  className="h-4 w-4 accent-emerald-500"
+                />
+              </label>
+              <div className="evcc-inset space-y-2 rounded-xl p-3">
+                <DepartureMargin value={margin} onChange={setMargin} auto={auto}
+                  onAuto={strategy === "cheapest" ? setAuto : undefined} />
+                <p className="text-xs text-[var(--evcc-muted)]">
+                  {fi
+                    ? "Lataus pyritään päättämään etuajassa. Pelivaraa käytetään tarvittaessa tavoitteen saavuttamiseen."
+                    : "Aim to finish early. Charging can use this extra time if needed to reach the target."}
+                </p>
+                {preview && <ScheduleTiming plan={preview} timeZone={tz} />}
+              </div>
+              <StrategyComparison
+                fi={fi} locale={locale} timeZone={tz}
+                selected={strategy} onSelect={setStrategy} comparisons={preview?.comparisons ?? []}
+              />
+              <EfficiencyNote estimate={preview?.efficiency ?? null} fi={fi} />
+              <PowerPrediction estimate={preview?.power_estimate ?? null} fi={fi} />
+
+              {/* Preconditioning Window + Solar Forecast */}
+              <div className="evcc-inset space-y-3 rounded-xl p-3.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 font-medium">
+                    <Flame className="h-3.5 w-3.5 text-amber-500" />
+                    {fi ? "Esilämmitys ennen lähtöä" : "Preconditioning before departure"}
+                  </span>
+                  <div className="flex gap-1 tabular-nums">
+                    {PRECOND_OPTIONS.map((mins) => (
+                      <button
+                        key={mins}
+                        type="button"
+                        onClick={() => setPreconditionMin(mins)}
+                        className={`rounded-lg px-2.5 py-1 text-caption font-semibold transition ${
+                          preconditionMin === mins
+                            ? "bg-amber-500/20 text-amber-700 ring-1 ring-amber-500/40 dark:text-amber-300"
+                            : "evcc-card text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
+                        }`}
+                      >
+                        {mins === 0 ? (fi ? "Pois" : "Off") : `${mins}m`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <p className="text-caption text-[var(--evcc-muted)]">
+                  {fi
+                    ? "Pitää laturin päällä viimeiset minuutit ennen lähtöä, jotta ohjaamon esilämmitys käyttää verkkovirtaa akun sijaan."
+                    : "Keeps charger power available for the final minutes before departure so cabin preheating runs off wall power."}
+                </p>
+                <label className="flex cursor-pointer items-center gap-2.5 border-t border-[var(--evcc-border)] pt-2.5">
+                  <input
+                    type="checkbox"
+                    checked={useSolar}
+                    onChange={(e) => setUseSolar(e.target.checked)}
+                    className="h-4 w-4 accent-amber-400"
+                  />
+                  <span>
+                    {fi ? "Huomioi aurinkotuottoennuste" : "Factor in predicted solar output"}
+                  </span>
+                </label>
+              </div>
+            </>}
+            {preview && <PriceScheduleChart prices={previewPrices} compact />}
+          </details>
         </div>
       ) : (
         <div className="space-y-3">
@@ -521,7 +573,21 @@ export function ChargingPlanModal({
                     <option value={rp.vehicle_id}>{fi ? "Poistettu auto" : "Removed car"}</option>}
                 </select>
               </label>
-              {/* Weekday toggles */}
+              {rp.changes?.filter(c => c.day >= today).map(c =>
+                <div key={c.day + c.vehicle_id} className="flex flex-wrap items-center justify-between gap-2">
+                  <span>{settings.vehicles.find(v => v.id === c.vehicle_id)?.name} · {c.day} · {c.departure_time} · {c.target_value}{c.target_type === "soc" ? "%" : " kWh"}</span>
+                  <button type="button" className="underline" onClick={() => setRepeating(repeating.map(x =>
+                    x === rp ? { ...x, changes: x.changes?.filter(change => change !== c) } : x))}>
+                    {fi ? "Poista poikkeus" : "Remove change"}
+                  </button>
+                </div>)}
+              <div className="flex gap-2">
+                {[[0,1,2,3,4], [5,6]].map((days, index) =>
+                  <button type="button" key={index} className="evcc-card rounded-lg px-3 py-2"
+                    onClick={() => setRepeating(repeating.map(x => x === rp ? { ...x, weekdays: days } : x))}>
+                    {index === 0 ? (fi ? "Arkipäivät" : "Weekdays") : (fi ? "Viikonloput" : "Weekends")}
+                  </button>)}
+              </div>
               <div className="flex flex-wrap gap-1.5">
                 {dayNames.map((label, idx) => {
                   const on = rp.weekdays.includes(idx);
@@ -529,7 +595,7 @@ export function ChargingPlanModal({
                     <button
                       key={idx}
                       type="button"
-                      onClick={() => toggleDay(rp.id, idx)}
+                      aria-pressed={on} onClick={() => toggleDay(rp.id, idx)}
                       className={`rounded-lg px-2.5 py-1 text-xs font-semibold transition ${
                         on
                           ? "bg-emerald-500 text-slate-950"
@@ -542,9 +608,9 @@ export function ChargingPlanModal({
                 })}
               </div>
 
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
                 <input
-                  type="time"
+                  type="time" aria-label={fi ? "Lähtöaika" : "Departure"}
                   value={rp.departure_time}
                   onChange={(e) =>
                     setRepeating(
@@ -553,9 +619,9 @@ export function ChargingPlanModal({
                       )
                     )
                   }
-                  className={inputCls}
+                  className={inputCls + " col-span-2 sm:col-span-1"}
                 />
-                <select
+                <select aria-label={fi ? "Tavoitetyyppi" : "Target type"}
                   value={rp.target_type}
                   onChange={(e) => {
                     const nextType = e.target.value as PlannerTargetType;
@@ -577,7 +643,7 @@ export function ChargingPlanModal({
                   <option value="kwh">kWh</option>
                 </select>
                 <input
-                  type="number"
+                  type="number" aria-label={fi ? "Tavoite" : "Target"}
                   min={rp.target_type === "soc" ? 10 : 1}
                   max={rp.target_type === "soc" ? 100 : 150}
                   value={rp.target_value}
@@ -590,49 +656,56 @@ export function ChargingPlanModal({
                   }
                   className={inputCls}
                 />
-                <select
-                  value={rp.strategy}
-                  onChange={(e) =>
-                    setRepeating(
-                      repeating.map((x) =>
-                        x.id === rp.id ? { ...x, strategy: e.target.value as PlanStrategy } : x
-                      )
-                    )
-                  }
-                  className={inputCls}
-                >
-                  {Object.entries(labels).map(([id, label]) => (
-                    <option key={id} value={id}>{label}</option>
-                  ))}
-                </select>
-                <select
-                  value={rp.precondition_min ?? 0}
-                  title={fi ? "Esilämmitys" : "Preconditioning"}
-                  onChange={(e) =>
-                    setRepeating(
-                      repeating.map((x) =>
-                        x.id === rp.id ? { ...x, precondition_min: Number(e.target.value) } : x
-                      )
-                    )
-                  }
-                  className={inputCls}
-                >
-                  {PRECOND_OPTIONS.map((m) => (
-                    <option key={m} value={m}>
-                      {m === 0 ? (fi ? "Ei esil." : "No precond") : `+${m} min`}
-                    </option>
-                  ))}
-                </select>
               </div>
-              <DepartureMargin value={rp.departure_margin_min ?? 0} auto={rp.auto_margin}
-                onAuto={rp.strategy === "cheapest" ? (selected) =>
-                  setRepeating(repeating.map(x => x.id === rp.id ? { ...x, auto_margin: selected } : x))
-                  : undefined}
-                onChange={(value) =>
-                  setRepeating(repeating.map((x) =>
-                    x.id === rp.id ? { ...x, auto_margin: false, departure_margin_min: value } : x
-                  ))
-                } />
+              <details>
+                <summary className="cursor-pointer py-2 font-medium">
+                  {fi ? "Lisävalinnat" : "More options"} · {labels[rp.strategy]}
+                </summary>
+                <div className="mb-2 grid grid-cols-2 gap-2">
+                  <select
+                    value={rp.strategy}
+                    onChange={(e) =>
+                      setRepeating(
+                        repeating.map((x) =>
+                          x.id === rp.id ? { ...x, strategy: e.target.value as PlanStrategy } : x
+                        )
+                      )
+                    }
+                    className={inputCls}
+                  >
+                    {Object.entries(labels).map(([id, label]) => (
+                      <option key={id} value={id}>{label}</option>
+                    ))}
+                  </select>
+                  <select
+                    value={rp.precondition_min ?? 0}
+                    title={fi ? "Esilämmitys" : "Preconditioning"}
+                    onChange={(e) =>
+                      setRepeating(
+                        repeating.map((x) =>
+                          x.id === rp.id ? { ...x, precondition_min: Number(e.target.value) } : x
+                        )
+                      )
+                    }
+                    className={inputCls}
+                  >
+                    {PRECOND_OPTIONS.map((m) => (
+                      <option key={m} value={m}>
+                        {m === 0 ? (fi ? "Ei esil." : "No precond") : `+${m} min`}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+                <DepartureMargin value={rp.departure_margin_min ?? 0} auto={rp.auto_margin}
+                  onAuto={rp.strategy === "cheapest" ? (selected) =>
+                    setRepeating(repeating.map(x => x.id === rp.id ? { ...x, auto_margin: selected } : x))
+                    : undefined}
+                  onChange={(value) =>
+                    setRepeating(repeating.map((x) =>
+                      x.id === rp.id ? { ...x, auto_margin: false, departure_margin_min: value } : x
+                    ))
+                  } />
+              </details>
             </div>
           ))}
 
@@ -651,6 +724,10 @@ export function ChargingPlanModal({
       {/* Footer actions */}
       <div className="mt-5 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--evcc-border)] pt-4">
         <div>
+          {changedDeparture && <button type="button" className="min-h-10 text-xs font-semibold underline"
+            disabled={saving || changed} onClick={() => void save(false, true)}>
+            {fi ? "Palauta viikkoaika" : "Restore weekly departure"}
+          </button>}
           {tab === "once" && settings.smart.planner_enabled && (
             <button
               type="button"
@@ -673,7 +750,7 @@ export function ChargingPlanModal({
           </button>
           <button
             type="button"
-            disabled={changed || saving || (enabled && (!departure || !preview?.departure_at))}
+            disabled={changed || saving || (tab !== "repeating" && (!departure || !preview?.departure_at))}
             onClick={() => void save()}
             className={(showActivate
               ? "evcc-inset" : "bg-emerald-400 text-slate-950") +
@@ -685,10 +762,10 @@ export function ChargingPlanModal({
                 : "Saving..."
               : tab === "once" && !enabled
                 ? fi ? "Tallenna luonnos" : "Save draft"
-                : fi ? "Tallenna suunnitelma" : "Save Plan"}
+                : occurrence ? (fi ? "Muuta vain tämä lähtö" : "Change only this departure") : fi ? "Tallenna" : "Save"}
           </button>
           {showActivate && <button type="button"
-            disabled={changed || saving || ((enabled || tab === "once") && (!departure || !preview?.departure_at))}
+            disabled={changed || saving || (tab !== "repeating" && (!departure || !preview?.departure_at))}
             className="min-h-10 rounded-xl bg-emerald-400 px-4 py-2 text-xs font-semibold text-slate-950 disabled:opacity-50"
             onClick={() => void save(true)}>
             {fi ? "Tallenna ja ota käyttöön" : "Save and activate Smart"}

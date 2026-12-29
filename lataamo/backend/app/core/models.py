@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import re
-from datetime import datetime
+from datetime import date, datetime
 from enum import StrEnum
 from typing import Any, Literal, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -151,7 +151,24 @@ class ChargingWindow(BaseModel):
                 or ((day - 1) % 7 in self.weekdays and clock < self.end))
 
 
+class RoutineChange(BaseModel):
+    vehicle_id: str = Field(min_length=1)
+    day: date
+    departure_time: str = Field(pattern=r"^([01][0-9]|2[0-3]):[0-5][0-9]$")
+    target_type: PlannerTargetType
+    target_value: float = Field(ge=1, le=150)
+
+    @model_validator(mode="after")
+    def validate_change(self):
+        if self.target_type == PlannerTargetType.HOURS:
+            raise ValueError("Hours are only available for guests")
+        if self.target_type == PlannerTargetType.SOC and self.target_value > 100:
+            raise ValueError("Invalid charge percentage")
+        return self
+
+
 class RepeatingPlan(BaseModel):
+    changes: list[RoutineChange] = Field(default_factory=list)
     vehicle_id: str | None = None
     auto_margin: bool = False
     id: str
@@ -656,6 +673,7 @@ class ChargePlan(StrategyEstimate):
     margin_reduced: bool = False
     learned_power_used: bool = False
     learned_current_a: float | None = None
+    routine_changed: bool = False
     source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
     precondition_min: int = Field(default=0, ge=0, le=120)
     target_type: PlannerTargetType = PlannerTargetType.SOC
@@ -760,6 +778,7 @@ class LoadManagementHint(BaseModel):
 
 
 class LiveSnapshot(BaseModel):
+    plan_on_track: bool = False
     current_estimate: CurrentEstimate | None = None
     load_management: LoadManagementHint | None = None
     access: Literal["open", "locked", "pending", "approved"] = "open"

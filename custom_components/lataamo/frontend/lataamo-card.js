@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.32.1";
+const CARD_VERSION = "0.33.0";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -47,7 +47,7 @@ const SUFFIX_HINTS = {
 const TEXT = {
   fi: {
     chargingMode: "Lataustila",
-    modes: { off: "Pois", pv: "Aurinko", schedule: "Ajastus", smart: "Äly", now: "Nyt" },
+    modes: { off: "Pois", pv: "Aurinko", schedule: "Ajastus", smart: "Älykäs", now: "Heti" },
     states: {
       charging: "Ladataan",
       enable_pending: "Käynnistyy",
@@ -190,16 +190,41 @@ function strVal(stateObj, fallback = "") {
   return String(s);
 }
 
-function formatClock(iso, locale) {
+function formatClock(iso, locale, timeZone, withDay = false) {
   if (!iso || iso === "none" || iso === "unknown" || iso === "unavailable") return "";
   const ms = Date.parse(iso);
   if (!Number.isFinite(ms)) return "";
   try {
-    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(ms);
+    return new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit", timeZone, weekday: withDay ? "short" : undefined }).format(ms);
   } catch {
     const d = new Date(ms);
     return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
   }
+}
+
+function planOverview(plan, locale, active) {
+  const fi = locale === "fi-FI";
+  const departure = formatClock(plan.departure_at, locale, plan.time_zone, true);
+  if (!departure || !Number.isFinite(plan.target_value)) return "";
+  const number = (value) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
+  const price = (value) => value.toLocaleString(locale, { style: "currency", currency: "EUR" });
+  const unit = plan.target_type === "hours" ? " h" : plan.target_type === "soc" ? "%" : " kWh";
+  const source = plan.routine_changed ? (fi ? "Muutettu lähtö" : "Changed departure")
+    : plan.routine ? (fi ? "Viikkorutiini" : "Weekly routine") : (fi ? "Tavoite" : "Target");
+  const lines = [`${source} · ${number(plan.target_value)}${unit} · ${fi ? "Lähtö" : "Departure"} ${departure}`];
+  const risk = plan.deadline_warning || plan.schedule_risk || plan.limit_conflict;
+  const finish = formatClock(plan.estimated_finish_at, locale, plan.time_zone, true);
+  if (active && !risk && finish) lines.push((fi ? "Valmis arviolta " : "Estimated finish ") + finish);
+  if (plan.configured_power_kw > 0) lines.push((fi ? "Suunnitteluteho " : "Planning power ") + number(plan.configured_power_kw) + " kW");
+  if (Number.isFinite(plan.estimated_cost) && !plan.deadline_warning) {
+    let cost = (fi ? "Hinta-arvio " : "Estimated cost ") + price(plan.estimated_cost);
+    if (plan.estimated_savings > 0) cost += (fi ? " · Säästö " : " · Savings ") + price(plan.estimated_savings);
+    lines.push(cost);
+  }
+  if (plan.slowed) lines.push(fi ? "Lataus on hidastunut. Suunnitelma on päivitetty." : "Charging slowed down. The plan was updated.");
+  if (plan.limit_conflict) lines.push(fi ? "Tarkista auton latausraja." : "Check the car's charge limit.");
+  if (risk) lines.push(fi ? "Tavoite voi jäädä saavuttamatta." : "The target may be missed.");
+  return `<div class="goal${risk ? " risk" : ""}">${lines.map(line => `<div>${escapeHtml(line)}</div>`).join("")}</div>`;
 }
 
 function escapeHtml(value) {
@@ -441,12 +466,23 @@ const CARD_STYLES = `
   /* Mode selector */
   .modes {
     display: grid;
-    grid-template-columns: repeat(5, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 5px;
     padding: 4px;
     border-radius: 12px;
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
   }
+  .goal {
+    padding: 10px 12px;
+    background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
+    border-radius: 12px;
+    line-height: 1.55;
+    font-size: 13px;
+  }
+  .goal > :first-child { font-weight: 600; }
+  .goal.risk { border: 1px solid var(--warning-color, #eab308); }
+  .more-modes summary { cursor: pointer; text-align: center; padding: 6px; font-size: 13px; }
+  .more-modes .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .temporary {
     display: flex;
     gap: 5px;
@@ -842,7 +878,11 @@ export class LataamoCard extends HTMLElement {
         .map(([id, label]) => `<button data-quick="${id}">${label}</button>`).join("")
       : Object.hasOwn(actions, temporary)
         ? `<button data-quick="cancel">${actions[temporary]} · ${lang === "fi" ? "Peruuta" : "Cancel"}</button>` : "";
-    const nextStart = mode !== "pv" ? formatClock(strVal(st("next_planned_start"), ""), locale) : "";
+    const plan = st("mode")?.attributes?.lataamo_plan || {};
+    const hasPlan = showDeparture && !!plan.departure_at;
+    const oneTime = showDeparture && !plan.guest;
+    const nextStart = mode !== "pv"
+      ? formatClock(strVal(st("next_planned_start"), ""), locale, plan.time_zone ?? this._hass.config?.time_zone) : "";
     const plannerOn = showDeparture && st("planner_enabled")?.state === "on";
     const departureTime = strVal(st("planner_departure_time"), "07:00");
     const plannerTarget = numVal(st("planner_target_value"), 80);
@@ -882,6 +922,14 @@ export class LataamoCard extends HTMLElement {
       subtitle = t.faultSub;
     } else if (controlState === "disconnected") {
       subtitle = t.offlineSub;
+    } else if (plan.stale) {
+      subtitle = lang === "fi" ? "Lataustiedot ovat vanhentuneet" : "Charging data is outdated";
+    } else if (locked || plan.reason === "approval_required") {
+      subtitle = locked ? accessButton : (lang === "fi" ? "Odottaa hyväksyntää" : "Awaiting approval");
+    } else if (plan.meter_stale) {
+      subtitle = lang === "fi" ? "Mittaus on vanhentunut" : "Meter data outdated";
+    } else if (plan.limited) {
+      subtitle = lang === "fi" ? "Lataustehoa on rajoitettu" : "Charging power is limited";
     } else if (isCharging) {
       const parts = [t.modes[mode] || mode];
       if (offeredA > 0) parts.push(`${Math.round(offeredA)} A`);
@@ -891,18 +939,33 @@ export class LataamoCard extends HTMLElement {
       subtitle = t.unpluggedSub;
     } else if (mode === "off") {
       subtitle = t.modeOffSub;
+    } else if (plan.reason === "limit_energy_reached") {
+      subtitle = lang === "fi" ? "Latauskerran energiaraja saavutettu" : "Session energy limit reached";
     } else if (controlState === "vehicle_full") {
-      subtitle = t.vehicleFullSub;
+      subtitle = hasPlan && plan.estimated_finish_at
+        ? (lang === "fi" ? "Auto keskeytti latauksen" : "Car paused charging") : t.vehicleFullSub;
     } else if (mode === "schedule") {
       subtitle = nextStart ? t.waitingNext(nextStart) : t.waitingSchedule;
     } else if (mode === "pv") {
       subtitle = lang === "fi" ? "Odottaa aurinkoylijäämää" : "Waiting for solar surplus";
+    } else if (mode === "smart" && plan.reason === "plan_blocked") {
+      subtitle = lang === "fi" ? "Tarkista lataussuunnitelma" : "Check the charging plan";
+    } else if (mode === "smart" && plan.reason === "plan_complete") {
+      subtitle = t.vehicleFullSub;
     } else if (nextStart) {
-      subtitle = t.waitingNext(nextStart);
+      subtitle = mode === "smart" && plan.reason === "standby_smart_plan" && plan.strategy === "cheapest"
+        && plan.estimated_savings > 0 && !plan.deadline_warning
+        ? (lang === "fi" ? "Odotetaan edullisempaa aikaa · " : "Waiting for a cheaper slot · ") + nextStart
+        : t.waitingNext(nextStart);
     } else {
       subtitle = t.waitingSolar;
     }
 
+    if (plan.simulated || plan.shadow) {
+      const label = plan.simulated ? (lang === "fi" ? "Simulaatio" : "Simulation")
+        : (lang === "fi" ? "Vain seuranta" : "Shadow mode");
+      subtitle = label + " · " + subtitle;
+    }
     const title = this._config.title || "Lataamo";
     const showVehiclePill = vehicle && vehicle !== "default-ev";
     const compact = Boolean(this._config.compact);
@@ -919,7 +982,7 @@ export class LataamoCard extends HTMLElement {
     const tile1Sub =
       (isCharging || sessionKwh > 0.05) && sessionCost !== null
         ? `${sessionCost.toFixed(2)} ${costUnit === "EUR" ? "€" : costUnit}`
-        : plannerOn
+        : plannerOn && !plan.routine && !plan.guest
           ? `${departureTime} · ${Math.round(plannerTarget)}`
           : "—";
 
@@ -970,7 +1033,7 @@ export class LataamoCard extends HTMLElement {
         `
         : "";
 
-    const modeButtonsHtml = MODES.map((m) => {
+    const modeButtons = (secondary) => MODES.filter(m => ["pv", "schedule"].includes(m.id) === secondary).map((m) => {
       const active = mode === m.id;
       return `<button
         type="button"
@@ -980,6 +1043,14 @@ export class LataamoCard extends HTMLElement {
       >${escapeHtml(t.modes[m.id])}</button>`;
     }).join("");
 
+    const expanded = root.querySelector(".more-modes")?.open;
+    const more = (lang === "fi" ? "Muut lataustavat" : "More charging modes") +
+      (showDeparture ? "" : " · " + t.modes[mode]);
+    const active = plan.on_track === true && !plan.stale && mode === "smart" && st("mode")?.state === "smart" &&
+      st("vehicle_connected")?.state === "on" && !locked && !plan.shadow && !plan.simulated &&
+      !plan.limited && !plan.meter_stale && !Object.hasOwn(actions, temporary) &&
+      (controlState === "connected_standby" || (controlState === "charging" && powerW > 0));
+    const overview = showPlan && hasPlan ? planOverview(plan, locale, active) : "";
     const metricsHtml = !compact
       ? `
         <div class="metrics">
@@ -1008,14 +1079,15 @@ export class LataamoCard extends HTMLElement {
           <div class="plan-summary">
             <span>🕒</span>
             ${
-              !showDeparture ? escapeHtml(t.modes[mode]) : plannerOn
+              overview ? escapeHtml(mode === "smart" ? t.modes[mode] : (lang === "fi" ? "Esikatselu" : "Preview"))
+                : !showDeparture ? escapeHtml(t.modes[mode]) : plan.guest ? escapeHtml(t.vehicle) : plannerOn
                 ? `<span>${escapeHtml(t.plan)}: <strong>${escapeHtml(departureTime)}</strong> · ${Math.round(plannerTarget)}</span>`
                 : `<span>${escapeHtml(t.plan)}: ${escapeHtml(t.planOff)}</span>`
             }
           </div>
           <div class="footer-actions">
             ${
-              showDeparture && ids.planner_enabled
+              oneTime && !plan.routine && ids.planner_enabled
                 ? `<button type="button" class="chip-btn ${plannerOn ? "on" : ""}" data-action="toggle-plan">${escapeHtml(plannerOn ? t.on : t.off)}</button>`
                 : ""
             }
@@ -1049,9 +1121,12 @@ export class LataamoCard extends HTMLElement {
                   </div>`
                 : ""
             }
+            ${oneTime && plan.routine ? `<div>${lang === "fi" ? "Kertalähtö" : "One-time plan"}
+              ${ids.planner_enabled ? `<button class="chip-btn" data-action="toggle-plan">${escapeHtml(plannerOn ? t.on : t.off)}</button>` : ""}
+              <p>${lang === "fi" ? "Muokkaa viikkorutiinia Lataamossa." : "Edit the weekly routine in Lataamo."}</p></div>` : ""}
             <div class="ctrl-grid">
               ${
-                showDeparture && ids.planner_departure_time
+                oneTime && ids.planner_departure_time
                   ? `<div class="ctrl-field">
                       <label>${escapeHtml(t.departure)}</label>
                       <input class="ctrl-input" type="time" value="${escapeHtml(departureTime)}" data-ctrl="planner_departure_time" />
@@ -1059,7 +1134,7 @@ export class LataamoCard extends HTMLElement {
                   : ""
               }
               ${
-                showDeparture && ids.planner_target_value
+                oneTime && ids.planner_target_value
                   ? `<div class="ctrl-field">
                       <label>${escapeHtml(t.target)}</label>
                       <input class="ctrl-input" type="number" min="1" max="120" step="1" value="${Math.round(plannerTarget)}" data-ctrl="planner_target_value" />
@@ -1135,10 +1210,16 @@ export class LataamoCard extends HTMLElement {
           </div>
 
           ${socHtml}
+          ${overview}
 
           <div class="modes" role="group" aria-label="${t.chargingMode}">
-            ${modeButtonsHtml}
+            ${modeButtons(false)}
           </div>
+          <details class="more-modes" ${expanded ? "open" : ""}>
+            <summary>${escapeHtml(more)}</summary>
+            <div class="modes">${modeButtons(true)}</div>
+            ${plan.has_grid_meter === false ? (lang === "fi" ? "Aurinko tarvitsee verkkomittarin." : "Solar needs a grid meter.") : ""}
+          </details>
 
           ${accessButton ? `<div class="temporary"><button data-access ${locked && !connection ? "disabled" : ""}>${accessButton}</button></div>` : ""}
           ${quick ? `<div class="temporary">${quick}</div>` : ""}

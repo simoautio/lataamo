@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PriceCertainty } from "./PlanCostSummary";
 import { PlanProgress } from "./PlanProgress";
-import { CalendarClock, ChevronDown, Pencil } from "lucide-react";
+import { CalendarClock, ChevronDown, CircleCheck, Pencil } from "lucide-react";
 import { formatTime, formatVehicleSoc } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
@@ -11,10 +11,12 @@ import { ScheduleTiming } from "./ScheduleTiming";
 
 export function PlanPanel({
   snapshot,
+  stale = false,
   timeZone,
   onOpenPlanModal,
 }: {
   snapshot: LiveSnapshot;
+  stale?: boolean;
   timeZone?: string;
   onOpenPlanModal: () => void;
 }) {
@@ -32,7 +34,8 @@ export function PlanPanel({
       className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl border border-[var(--evcc-border-strong)] bg-[var(--evcc-surface)] px-3 text-xs font-semibold shadow-xs transition hover:border-emerald-500"
     >
       {edit ? <Pencil className="size-3.5" /> : <CalendarClock className="size-4 text-[var(--evcc-accent)]" />}
-      {edit ? (fi ? "Muokkaa" : "Edit plan") : fi ? "Aseta latausajat" : "Set schedule"}
+      {plan?.source_plan_id ? (fi ? "Muuta seuraavaa lähtöä" : "Edit next departure")
+        : edit ? (fi ? "Muuta tavoitetta" : "Edit target") : fi ? "Aseta tavoite" : "Set schedule"}
     </button>
   );
 
@@ -53,9 +56,13 @@ export function PlanPanel({
     ? `${soc ? soc + " → " : ""}${plan.target_value}%`
     : `${plan.target_value} ${plan.target_type === "hours" ? "h" : "kWh"}`;
   const total = plan.grid_kwh + plan.expected_solar_kwh;
-  const canFinish = !snapshot.load_management && snapshot.access !== "locked" && snapshot.access !== "pending" && smart && plugged && !snapshot.shadow_mode && !plan.deadline_warning &&
-    !snapshot.power_estimate?.schedule_risk &&
-    snapshot.control_state !== "fault" && snapshot.control_state !== "disconnected";
+  const level = snapshot.telemetry?.vehicle_soc_estimated_pct ?? snapshot.telemetry?.vehicle_soc_pct;
+  const carLimit = snapshot.telemetry?.vehicle_target_soc_pct;
+  const limitConflict = plan.target_type === "soc" && carLimit != null && carLimit < plan.target_value;
+  const onTrack = snapshot.plan_on_track && !stale && !limitConflict && !plan.deadline_warning &&
+    snapshot.access !== "locked" && snapshot.access !== "pending" && smart && plugged &&
+    (snapshot.control_state === "connected_standby" ||
+      (snapshot.control_state === "charging" && snapshot.charger.power_w > 0));
   const slack = plan.latest_start
     ? Math.max(0, Math.floor((Date.parse(plan.latest_start) - Date.parse(plan.generated_at)) / 60000))
     : null;
@@ -80,25 +87,42 @@ export function PlanPanel({
 
   return (
     <section aria-label={fi ? "Lataussuunnitelma" : "Charging plan"} className="evcc-inset mt-4 space-y-3 rounded-xl px-3.5 py-3 text-xs tabular-nums sm:px-5">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className="inline-flex items-center gap-1.5 font-medium text-[var(--evcc-muted)]">
             <CalendarClock className="size-4" />
             {fi ? "Tavoite" : "Target"}
           </span>
-          <strong className="text-base font-semibold">{target}</strong>
+          <strong className="text-xl font-bold tracking-tight tabular-nums">{target}</strong>
           {Boolean(plan.precondition_min) && (
             <span>{fi ? "Esilämmitys" : "Preheat"} {plan.precondition_min} min</span>
           )}
         </div>
         {action}
       </div>
+      {level != null && plan.target_type === "soc" && (
+        <div aria-hidden="true" className="relative h-2.5 rounded-full bg-slate-400/20">
+          <div className="absolute inset-y-0 rounded-full bg-emerald-500/20" style={{ width: plan.target_value + "%" }} />
+          <div className="absolute inset-y-0 rounded-full bg-emerald-500" style={{ width: Math.min(100, Math.max(0, level)) + "%" }} />
+          <div className="absolute -inset-y-0.5 w-0.5 rounded-full bg-[var(--evcc-text)]" style={{ left: plan.target_value + "%" }} />
+        </div>
+      )}
       <ScheduleTiming plan={plan} timeZone={timeZone} estimate={snapshot.current_estimate} />
+      {plan.routine_changed && <p>{fi ? "Vain tätä lähtöä on muutettu. Viikkorutiini jatkuu normaalisti." : "This departure was changed. The weekly routine resumes afterwards."}</p>}
       <PlanNotices plan={plan} smart={smart} shadow={snapshot.shadow_mode} />
+      {limitConflict && <p className="font-medium text-amber-700 dark:text-amber-300">
+        {fi ? `Auton latausraja on ${carLimit} %. Tarkista raja autosta.` : `The car's charge limit is ${carLimit}%. Check the limit in the car.`}
+      </p>}
+      {snapshot.power_estimate?.schedule_risk && !plan.deadline_warning && <p className="text-amber-700 dark:text-amber-300">
+        {fi ? "Aiemmissa latauksissa auto on tarvinnut enemmän aikaa." : "Past charges suggest the car may need more time."}
+      </p>}
+      {onTrack && <p className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
+        <CircleCheck className="size-4" />{fi ? "Lataus valmistuu arviolta ajoissa" : "On track to finish before departure"}
+      </p>}
       <dl className="grid grid-cols-3 gap-2">
         {[
           [fi ? "Aloitus" : "Start", plan.is_current_slot_planned ? (fi ? "Nyt" : "Now") : time(plan.next_planned_start)],
-          [canFinish ? (fi ? "Valmis" : "Ready by") : (fi ? "Lopetus" : "End"), time(plan.estimated_finish_at)],
+          [onTrack ? (fi ? "Valmis" : "Ready by") : (fi ? "Lopetus" : "End"), time(plan.estimated_finish_at)],
           [fi ? "Lähtö" : "Departure", time(plan.departure_at)],
         ].map(([label, value]) => (
           <div key={label}>

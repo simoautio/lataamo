@@ -121,3 +121,37 @@ export function setupRows(form: AppSettings, snapshot: LiveSnapshot | null, enti
     { key: "vehicle", status: vehicle ? "ok" : "warn", reason: vehicle ? vehicle.name + " · " + vehicle.capacity_kwh + " kWh" : r.vehicleNone },
   ];
 }
+
+export function fieldResults(form: AppSettings, query: string, t: TranslationDict) {
+  if (!query.trim()) return [];
+  const words = query.toLowerCase().trim().split(/\s+/);
+  const fields: Partial<Record<Tab, (keyof TranslationDict["fields"])[]>> = {
+    charger: ["minCurrent", "maxCurrent", "phases", "efficiency"],
+    vehicles: form.vehicles.some(v => v.id !== "guest")
+      ? ["vehicleName", "vehicleCapacity", "vehicleLimit", "vehicleSoc", "vehicleTargetSoc",
+        "vehicleMinSoc", "vehiclePlanningPower", "vehicleOdometer", "vehicleRange",
+        "vehicleDefaultMode", "vehicleMinCurrent", "vehicleMaxCurrent",
+        "automaticOptimization", "learnMaximumCurrent", "learnEfficiency", "predictPower"] : [],
+    general: ["language", "theme", "timezone", "loadpointName"],
+    grid: ["failsafeCurrent", "nominalVoltage", "staleTimeout", "gridPowerUnit"],
+    solar: ["solarPower", "forecastToday", "forecastTomorrow", "minSolarShare", "residualGrid", "solarPowerUnit",
+      "forecastConfidence", "baseload", "enableDelay", "disableDelay", "batteryEnabled"],
+    connections: ["haEnabled", "mqttEnabled", "mqttHost", "mqttPort", "mqttUser", "mqttPassword",
+      "mqttPrefix", "mqttBaseTopic"],
+    price: ["electricityTax", "vat"],
+  };
+  if (form.charger.driver === "ocpp") fields.grid?.push("gridL1", "gridL2", "gridL3", "gridPhaseLimit");
+  if (form.battery.enabled) fields.solar?.push("batteryPower", "batterySoc", "batteryCapacity", "batteryInverted");
+  if (form.tariff.price_source !== "fixed") fields.price?.push("supplierMargin", "fallbackNightPrice");
+  if (form.tariff.price_source === "nordpool") fields.price?.push("nordpoolArea");
+  return (Object.keys(fields) as Tab[]).flatMap(tab =>
+    (fields[tab] ?? []).flatMap(key => {
+      const field = t.fields[key];
+      if (typeof field === "string") return [];
+      const label = field.label;
+      const aliases = key === "maxCurrent" || key === "vehicleMaxCurrent"
+        ? "maksimivirta enimmäisvirta max current maximum current virtaraja" : "";
+      const text = (label + " " + aliases).toLowerCase();
+      return words.every(w => text.includes(w)) ? [{ tab, label }] : [];
+    }));
+}

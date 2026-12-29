@@ -14,6 +14,7 @@ from app.core.models import (
     PowerBand,
     PriceSlot,
     RepeatingPlan,
+    RoutineChange,
 )
 from app.core.pricing import PriceForecast
 
@@ -39,6 +40,7 @@ class _ResolvedGoal:
     target_value: float
     strategy: PlanStrategy
     source_plan_id: str | None
+    routine_changed: bool = False
     precondition_min: int = 0
     departure_margin_min: int = 0
     auto_margin: bool = False
@@ -76,22 +78,26 @@ def resolve_departure_time(departure_str: str, now_utc: datetime, tz_name: str) 
     return candidate_local.astimezone(UTC)
 
 
-def _next_repeating_departure(plan: RepeatingPlan, now_utc: datetime, tz_name: str) -> datetime | None:
+def _next_repeating_departure(
+    plan: RepeatingPlan, now_utc: datetime, tz_name: str, vehicle_id: str,
+) -> tuple[datetime, RepeatingPlan | RoutineChange] | None:
     if not plan.active or not plan.weekdays:
         return None
     tz = ZoneInfo(tz_name)
     now_local = now_utc.astimezone(tz)
-    parts = plan.departure_time.strip().split(":")
-    hour = int(parts[0])
-    minute = int(parts[1]) if len(parts) > 1 else 0
 
     for day_offset in range(8):
         cand_date = now_local.date() + timedelta(days=day_offset)
         if cand_date.weekday() not in plan.weekdays:
             continue
-        cand_local = datetime.combine(cand_date, time(hour, minute), tzinfo=tz)
-        if cand_local > now_local:
-            return cand_local.astimezone(UTC)
+        # Replace this local occurrence before checking the time. An earlier
+        # replacement must still suppress today's original departure after it passes.
+        occurrence = next((change for change in plan.changes
+                           if change.day == cand_date and change.vehicle_id == vehicle_id), plan)
+        clock = time.fromisoformat(occurrence.departure_time)
+        departure = datetime.combine(cand_date, clock, tzinfo=tz).astimezone(UTC)
+        if departure > now_utc:
+            return departure, occurrence
     return None
 
 
@@ -134,15 +140,17 @@ def resolve_active_goal(now_utc: datetime, settings: AppSettings) -> _ResolvedGo
     for rp in smart.repeating_plans:
         if rp.vehicle_id and rp.vehicle_id != smart.active_vehicle_id:
             continue
-        dep = _next_repeating_departure(rp, now_utc, tz_name)
-        if dep is not None and dep > now_utc:
+        candidate = _next_repeating_departure(rp, now_utc, tz_name, smart.active_vehicle_id)
+        if candidate:
+            dep, occurrence = candidate
             goals.append(
                 _ResolvedGoal(
                     departure_utc=dep,
-                    target_type=rp.target_type,
-                    target_value=rp.target_value,
+                    target_type=occurrence.target_type,
+                    target_value=occurrence.target_value,
                     strategy=rp.strategy,
                     source_plan_id=rp.id,
+                    routine_changed=occurrence is not rp,
                     precondition_min=rp.precondition_min,
                     departure_margin_min=rp.departure_margin_min,
                     auto_margin=rp.auto_margin,
@@ -398,6 +406,8 @@ def _build_plan(
             return ChargePlan(
                 generated_at=now_utc,
                 departure_at=goal.departure_utc,
+                source_plan_id=goal.source_plan_id,
+                routine_changed=goal.routine_changed,
                 charge_by=requested_finish,
                 departure_margin_min=goal.departure_margin_min,
                 strategy=goal.strategy,
@@ -427,6 +437,7 @@ def _build_plan(
             charge_by=requested_finish,
             departure_margin_min=goal.departure_margin_min,
             source_plan_id=goal.source_plan_id,
+            routine_changed=goal.routine_changed,
             strategy=goal.strategy,
             target_type=goal.target_type,
             target_value=goal.target_value,
@@ -678,6 +689,7 @@ def _build_plan(
         learned_power_used=learned is not None or learned_kw is not None,
         learned_current_a=current_estimate.peak_a if current_estimate else None,
         source_plan_id=goal.source_plan_id,
+        routine_changed=goal.routine_changed,
         strategy=goal.strategy,
         target_type=goal.target_type,
         target_value=goal.target_value,

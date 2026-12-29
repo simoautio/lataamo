@@ -21,6 +21,19 @@ try {
     estimated_grid_cost: 0.37, estimated_savings: 0.12, strategy: "cheapest",
     awaiting_tomorrow_prices: true,
   };
+  const { ChargingPlanModal, chargingMinutes } = await server.ssrLoadModule("/src/components/modals/ChargingPlanModal.tsx");
+  const smart = { planner_enabled: false, planner_target_type: "soc", planner_target_value: 80,
+    planner_departure_time: "07:00", active_vehicle_id: "car", repeating_plans: [{id:"wk", departure_time:"07:00",
+    strategy:"cheapest", target_type:"soc", target_value:80, active:true, weekdays:[0,1,2]}] };
+  const editor = (snapshot, overrides = {}, startRoutines = false) => renderToStaticMarkup(createElement(ChargingPlanModal, {
+    settings: { site:{timezone:"Europe/Helsinki"}, smart:{...smart,...overrides}, vehicles:[] }, snapshot, startRoutines,
+  }));
+  assert.match(editor({telemetry:{vehicle_soc_pct:45}}), /60%.*80%.*90%.*100%.*Departure.*More options/);
+  assert.match(editor({telemetry:{}}), /value="kwh" selected=.*value="20"/);
+  assert.match(editor({telemetry:{}}, {planner_enabled:true}), /value="soc" selected=.*value="80"/);
+  assert.match(editor({plan:{...plan, source_plan_id:"wk",target_type:"soc",target_value:90}}), /This departure only.*value="90".*type="time"/);
+  assert.match(editor({}, {}, true), /Weekdays.*Weekends/);
+  assert.equal(chargingMinutes(plan), 30);
   const render = (overrides = {}, smart = true) => renderToStaticMarkup(
     createElement(ChargingTimeline, { plan: { ...plan, ...overrides }, smart, timeZone: "Europe/Helsinki" })
   );
@@ -94,8 +107,8 @@ try {
   assert.doesNotMatch(warning, /Target reached|€/);
 
   const { LoadpointCard } = await server.ssrLoadModule("/src/components/LoadpointCard.tsx");
-  const dashboard = (overrides = {}, planOverrides = {}, view) => renderToStaticMarkup(createElement(LoadpointCard, {
-    view,
+  const dashboard = (overrides = {}, planOverrides = {}, view, stale = false) => renderToStaticMarkup(createElement(LoadpointCard, {
+    view, stale,
     settings: null,
     snapshot: {
       mode: "smart", control_state: "connected_standby", reason_code: "standby_smart_plan",
@@ -116,7 +129,7 @@ try {
       timestamp: `2026-12-15T2${3-i}:00:00Z`, current_a, power_kw: [7.5, 8.28, 7.5, 5.52][i],
     })),
   };
-  const learned = dashboard({ current_estimate: current }, { configured_power_kw: 7.5, learned_current_a: 11 });
+  const learned = dashboard({ plan_on_track:true, current_estimate: current, charger: {vehicle_plugged:true, connected:true, status:"SuspendedEVSE", protocol_version:"ocpp1.6"} }, { configured_power_kw: 7.5, learned_current_a: 11 });
   assert.match(learned, /42% → 80%.*Estimated maximum power.*7\.5 kW.*11 A.*Start.*Ready by/s);
   assert.match(learned, /11 A.*12 A.*8\.28 kW.*8 A.*5\.52 kW/);
   assert.match(dashboard({ telemetry: { vehicle_soc_pct: null },
@@ -133,9 +146,24 @@ try {
   assert.doesNotMatch(waiting, /Charge 30 min|Ready by/);
   assert.match(dashboard({access: "approved"}), /Lock now/);
   const summary = dashboard().split("<details")[0];
+  assert.match(dashboard(), /More charging modes/);
+  assert.match(dashboard(), /Edit target.*Off.*Smart.*Now.*More charging modes.*Timer.*Solar.*Charging details/s);
+  assert.match(dashboard({ mode:"schedule" }), /More charging modes.*Timer.*<\/summary>/);
+  const live = {plan_on_track:true, charger: {vehicle_plugged:true, connected:true, status:"Preparing", power_w:0}};
+  assert.match(dashboard(live), /On track/);
+  assert.doesNotMatch(dashboard({ ...live, control_state:"vehicle_full",reason_code:"limit_energy_reached" }), /On track|Ready by/);
+  assert.doesNotMatch(dashboard({ ...live, control_state:"charging" }), /On track|Ready by/);
+  assert.doesNotMatch(dashboard({ ...live, plan_on_track:false }), /On track|Ready by/);
+  assert.doesNotMatch(dashboard(live, {}, undefined, true), /On track|Ready by/);
+  assert.doesNotMatch(dashboard({ ...live, access:"locked" }), /On track|Ready by/);
+  assert.doesNotMatch(dashboard({ ...live, telemetry:{vehicle_target_soc_pct:60} }), /On track|Ready by/);
+  assert.match(dashboard({ ...live, telemetry:{vehicle_target_soc_pct:60} }), /car.*60%/i);
+  assert.doesNotMatch(dashboard(live, {deadline_warning:true,shortfall_kwh:2}), /On track/);
+  assert.doesNotMatch(dashboard(), /On track/);
   assert.match(summary, /Simulation mode/);
   assert.match(summary, /42% → 80%/);
-  assert.match(summary, /Start.*Ready by.*Departure/);
+  assert.match(summary, /Start.*End.*Departure/);
+  assert.doesNotMatch(summary, /Ready by/);
   const buffered = panel(true, true, {
     departure_margin_min: 30, charge_by: "2026-12-15T21:40:00Z",
   });
@@ -187,6 +215,10 @@ try {
   assert.match(dashboard({}, {}, compact), /<summary.*Charge limit/);
   assert.doesNotMatch(dashboard({}, {}, compact), /Charge 30 min|Saved \(30d\)|>Duration</);
   assert.match(dashboard({timestamp:"2026-12-15T20:45:00Z",temporary:{action:"pause_30",until:"2026-12-15T21:15:00Z",return_mode:"smart"}}, {}, compact), /Paused · 30 min.*Cancel/);
+  const expiredReadings = dashboard({ ...charging, charger: { ...charging.charger, meter_stale:true,
+    phase_currents_a:[7.8, 7.8, 7.8] } });
+  assert.doesNotMatch(expiredReadings, /L1 · 7.8 A/);
+  assert.match(dashboard({mode:"schedule"}), /Car battery.*42%/);
   const fault = dashboard({ control_state: "fault", reason_code: "charger_fault" });
   assert.match(fault, /Charger reported hardware fault/);
   assert.doesNotMatch(fault, /Ready by/);
@@ -209,6 +241,9 @@ try {
   assert.match(formatStatusReason(solarWait, "fi", "fi-FI"), /ylijäämää.*lähtöaika/);
   assert.match(formatStatusReason(solarWait, "en", "en-GB"), /solar.*departure/);
   const next = { reason_code: "standby_smart_plan", plan: {next_planned_start:"2026-12-15T21:15:00Z"} };
+  const cheaper = { ...next, plan: { ...next.plan, strategy: "cheapest", estimated_savings: 2 } };
+  assert.match(formatStatusReason(cheaper, "fi", "fi-FI"), /edullisempaa/);
+  assert.doesNotMatch(formatStatusReason(next, "fi", "fi-FI"), /edullisempaa/);
   assert.match(formatStatusReason(next, "fi", "fi-FI", "Europe/Helsinki"), /23[.:]15/);
   assert.match(dashboard({ ...charging, charger:{...charging.charger, meter_stale:true} }, {}, wall), /Meter data outdated/);
   assert.doesNotMatch(dashboard({ ...charging, charger:{...charging.charger, meter_stale:true} }, {}, wall), /4.1 kW|Charging now/);

@@ -118,6 +118,43 @@ assert.match(htmlFi, /38% osuus/);
 assert.match(htmlFi, /07:00/);
 assert.match(htmlFi, /data-mode="smart"[^>]*aria-pressed="true"/);
 
+assert.match(htmlFi, /Muut lataustavat/);
+assert.match(htmlFi, /data-mode="off".*data-mode="smart".*data-mode="now".*<details.*data-mode="pv"/s);
+const weekly = structuredClone(hassTagged.states);
+weekly["select.autotalli_tila"].attributes.lataamo_plan = {
+  target_type:"soc", target_value:90, departure_at:"2026-12-29T06:15:00Z",
+  estimated_finish_at:"2026-12-29T05:30:00Z", time_zone:"Europe/Helsinki",
+  routine:true, routine_changed:true, on_track:true, estimated_cost:1.55, estimated_savings:0.72,
+};
+const planned = new LataamoCard();
+planned.setConfig({});
+planned.hass = {...hassTagged, states:weekly};
+assert.match(planned.shadowRoot.innerHTML, /90%.*08[.:]15.*07[.:]30.*1,55.*0,72/s);
+assert.doesNotMatch(planned.shadowRoot.innerHTML, /07:00|toggle-plan/);
+assert.match(planned.shadowRoot.innerHTML, /Muutettu lähtö/);
+for (const [key, state] of [["select.autotalli_tila", "unavailable"], ["binary_sensor.autotalli_plug", "off"],
+    ["sensor.autotalli_state", "vehicle_full"], ["sensor.autotalli_power", "0"]]) {
+  const blocked = structuredClone(weekly);
+  blocked[key].state = state;
+  planned.hass = {...hassTagged, states:blocked};
+  assert.doesNotMatch(planned.shadowRoot.innerHTML, /Valmis arviolta/);
+}
+weekly["select.autotalli_tila"].attributes.lataamo_plan.on_track = false;
+planned.hass = {...hassTagged, states:weekly};
+assert.doesNotMatch(planned.shadowRoot.innerHTML, /Valmis arviolta/);
+weekly["select.autotalli_tila"].attributes.lataamo_plan.deadline_warning = true;
+planned.hass = {...hassTagged, states:weekly};
+assert.match(planned.shadowRoot.innerHTML, /Tavoite voi jäädä saavuttamatta/);
+assert.doesNotMatch(planned.shadowRoot.innerHTML, /07[.:]30/);
+planned._drawerOpen = true;
+planned.hass = {...hassTagged, states:weekly};
+assert.match(planned.shadowRoot.innerHTML, /Kertalähtö.*toggle-plan/s);
+const guestPlan = weekly["select.autotalli_tila"].attributes.lataamo_plan;
+Object.assign(guestPlan, { target_type:"hours", target_value:2.5, guest:true, routine:false, routine_changed:false });
+planned.hass = {...hassTagged, states:weekly};
+assert.match(planned.shadowRoot.innerHTML, /2,5 h/);
+assert.doesNotMatch(planned.shadowRoot.innerHTML, /toggle-plan|data-ctrl="planner_target_value"/);
+
 assert.match(htmlFi, /data-mode="schedule"[^>]*>Ajastus<\/button>/);
 assert.doesNotMatch(htmlFi, /min_pv|Min\+PV/i);
 card._drawerOpen = true;

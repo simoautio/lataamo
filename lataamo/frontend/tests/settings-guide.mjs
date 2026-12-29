@@ -31,6 +31,17 @@ try {
     tariff: {price_source:"nordpool", nordpool_area:"FI"},
     smart:{shadow_mode:false}, site:{timezone:"Europe/Helsinki"}, vehicles:[], battery:{enabled:false},
   };
+  const { fieldResults } = await server.ssrLoadModule("/src/components/settings/guide.ts");
+  const car = { ...saved, vehicles:[{ id: "car" }] };
+  assert.deepEqual(fieldResults(car, "maksimivirta", fi).map(f => f.tab), ["charger", "vehicles"]);
+  assert.deepEqual(fieldResults(car, "max current", en).slice(0, 2).map(f => f.tab), ["charger", "vehicles"]);
+  assert.equal(fieldResults(car, "suunnitteluteho", fi)[0].label, fi.fields.vehiclePlanningPower.label);
+  assert.equal(fieldResults(car, "optimointi", fi)[0].label, "Automaattinen optimointi");
+  assert.equal(fieldResults(car, "learn charging efficiency", en)[0].tab, "vehicles");
+  const ocpp = { ...car, charger: { ...car.charger, driver:"ocpp" } };
+  assert.equal(fieldResults(ocpp, "L1", fi)[0].label, "L1 · Verkkovirta");
+  assert.equal(fieldResults(ocpp, en.fields.solarPowerUnit.label, en)[0].tab, "solar");
+  assert.equal(fieldResults(ocpp, en.fields.fallbackNightPrice.label, en)[0].tab, "price");
   const draft = structuredClone(saved);
   const phases = structuredClone(saved);
   phases.home_assistant.grid_phase_limit_a = 25;

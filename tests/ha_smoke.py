@@ -79,6 +79,8 @@ async def exercise(hass, url, token):
     assert hass.states.get(ids["ev_power_w"]).attributes["unit_of_measurement"] == "W"
     assert hass.states.get(ids["mode"]).attributes["lataamo_language"] == "fi"
     assert hass.states.get(ids["mode"]).attributes["lataamo_key"] == "mode"
+    plan = hass.states.get(ids["mode"]).attributes["lataamo_plan"]
+    assert plan["simulated"] and plan["time_zone"] and not plan.get("departure_at")
     assert hass.states.get(ids["charging_problem"]).state == "off"
     assert hass.states.get(ids["primary_alert"]).state == "none"
     lock = {"entity_id": ids["charging_access"]}

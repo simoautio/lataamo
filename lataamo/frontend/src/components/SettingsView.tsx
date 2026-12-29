@@ -22,18 +22,33 @@ export function SettingsView({
   onSettingsSaved,
   onRunSetup,
   onEditState,
+  onRoutines,
 }: {
   snapshot: LiveSnapshot | null;
   /** Saved site timezone, not the one being edited. */
   timeZone?: string;
   onSettingsSaved: (s: AppSettings) => void;
   onRunSetup?: () => void;
+  onRoutines: () => void;
   onEditState: (state: "saved" | "dirty" | "saving") => void;
 }) {
   const { t, lang, setLang } = useI18n();
   const [tab, setTab] = useState<Tab | null>(null);
   const [query, setQuery] = useState("");
-  const open = (next: Tab | null) => {
+  const [field, setField] = useState<string>();
+  useEffect(() => {
+    if (!tab || !field) return;
+    const target = Array.from(document.querySelectorAll<HTMLElement>("[data-field]"))
+      .find(node => node.dataset.field === field);
+    if (!target) return;
+    for (let node = target.parentElement; node; node = node.parentElement) {
+      if (node instanceof HTMLDetailsElement) node.open = true;
+    }
+    target.querySelector<HTMLElement>("input,select,button")?.focus({ preventScroll: true });
+    target.scrollIntoView({ block: "center" });
+  }, [tab, field]);
+  const open = (next: Tab | null, label?: string) => {
+    setField(label);
     setTab(next);
     window.scrollTo(0, 0);
   };
@@ -141,7 +156,7 @@ export function SettingsView({
         </div>
       ) : (
         <SettingsIndex form={form} entities={haEntities} snapshot={snapshot}
-          query={query} onQuery={setQuery} onOpen={open} onRunSetup={onRunSetup} />
+          onRoutines={onRoutines} busy={dirty || saving} query={query} onQuery={setQuery} onOpen={open} onRunSetup={onRunSetup} />
       )}
 
       {saved && realCharger(form) && !realCharger(saved) && (
@@ -171,9 +186,18 @@ export function SettingsView({
 
       {tab === "vehicles" && (
         <>
-          <VehicleSensorList count={haEntities.length} loading={loadingEntities} error={entitiesError}
+          <details className="evcc-card space-y-3 rounded-xl p-3">
+            <summary className="cursor-pointer text-sm">{lang === "fi" ? "Home Assistantin anturit" : "Home Assistant sensors"}</summary>
+            <VehicleSensorList count={haEntities.length} loading={loadingEntities} error={entitiesError}
             refresh={() => loadHaEntities(form.home_assistant.url, form.home_assistant.token)} />
+          </details>
           <VehicleSection
+            snapshot={snapshot} efficiency={form.smart.charging_efficiency}
+            supply={{
+              voltage: form.site.nominal_voltage_v,
+              phases: form.charger.phases_configured || snapshot?.charger.active_phases || form.charger.default_phases,
+              maxCurrent: form.charger.max_current_a,
+            }}
             vehicles={form.vehicles}
             patchVehicle={patchVehicle}
             setVehicles={setVehicles}

@@ -217,3 +217,45 @@ def test_auto_margin_recovers_when_car_draws_less_than_configured():
     assert simulate(False) == (None, pytest.approx(72.5))
     finish, soc = simulate(True)
     assert finish <= NOW.replace(day=15, minute=25) and soc >= 80
+
+
+def test_weekly_change_is_local_to_one_car_and_date_even_after_restart():
+    from app.core.planner import resolve_active_goal
+
+    cfg = config()
+    cfg.smart.planner_enabled = False
+    cfg.site.timezone = "Europe/Helsinki"
+    cfg.smart.repeating_plans = [RepeatingPlan.model_validate({
+        "id": "work", "departure_time": "09:00", "changes": [{
+            "vehicle_id": cfg.smart.active_vehicle_id, "day": "2026-12-14",
+            "departure_time": "10:00", "target_type": "soc", "target_value": 90,
+        }],
+    })]
+    cfg = AppSettings.model_validate_json(cfg.model_dump_json())
+    for now in [NOW, NOW + timedelta(minutes=90)]:
+        goal = resolve_active_goal(now, cfg)
+        assert goal.target_value == 90
+        assert goal.departure_utc == NOW + timedelta(hours=2)
+    assert plan(cfg).routine_changed
+    assert plan(cfg, soc=None).source_plan_id == "work"
+    assert resolve_active_goal(NOW + timedelta(hours=2), cfg).target_value == 80
+    cfg.smart.active_vehicle_id = "another"
+    assert resolve_active_goal(NOW, cfg).departure_utc == NOW + timedelta(hours=1)
+
+
+def test_earlier_change_suppresses_original_but_keeps_independent_one_time_plan():
+    from app.core.planner import resolve_active_goal
+
+    cfg = config()
+    cfg.smart.repeating_plans = [RepeatingPlan.model_validate({
+        "id": "work", "departure_time": "08:00", "changes": [{
+            "vehicle_id": cfg.smart.active_vehicle_id, "day": "2026-12-14",
+            "departure_time": "07:00", "target_type": "kwh", "target_value": 12,
+        }],
+    })]
+    assert resolve_active_goal(NOW, cfg).target_type == PlannerTargetType.KWH
+    cfg = AppSettings.model_validate_json(cfg.model_dump_json())
+    assert resolve_active_goal(NOW + timedelta(hours=1), cfg).source_plan_id is None
+    tomorrow = resolve_active_goal(NOW + timedelta(hours=3), cfg)
+    assert tomorrow.departure_utc == NOW + timedelta(hours=26)
+    assert tomorrow.target_value == 80

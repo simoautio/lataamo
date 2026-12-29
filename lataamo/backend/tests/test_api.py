@@ -60,6 +60,11 @@ def test_api_status_mode_planner_and_sessions(tmp_path, monkeypatch) -> None:
         ).json()
         assert plan_status["plan"] is not None
         assert plan_status["plan"]["slots_required"] > 0
+        summary = client.get("/api/home-assistant").json()["plan"]
+        assert summary["target_type"] == "kwh" and summary["target_value"] == 20
+        assert summary["departure_at"] == plan_status["plan"]["departure_at"]
+        assert not summary["routine"] and summary["simulated"]
+        assert "energy_by_slot" not in summary and "history" not in summary
 
         # Prices endpoint returns slots
         prices = client.get("/api/prices").json()
@@ -210,6 +215,9 @@ def test_health_reports_a_stalled_control_loop(tmp_path, monkeypatch, supervisor
         old = controller.last_snapshot.timestamp - timedelta(minutes=5)
         controller._last_snapshot = controller.last_snapshot.model_copy(update={"timestamp": old})
         assert client.get("/api/health").status_code == 503
+        if not supervisor:
+            summary = client.get("/api/home-assistant").json()["plan"]
+            assert summary["stale"] and not summary["on_track"]
 
 
 async def test_savings_periods_and_lifetime_totals() -> None:
@@ -568,3 +576,68 @@ def test_ha_selector_settings_and_access(tmp_path, monkeypatch):
         assert saved["smart"]["active_mode"] == "off" and saved["smart"]["require_approval"]
         ch.update(ha_switch_entity="input_select.helper")
         assert client.put("/api/settings", json=settings).status_code == 409
+
+def test_replacement_must_still_be_in_the_future_when_saved(tmp_path, monkeypatch):
+    from datetime import timedelta
+
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+        controller = app.state.controller
+        controller.settings.site.timezone = "UTC"
+        now = datetime.now(UTC).replace(hour=6, minute=0, second=0, microsecond=0)
+        monkeypatch.setattr(controller.clock, "now", lambda: now)
+        change = {"day": now.date().isoformat(), "vehicle_id": "default-ev", "departure_time": "06:01",
+                  "target_type": "soc", "target_value": 90}
+        rule = {"id": "work", "weekdays": list(range(7)), "departure_time": "08:00", "changes": [change]}
+        assert client.post("/api/planner", json={"repeating_plans": [rule]}).status_code == 200
+        now += timedelta(minutes=3)
+        # Keeping an expired replacement prevents the old 08:00 occurrence from firing.
+        assert client.post("/api/planner", json={"repeating_plans": [rule]}).status_code == 200
+        change["departure_time"] = "06:02"
+        assert client.post("/api/planner", json={"repeating_plans": [rule]}).status_code == 422
+        assert controller.settings.smart.repeating_plans[0].changes[0].departure_time == "06:01"
+
+
+def test_readiness_uses_actual_charging_state_and_limits(tmp_path, monkeypatch):
+    from app.core.diagnostics import plan_on_track
+    from app.core.models import ControlState
+
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+        client.post("/api/planner", json={"planner_enabled": True, "planner_target_type": "kwh",
+                                          "planner_target_value": 20, "planner_departure_time": "07:00"})
+        controller = app.state.controller
+        snap = controller.last_snapshot.model_copy(deep=True)
+        cfg = controller.settings.model_copy(deep=True)
+        assert not snap.plan_on_track
+        assert not client.get("/api/home-assistant").json()["plan"]["on_track"]
+        snap.charger.protocol_version = "ocpp1.6"
+        cfg.charger.driver = ChargerDriverType.OCPP
+        snap.charger.vehicle_plugged = True
+        snap.charger.connected = snap.charger.status_known = True
+        snap.charger.power_w = 7400
+        snap.control_state = ControlState.CHARGING
+        snap.reason_code = "charging_plan_slot"
+        snap.alerts = []
+        snap.plan.deadline_warning = False
+        snap.plan.estimated_finish_at = snap.plan.departure_at
+        snap.plan.grid_kwh = 20
+        cfg.smart.limit_energy_kwh = 0
+        assert plan_on_track(snap, cfg)
+        snap.charger.power_w = 0
+        assert not plan_on_track(snap, cfg)
+        snap.control_state = ControlState.CONNECTED_STANDBY
+        snap.reason_code = "standby_smart_plan"
+        assert plan_on_track(snap, cfg)
+        snap.access = "pending"
+        assert not plan_on_track(snap, cfg)
+        snap.access = "open"
+        snap.telemetry.vehicle_soc_pct = None
+        cfg.smart.limit_energy_kwh = 5
+        assert not plan_on_track(snap, cfg)
+        snap.control_state = ControlState.VEHICLE_FULL
+        assert not plan_on_track(snap, cfg)

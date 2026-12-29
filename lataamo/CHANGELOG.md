@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.33.0
+- The dashboard puts the next target, planning power, timing and cost together. **Off**, **Smart** and **Now** are the main choices. Open **More charging modes** for **Timer** and **Solar**.
+- Choose a percentage preset or enter your own target and departure. New plans suggest kWh when the battery level is unavailable. Open **More options** for strategy comparisons, preconditioning and the departure buffer.
+- Set up **Settings → Charging routines** for weekdays or weekends. Choose **Edit next departure** to change the time or target for one car on one date. The usual routine resumes automatically. Other plans still apply, with the earliest departure taking priority.
+- Search settings to jump directly to a control. Under **Cars**, **Automatic optimization** groups three learning options. You can still change them separately. Existing settings, current limits and manual planning power are preserved.
+- The Home Assistant card shows the actual departure, including weekly changes. The card and dashboard check charging conditions before showing that the car is on track.
+- Update both the Lataamo app and the Home Assistant integration to 0.33.0, restart Home Assistant Core and reload the dashboard.
+
 ## 0.32.1
 - The Home Assistant dashboard card and its editor now follow the language saved in Lataamo. Existing cards pick up the change automatically. If the language is unavailable, the card follows Home Assistant.
 - Under **Card language**, choose **Suomi**, **English** or each user's Home Assistant language for an individual card. In YAML, use `language: fi`, `en`, `ha` or `auto` (default).

@@ -13,7 +13,12 @@ from pydantic import ValidationError
 
 from app.core.clock import Clock, SystemClock
 from app.core.current_learning import CurrentLearning
-from app.core.diagnostics import active_alerts, departure_risk, load_management_hint
+from app.core.diagnostics import (
+    active_alerts,
+    departure_risk,
+    load_management_hint,
+    plan_on_track,
+)
 from app.core.energy_accounting import (
     attribute_energy_sample,
     compute_immediate_baseline_cost,
@@ -694,12 +699,24 @@ class ChargingController:
                 updated.smart.planner_departure_margin_min = departure_margin_min
             if auto_margin is not None:
                 updated.smart.planner_auto_margin = auto_margin
-            if repeating_plans is not None:
-                updated.smart.repeating_plans = repeating_plans
             if solar_forecast_enabled is not None:
                 updated.smart.solar_forecast_enabled = solar_forecast_enabled
             if expected_revision and expected_revision != self.settings_revision:
                 raise HTTPException(409, "Settings changed")
+            if repeating_plans is not None:
+                # A preview can expire while the form is open. Retain previously
+                # saved changes, which still suppress the original local departure.
+                now = self.clock.now()
+                existing = {rp.id: rp.changes for rp in updated.smart.repeating_plans}
+                for rp in repeating_plans:
+                    for change in rp.changes:
+                        if change in existing.get(rp.id, []):
+                            continue
+                        stamp = f"{change.day.isoformat()}T{change.departure_time}"
+                        departure = resolve_departure_time(stamp, now, updated.site.timezone)
+                        if not now < departure <= now + timedelta(days=8):
+                            raise HTTPException(422, "Choose a future departure in the next eight days")
+                updated.smart.repeating_plans = repeating_plans
             if activate_smart:
                 if updated.smart.planner_enabled:
                     self._validate_goal(updated)
@@ -1541,6 +1558,7 @@ class ChargingController:
             await self.current_learning.observe(snapshot, self.settings)
             snapshot.current_estimate = self.current_learning.estimate(self.settings, phases)
             snapshot.alerts = active_alerts(snapshot, self.settings, previous)
+            snapshot.plan_on_track = plan_on_track(snapshot, self.settings)
             self._notify_risk(snapshot)
             before = {a.code: a for a in previous.alerts} if previous else {}
             after = {a.code: a for a in snapshot.alerts}

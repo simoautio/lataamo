@@ -36,7 +36,16 @@ export interface VehicleProfile {
   max_current_a: number | null;
 }
 
+export interface RoutineChange {
+  vehicle_id: string;
+  day: string;
+  departure_time: string;
+  target_type: PlannerTargetType;
+  target_value: number;
+}
+
 export interface RepeatingPlan {
+  changes?: RoutineChange[];
   auto_margin?: boolean;
   vehicle_id?: string | null;
   id: string;
@@ -197,6 +206,7 @@ export interface ChargePlan {
   generated_at: string;
   departure_at: string | null;
   source_plan_id: string | null;
+  routine_changed?: boolean;
   strategy: PlanStrategy;
   target_type: PlannerTargetType;
   target_value: number;
@@ -340,6 +350,7 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
 export type TemporaryAction = "charge_30" | "charge_60" | "pause_30" | "cancel";
 
 export interface LiveSnapshot {
+  plan_on_track?: boolean;
   current_estimate?: CurrentEstimate | null;
   load_management?: {
     source: "ocpp" | "offer" | "phases";

@@ -157,8 +157,40 @@ async def home_assistant(request: Request) -> dict:
     entities["charging_access"] = {"platform": "lock", "name": "Charging access"}
     state = build_state_payload(snapshot, settings)
     state["charging_access"] = snapshot.access
+    # Keep HA recorder attributes small and stable. Never include the slot
+    # maps, measurement history or the timestamp of every controller tick.
+    plan = snapshot.plan
+    age = (request.app.state.controller.clock.now() - snapshot.timestamp).total_seconds()
+    stale = age > max(30, 3 * settings.control.tick_interval_s)
+    summary = {
+        "stale": stale,
+        "on_track": snapshot.plan_on_track and not stale,
+        "time_zone": settings.site.timezone,
+        "simulated": snapshot.charger.protocol_version == "mock",
+        "shadow": snapshot.shadow_mode,
+        "guest": settings.smart.active_vehicle_id == "guest",
+        "has_grid_meter": bool(settings.home_assistant.grid_entities),
+        "meter_stale": snapshot.charger.meter_stale,
+        "limited": bool(snapshot.load_management),
+        "reason": snapshot.reason_code,
+    }
+    if plan and plan.departure_at:
+        summary.update(plan.model_dump(mode="json", include={
+            "departure_at", "estimated_finish_at", "target_type", "target_value",
+            "routine_changed", "deadline_warning", "strategy", "configured_power_kw",
+        }))
+        car_limit = snapshot.telemetry.vehicle_target_soc_pct
+        summary.update(
+            routine=bool(plan.source_plan_id),
+            estimated_cost=round(plan.estimated_cost, 2),
+            estimated_savings=round(plan.estimated_savings, 2),
+            schedule_risk=bool(snapshot.power_estimate and snapshot.power_estimate.schedule_risk),
+            limit_conflict=plan.target_type == PlannerTargetType.SOC and car_limit is not None
+            and car_limit < plan.target_value,
+            slowed=plan.recent_power_kw is not None,
+        )
     return {"version": request.app.version, "language": settings.site.language,
-            "entities": entities, "state": state,
+            "entities": entities, "state": state, "plan": summary,
             "connection_id": snapshot.connection_id}
 
 

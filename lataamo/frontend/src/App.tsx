@@ -26,8 +26,6 @@ import { LoadpointCard } from "./components/LoadpointCard";
 import { AlertBanner } from "./components/Diagnostics";
 import { useFaultNotifications } from "./api/useFaultNotifications";
 import { BatteryModal } from "./components/modals/BatteryModal";
-import { ChargingPlanModal } from "./components/modals/ChargingPlanModal";
-import { GuestPlanModal } from "./components/modals/GuestPlanModal";
 import { EnergyModal } from "./components/modals/EnergyModal";
 import { ForecastModal } from "./components/modals/ForecastModal";
 import { ModalShell } from "./components/modals/ModalShell";
@@ -37,12 +35,14 @@ import type { Lang } from "./i18n/translations";
 import type { AppSettings, PricesResponse, ThemeMode } from "./types/api";
 
 const SessionHistory = lazy(() => import("./components/SessionHistory").then(m => ({ default: m.SessionHistory })));
+const ChargingPlanModal = lazy(() => import("./components/modals/ChargingPlanModal").then(m => ({ default: m.ChargingPlanModal })));
+const GuestPlanModal = lazy(() => import("./components/modals/GuestPlanModal").then(m => ({ default: m.GuestPlanModal })));
 const EventsModal = lazy(() => import("./components/modals/EventsModal").then(m => ({ default: m.EventsModal })));
 const SetupWizard = lazy(() => import("./components/SetupWizard").then(m => ({ default: m.SetupWizard })));
 const SettingsView = lazy(() => import("./components/SettingsView").then(m => ({ default: m.SettingsView })));
 
 type Page = "dashboard" | "sessions" | "settings";
-type ActiveModal = "view" | "more" | "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
+type ActiveModal = "view" | "more" | "routines" | "plan" | "energy" | "forecast" | "savings" | "battery" | "events" | null;
 
 export default function App() {
   const { lang, setLang, t } = useI18n();
@@ -69,6 +69,7 @@ export default function App() {
       return false;
     }
   });
+  const [settingsReload, setSettingsReload] = useState(0);
   const [modal, setModal] = useState<ActiveModal>(null);
   const [prices, setPrices] = useState<PricesResponse | null>(null);
   const [settings, setSettings] = useState<AppSettings | null>(null);
@@ -432,6 +433,8 @@ export default function App() {
         {admin && page === "settings" && (
           <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
             <SettingsView
+              key={settingsReload}
+              onRoutines={() => setModal("routines")}
               snapshot={stale ? null : snapshot}
               timeZone={settings?.site.timezone}
               onSettingsSaved={onSettingsSaved}
@@ -486,23 +489,31 @@ export default function App() {
           <div className="grid gap-2">{actions}</div>
         </ModalShell>
       )}
-      {modal === "plan" && settings && snapshot?.active_vehicle?.id === "guest" && (
-        <GuestPlanModal
-          settings={settings}
-          needsActivation={snapshot?.mode !== "smart"}
-          prices={prices}
-          onClose={() => setModal(null)}
-          onSaved={setSnapshot}
-        />
-      )}
-      {modal === "plan" && settings && snapshot?.active_vehicle?.id !== "guest" && (
-        <ChargingPlanModal
-          settings={settings}
-          needsActivation={snapshot?.mode !== "smart"}
-          prices={prices}
-          onClose={() => setModal(null)}
-          onSaved={setSnapshot}
-        />
+      {(modal === "plan" || modal === "routines") && settings && (
+        <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
+          {snapshot?.active_vehicle?.id === "guest" ? (
+            <GuestPlanModal
+              settings={settings}
+              needsActivation={snapshot.mode !== "smart"}
+              prices={prices}
+              onClose={() => setModal(null)}
+              onSaved={setSnapshot}
+            />
+          ) : (
+            <ChargingPlanModal
+              startRoutines={modal === "routines"}
+              snapshot={snapshot}
+              settings={settings}
+              needsActivation={snapshot?.mode !== "smart"}
+              prices={prices}
+              onClose={() => setModal(null)}
+              onSaved={next => {
+                setSnapshot(next);
+                if (modal === "routines") setSettingsReload(version => version + 1);
+              }}
+            />
+          )}
+        </Suspense>
       )}
       {modal === "energy" && snapshot && (
         <EnergyModal

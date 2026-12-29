@@ -17,6 +17,18 @@ try {
     vehicle: { ...vehicle, predict_charging_power: true }, entities: [], onChange() {},
   }));
   assert.match(learning, /does not affect scheduling/);
+  assert.match(learning, /Automatic optimization.*Partially enabled/);
+  const automatic = renderToStaticMarkup(createElement(VehicleFields, {
+    vehicle: { ...vehicle, learn_max_current: true, capacity_kwh:60, planning_power_kw:6 },
+    snapshot:{active_vehicle:vehicle, current_estimate:{peak_kw:7.5,history:[]}},
+    efficiency:0.9, supply:{voltage:230, phases:3, maxCurrent:13}, entities:[], onChange(){},
+  }));
+  assert.match(automatic, /7.5 kW.*Manual.*6 kW.*20–80%.*6 h 40 min/);
+  const singlePhase = renderToStaticMarkup(createElement(VehicleFields, {
+    vehicle: { ...vehicle, capacity_kwh:60, planning_power_kw:11 },
+    efficiency:0.9, supply:{voltage:230, phases:1, maxCurrent:16}, entities:[], onChange(){},
+  }));
+  assert.match(singlePhase, /20–80%.*10 h 52 min/);
   const sensors = [
     ["sensor.battery", "battery_soc"],
     ["number.target", "vehicle_target_soc"],

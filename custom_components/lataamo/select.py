@@ -10,6 +10,9 @@ class Select(LataamoEntity, SelectEntity):
         language = self.coordinator.data.get("language")
         if self.key == "mode" and language in ("fi", "en"):
             attrs["lataamo_language"] = language
+        plan = self.coordinator.data.get("plan")
+        if self.key == "mode" and isinstance(plan, dict):
+            attrs["lataamo_plan"] = plan
         return attrs
 
     @property

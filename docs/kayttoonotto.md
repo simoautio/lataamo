@@ -34,7 +34,23 @@ Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaa
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
 
+## Tavallinen lataus ja poikkeava lähtö
+
+Valitse **Älykäs** ja avaa **Aseta tavoite**. Valitse esimerkiksi **80 %** ja lähtöaika. Jos auton varaustietoa ei ole, Lataamo ehdottaa uuteen suunnitelmaan energiamäärää kilowattitunteina. Tarkista latausaika, valmistumisarvio ja hinta. Kohdassa **Lisävalinnat** voit vertailla ajoituksia, valita pelivaran tai säätää esilämmitystä. **Tallenna ja ota käyttöön** kytkee älylatauksen päälle. **Tallenna luonnos** poistaa kertalähdön käytöstä.
+
+Jos lähdet arkisin klo 7, avaa **Asetukset → Latausrutiinit**, lisää toistuva suunnitelma ja valitse **Arkipäivät**. Valitse auto, aika ja tavoite. Tallenna ja käytä **Älykäs**-tilaa. Kun haluat poiketa viikkoajasta, toimi näin.
+
+1. Paina kojelaudalla **Muuta seuraavaa lähtöä**. Tarkista auto ja päivä.
+2. Valitse esimerkiksi **90 %** ja klo **8.15**. Paina **Muuta vain tämä lähtö**. Aiempi viikkoaika jää kyseiseltä autolta väliin samana päivänä.
+3. Voit perua muutoksen kohdasta **Palauta viikkoaika**. Seuraavana päivänä tavallinen rutiini jatkuu automaattisesti.
+
+Muut rutiinit ja erilliset kertalähdöt pysyvät voimassa. Aikaisin soveltuva lähtö on etusijalla. Käytä erillistä kertalähtöä lisämatkaan toisena päivänä. Vierasautolle valitaan edelleen tunnit.
+
+**Muut lataustavat** sisältää ajastuksen ja aurinkolatauksen. Avaa **Latauksen lisätiedot** tarkistaaksesi esimerkiksi virrat ja latausrajan. Asetusten haku sanalla *maksimivirta* vie suoraan joko laturin tai auton virtarajaan. Auton **Automaattinen optimointi** yhdistää maksimivirran ja hyötysuhteen oppimisen sekä lataustehoennusteen. Voit valita toiminnot myös yksitellen kohdasta **Optimoinnin asetukset**. Lataustehon tilapäinen korjaus toimii valinnoista riippumatta.
+
 ## Lataamo-kortin kieli Home Assistantissa
+
+Päivitetty integraatio näyttää kortissa seuraavan tavoitteen, lähdön ja mahdolliset varoitukset. Viikkorutiinin aikana **Säädöt**-kohdan kertalähtö koskee erillistä suunnitelmaa. Muuta viikkoaikaa tai yksittäistä rutiinin lähtöä Lataamossa.
 
 Kortti seuraa oletuksena Lataamon asetuksiin tallennettua kieltä. Jos haluat kortin aina suomeksi, avaa kortin muokkaus ja valitse **Kortin kieli → Suomi** (englanniksi **Card language → Suomi**). Valinta koskee vain tätä korttia. YAML-määrityksessä sama valinta on `language: fi`.
 
@@ -46,7 +62,7 @@ Lataamo lukee laturin tilan suoraan paikallisesta OCPP-yhteydestä. Home Assista
 
 Vertaa pyydettyä, tarjottua ja toteutunutta virtaa. Esimerkiksi 13 A:n pyynnön jälkeen laturi voi tarjota 8 A ja auto ottaa 8 A. Jos laturi ei ilmoita tarjottua virtaa, diagnostiikassa näkyy viiva. Lataamo näyttää Power Boostin tai Power Sharingin nimeltä vain tunnistaessaan syyn laturin OCPP-viestistä.
 
-Kolmivaihelatauksen lisätiedot saat kohdasta **Asetukset → Verkkomittari → Kuormanhallinta ja Power Boost**.
+Kolmivaihelatauksen lisätiedot saat kohdasta **Asetukset → Kodin energia → Verkkomittari → Kuormanhallinta ja Power Boost**.
 
 1. Valitse Home Assistantista talon päämittarin kolme eri vaihevirta-anturia L1, L2 ja L3 (A tai mA). Lukemiin pitää sisältyä auton kulutus.
 2. Kopioi kuormanhallinnassa jo käytössä oleva vaihekohtainen virtaraja ja tallenna asetukset. Arvo 0 poistaa vertailun käytöstä.
@@ -66,7 +82,7 @@ Lataamo aloittaa arvion enintään 30 minuuttia vanhasta lukemasta ja lopettaa s
 
 ## Kun latausteho jää suunniteltua pienemmäksi
 
-Avaa **Asetukset → Autot** ja valitse autolle **Opi enimmäislatausvirta**. Jätä **Suunnitteluteho (kW)** arvoon **0** ja tallenna. Oppiminen on oletuksena pois päältä. Ilman opittua arvoa Lataamo laskee tehon vaiheista, jännitteestä ja auton sekä laturin virtarajoista. Kolmella vaiheella, 230 voltilla ja 13 ampeerilla tulos on 8,97 kW.
+Avaa **Asetukset → Autot → Optimoinnin asetukset** ja valitse autolle **Opi enimmäislatausvirta**. Jätä **Suunnitteluteho (kW)** arvoon **0** ja tallenna. Oppiminen on oletuksena pois päältä. Ilman opittua arvoa Lataamo laskee tehon vaiheista, jännitteestä ja auton sekä laturin virtarajoista. Kolmella vaiheella, 230 voltilla ja 13 ampeerilla tulos on 8,97 kW.
 
 Kojelaudalla **Tavoite**-rivin alla näkyy ensin oppimisen eteneminen ja sitten **Arvioitu maksimiteho**. Avaa rivi nähdäksesi mittaushistorian. Jos auto ottaa toistuvasti 11 A ja mittari näyttää 7,5 kW, Lataamo varaa aikaa 7,5 kW:n mukaan. Se voi edelleen pyytää 13 A ja havaita tehon nousun.
 
@@ -88,7 +104,7 @@ Kun tällä tahdilla jäisi enintään 30 minuuttia ylimääräistä aikaa ennen
 
 ## Puuttuvien hintojen käsittely
 
-Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkön hinta → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.
+Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkösopimus → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.
 
 | Valinta | Milloin sitä kannattaa käyttää? |
 | --- | --- |
@@ -106,7 +122,7 @@ Kaavion viivoitetut pylväät ovat arvioita. Katkoviiva erottaa ne vahvistetuist
 
 Valitse yläpalkin teemavalikosta **Automaattinen**. Puhelimessa valinta löytyy kohdasta **Lisää → Teema**. Lataamo seuraa Home Assistantin vaaleaa tai tummaa tilaa heti. Erillisessä asennuksessa tai jos upotus ei välitä väritilaa, Lataamo seuraa selaimen asetusta.
 
-Voit myös valita tähän selaimeen **Vaalea** tai **Tumma**. Ylläpitäjä voi asettaa yhteisen oletuksen kohdassa **Asetukset → Yleiset → Oletusteema**. Valitse teemavalikosta oletukseksi merkitty vaihtoehto, kun haluat palata yhteiseen asetukseen.
+Voit myös valita tähän selaimeen **Vaalea** tai **Tumma**. Ylläpitäjä voi asettaa yhteisen oletuksen kohdassa **Asetukset → Ulkoasu → Oletusteema**. Valitse teemavalikosta oletukseksi merkitty vaihtoehto, kun haluat palata yhteiseen asetukseen.
 
 ## Kojelaudan muokkaaminen
 

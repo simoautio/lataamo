@@ -125,6 +125,12 @@ export function formatStatusReason(
     const next = p.next_start || snapshot.plan?.next_planned_start;
     if (!next) return lang === "fi" ? "Odotetaan latausjaksoa" : "Waiting for a charging slot";
     const start = formatTime(String(next), locale, timeZone, { weekday: "short", hour: "2-digit", minute: "2-digit" });
+    const plan = snapshot.plan;
+    if (plan?.strategy === "cheapest" && plan.estimated_savings > 0.005 &&
+        !plan.deadline_warning && !plan.is_current_slot_planned) {
+      return lang === "fi" ? `Odotetaan edullisempaa latausaikaa. Lataus alkaa ${start}`
+        : `Waiting for a cheaper slot. Charging starts ${start}`;
+    }
     return lang === "fi" ? `Seuraava latausjakso alkaa ${start}` : `Next charging slot starts ${start}`;
   }
   if (code === "command_failed") return lang === "fi" ? "Laturi ei vahvistanut komentoa" : snapshot.reason;

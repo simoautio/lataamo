@@ -12,7 +12,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.clock import Clock, SystemClock
-from app.core.diagnostics import active_alerts, departure_risk
+from app.core.diagnostics import active_alerts, departure_risk, load_management_hint
 from app.core.energy_accounting import (
     attribute_energy_sample,
     compute_immediate_baseline_cost,
@@ -1167,8 +1167,10 @@ class ChargingController:
             "departure_off": ("Ota älylataus käyttöön.", "Enable Smart charging."),
             "departure_unplugged": ("Kytke auto laturiin.", "Plug in the vehicle."),
             "departure_limit": ("Tarkista auton latausraja.", "Check the car's charge limit."),
-            "charger_waiting": ("Auto ei ota virtaa. Tarkista auton ajastus.",
-                                "No power draw. Check the car's timer."),
+            "charger_waiting": ("Virtaa ei kulje. Tarkista laturin tila ja auton ajastus.",
+                                "No power draw. Check the charger status and car timer."),
+            "departure_load": ("Lataus voi myöhästyä. Tarkista talon kuorma ja laturin tila.",
+                               "Charging may finish late. Check house load and charger status."),
             "departure_power": ("Latausteho ei ehkä riitä. Aloita aikaisemmin.",
                                 "Charging may be too slow. Start earlier."),
             "deadline_warning": ("Tarkista lataussuunnitelma.", "Check the charging plan."),
@@ -1516,6 +1518,7 @@ class ChargingController:
                     }[snapshot.access],
                     metadata={},
                 )
+            snapshot.load_management = load_management_hint(snapshot, self.settings, previous, self.effective_efficiency)
             snapshot.alerts = active_alerts(snapshot, self.settings, previous)
             self._notify_risk(snapshot)
             before = {a.code: a for a in previous.alerts} if previous else {}

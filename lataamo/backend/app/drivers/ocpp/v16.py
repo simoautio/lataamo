@@ -5,6 +5,7 @@ from ocpp.routing import on
 from ocpp.v16 import ChargePoint, call, call_result
 
 from app.core.models import ChargerHardwareStatus as Status
+from app.core.models import PauseReason
 from app.drivers.ocpp.common import Station
 
 
@@ -36,6 +37,13 @@ class WallboxOcpp16Handler(Station, ChargePoint):
             if error_code != "NoError"
             else f"{status} (c{connector_id})"
         )
+        reason = None
+        if connector_id == 1 and status == "SuspendedEVSE":
+            # Keep only recognized labels. Free-form vendor text may contain private data.
+            reason = (PauseReason.OTHER if error_code != "NoError" else
+                      PauseReason.parse(kwargs.get("info")) or PauseReason.parse(kwargs.get("vendor_error_code")))
+            if reason:
+                summary += f" · {reason.value}"
         self.touch("StatusNotification", summary)
         if connector_id == 1:
             self.status_event = dict(status=status, at=self.status_event["at"])
@@ -82,6 +90,7 @@ class WallboxOcpp16Handler(Station, ChargePoint):
                     self.set_status(Status.SUSPENDED_EVSE)
                 else:
                     self.set_status(Status(status))
+                    self.state.pause_reason = reason
         return call_result.StatusNotification()
 
     @on("StartTransaction")

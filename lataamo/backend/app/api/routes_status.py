@@ -340,6 +340,7 @@ async def diagnostics_report(request: Request) -> dict:
             f" · target {snap.target_current_a} A · plugged: {plugged}"
             f" · charger status: {status}"
         )
+        offer = charger.reported_offer_a if settings.charger.driver == "ocpp" else charger.offered_current_a
         lines += [
             "", "== Charging diagnostics ==",
             f"Current range: {min_a}–{max_a} A · charger {settings.charger.min_current_a}–{settings.charger.max_current_a} A"
@@ -347,10 +348,21 @@ async def diagnostics_report(request: Request) -> dict:
             f"Connected: {charger.connected} · last heartbeat: {charger.last_heartbeat_at}"
             f" · last meter: {charger.last_meter_at}",
             f"Current (A): requested {charger.requested_current_a} · acknowledged {charger.acknowledged_current_a}"
-            f" · offered {charger.offered_current_a} · measured {charger.measured_current_a}",
+            f" · offered {offer} · measured {charger.measured_current_a}",
             f"Power: {charger.power_w} W · phases: {charger.active_phases}",
             f"Active alerts: {len(snap.alerts)}",
         ]
+        if snap.telemetry.grid_currents_a:
+            lines.append(f"Grid L1/L2/L3 (A): {snap.telemetry.grid_currents_a}"
+                         f" · phase limit (A): {settings.home_assistant.grid_phase_limit_a}")
+        if hint := snap.load_management:
+            if hint.reason:
+                lines.append(f"Reported load management: {hint.reason.value} · source {hint.source}")
+            elif hint.source == "offer":
+                lines.append("OCPP current offer below request · cause unknown")
+            else:
+                lines.append(f"Possible load management on L{hint.phase} · margin {hint.headroom_a} A"
+                             f" · since {hint.since.isoformat()}")
         if snap.plan:
             plan = snap.plan
             lines.append(

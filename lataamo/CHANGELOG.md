@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.30.0
+- The dashboard distinguishes pauses reported by the car and the charger over local OCPP. No Wallbox cloud integration is required.
+- Diagnostics separate requested, acknowledged, offered and measured current. A reported 0 A stays visible even when the charger accepted a higher limit. A dash means the offer is unknown.
+- Open **Settings → Grid meter → Load management and Power Boost** to select optional L1–L3 current sensors from the house meter and enter the existing per-phase limit. This comparison does not change charger settings or current limits.
+- Lataamo marks possible load management based on phase readings. It names Power Boost or Power Sharing only when the OCPP report explicitly identifies the cause.
+- During reduced charging, the dashboard estimates the time remaining at the current power and warns if a sustained restriction puts the departure target at risk.
+
 ## 0.29.0
 - Lataamo estimates battery level between vehicle updates using energy delivered by the charger and charging efficiency. Check the usable battery capacity in **Settings → Vehicles**.
 - Once the estimate reaches the minimum charge, Smart returns to normal scheduling. Percentage-based plans and remaining time also use the estimate.

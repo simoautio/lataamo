@@ -10,8 +10,80 @@ from app.core.models import (
     ChargerHardwareStatus,
     ControlState,
     LiveSnapshot,
+    LoadManagementHint,
+    PauseReason,
     PlannerTargetType,
 )
+
+
+def load_management_hint(
+    snap: LiveSnapshot, settings: AppSettings, previous: LiveSnapshot | None, efficiency: float,
+) -> LoadManagementHint | None:
+    """Explain local OCPP limits and optional grid measurements. Never set charger limits here."""
+    t, car = snap.telemetry, snap.charger
+    target, actual = snap.target_current_a, car.measured_current_a
+    if (
+        settings.charger.driver != ChargerDriverType.OCPP or snap.shadow_mode
+        or snap.control_state != ControlState.CHARGING or not car.connected
+        or not car.vehicle_plugged or not car.status_known or car.meter_stale or car.current_mismatch
+        or target <= 0 or target != car.acknowledged_current_a or target != car.requested_current_a
+    ):
+        return None
+
+    waiting = car.status == ChargerHardwareStatus.SUSPENDED_EVSE and car.power_w == 0
+    if waiting and car.pause_reason:
+        if car.pause_reason == PauseReason.OTHER:
+            return None
+        return LoadManagementHint(
+            source="ocpp", reason=car.pause_reason, waiting=True,
+            since=snap.timestamp - timedelta(seconds=car.waiting_for_power_s or 0),
+        )
+
+    if car.last_meter_at is None or actual is None or actual < 0:
+        return None
+    age = (snap.timestamp - car.last_meter_at).total_seconds()
+    if not -5 <= age <= max(30, 3 * settings.charger.ocpp_meter_interval_s):
+        return None
+    if waiting:
+        if actual != 0:
+            return None
+    elif (car.status != ChargerHardwareStatus.CHARGING or car.power_w <= 0
+          or actual <= 0 or target - actual < 1):
+        return None
+
+    # Whole-house measurements include the EV already. Compare the busiest
+    # phase to the configured reference limit without adding the EV twice.
+    limit = settings.home_assistant.grid_phase_limit_a
+    fresh = {s.key for s in t.sensor_health if s.status == "fresh"}
+    currents = [value for value in (t.grid_currents_a or ()) if value is not None]
+    phase = headroom = None
+    if (limit and t.ha_connected and t.grid_power_w >= 0 and len(currents) == 3
+            and car.active_phases == 3 and settings.charger.phases_configured != 1
+            and {"grid_l1", "grid_l2", "grid_l3"} <= fresh):
+        peak = max(currents)
+        margin = max(0, limit - peak)
+        if (margin < settings.charger.min_current_a if waiting else margin <= 1):
+            phase, headroom = currents.index(peak) + 1, round(margin, 2)
+
+    # A reduced offer is evidence of a lower station limit, not of its cause.
+    offer = car.reported_offer_a
+    if phase is None and (waiting or offer is None or not 0 < offer <= target - 1 or actual > offer + 1):
+        return None
+    prior = previous.load_management if previous else None
+    since = snap.timestamp
+    if (prior and prior.waiting == waiting and prior.limit_a == (limit if phase else None)
+            and previous.charger.transaction_id == car.transaction_id
+            and previous.target_current_a == target
+            and timedelta(0) <= snap.timestamp - previous.timestamp <= timedelta(seconds=60)):
+        since = prior.since
+    remaining = None
+    if (not waiting and snap.mode == ChargeMode.SMART and snap.plan
+            and snap.plan.target_kwh_remaining > 0 and not snap.plan.preconditioning_active):
+        remaining = round(snap.plan.target_kwh_remaining * 3_600_000 / (car.power_w * efficiency))
+    return LoadManagementHint(
+        source="phases" if phase else "offer", phase=phase, limit_a=limit if phase else None, headroom_a=headroom,
+        waiting=waiting, since=since, remaining_s=remaining,
+    )
 
 
 def departure_risk(snap: LiveSnapshot) -> str | None:
@@ -35,7 +107,14 @@ def departure_risk(snap: LiveSnapshot) -> str | None:
             and snap.telemetry.vehicle_target_soc_pct is not None
             and snap.telemetry.vehicle_target_soc_pct < plan.target_value):
         return "departure_limit"
-    if snap.target_current_a > 0 and (car.waiting_for_power_s or 0) >= 180 and car.power_w == 0:
+    hint = snap.load_management
+    if hint:
+        if hint.waiting and near and (car.waiting_for_power_s or 0) >= 180:
+            return "departure_load"
+        if (hint.remaining_s and snap.timestamp - hint.since >= timedelta(minutes=3)
+                and snap.timestamp + timedelta(seconds=hint.remaining_s) > (plan.charge_by or plan.departure_at)):
+            return "departure_load"
+    elif snap.target_current_a > 0 and (car.waiting_for_power_s or 0) >= 180 and car.power_w == 0:
         return "charger_waiting"
     if plan.deadline_warning:
         return "deadline_warning"
@@ -62,7 +141,7 @@ def active_alerts(
     if snap.control_state == ControlState.FAULT and snap.reason_code != "sensor_stale":
         add(snap.reason_code, error=True)
     if (
-        not snap.shadow_mode and snap.target_current_a > 0
+        not snap.shadow_mode and not snap.load_management and snap.target_current_a > 0
         and (snap.charger.waiting_for_power_s or 0) >= 180 and snap.charger.power_w == 0
     ):
         add("charger_waiting")

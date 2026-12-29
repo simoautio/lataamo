@@ -215,6 +215,7 @@ class Commands:
             state.requested_phases = phases
             state.acknowledged_current_a = None
         if previous != target or phase_change:
+            state.reported_offer_a = None
             self.reset_wait()
             self.generation += 1
         state.requested_current_a = target

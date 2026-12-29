@@ -322,6 +322,8 @@ class Station:
         self.profile_variants_failed = False
         self._remote_stopped_at = 0.0
         s = self.state
+        s.reported_offer_a = None
+        s.pause_reason = None
         s.transaction_id = row.numeric_id if row.numeric_id is not None else row.tx
         s.meter_start_wh = row.start_wh
         s.meter_total_wh = row.total_wh or 0
@@ -352,7 +354,10 @@ class Station:
 
     def set_status(self, status: Status):
         s = self.state
+        s.pause_reason = None
         if s.status != status:
+            if status != Status.CHARGING:
+                s.reported_offer_a = None
             self.unlock_blocked = False
             # A station may alternate SuspendedEV / SuspendedEVSE after a profile.
             # Do not rearm the retry until actual draw resumes or the target changes.
@@ -557,6 +562,7 @@ class Station:
         if s.meter_start_wh is not None:
             s.energy_session_wh = max(0, round(s.meter_total_wh - s.meter_start_wh, 2))
         if s.meter_stale:
+            s.reported_offer_a = None
             s.power_w = 0
             s.phase_currents_a = None
             s.measured_current_a = None

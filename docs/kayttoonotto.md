@@ -34,6 +34,20 @@ Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaa
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
 
+## Kuormanhallinnan seuranta ilman Wallboxin pilvipalvelua
+
+Lataamo lukee laturin tilan suoraan paikallisesta OCPP-yhteydestä. Home Assistantin Wallbox-integraatiota ei tarvita. Jos laturi keskeyttää virransyötön (`SuspendedEVSE`), näkymässä lukee **Laturi tauolla**. Pelkkä taukotieto ei kerro keskeytyksen syytä.
+
+Vertaa pyydettyä, tarjottua ja toteutunutta virtaa. Esimerkiksi 13 A:n pyynnön jälkeen laturi voi tarjota 8 A ja auto ottaa 8 A. Jos laturi ei ilmoita tarjottua virtaa, diagnostiikassa näkyy viiva. Lataamo näyttää Power Boostin tai Power Sharingin nimeltä vain tunnistaessaan syyn laturin OCPP-viestistä.
+
+Kolmivaihelatauksen lisätiedot saat kohdasta **Asetukset → Verkkomittari → Kuormanhallinta ja Power Boost**.
+
+1. Valitse Home Assistantista talon päämittarin kolme eri vaihevirta-anturia L1, L2 ja L3 (A tai mA). Lukemiin pitää sisältyä auton kulutus.
+2. Kopioi kuormanhallinnassa jo käytössä oleva vaihekohtainen virtaraja ja tallenna asetukset. Arvo 0 poistaa vertailun käytöstä.
+3. Tarkista diagnostiikasta, että kaikki kolme lukemaa ovat tuoreita. Jos esimerkiksi L2 näyttää 23 A ja raja on 25 A, tällä vaiheella on laskennallisesti jäljellä 2 A. Kun laturi samalla odottaa virtaa, Lataamo näyttää kuormanhallinnan mahdollisena syynä.
+
+Seuranta ei muuta laturin asetuksia tai latausvirtaa. Pidä laturin oma kuormanhallinta käytössä. Lataamo näyttää jäljellä olevan ajan nykyisellä teholla ja varoittaa, jos pitkään jatkuva rajoitus uhkaa lähtötavoitetta.
+
 ## Kun auto päivittää varaustasoa harvoin
 
 Tarkista kohdasta **Asetukset → Autot** auton varaustasoanturi ja akun käytettävissä oleva kapasiteetti. Lataamo arvioi varaustasoa automaattisesti latauksen aikana. Se käyttää laturin energiamittaria sekä asetettua tai lataushistoriasta opittua hyötysuhdetta. Jos laturilla on vain tehomittaus, Lataamo laskee energian tuoreista teholukemista lyhyillä mittausväleillä.

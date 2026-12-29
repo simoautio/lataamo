@@ -55,9 +55,13 @@ const messages: Record<string, { en: Message; fi: Message }> = {
     en: ["Plan blocked", "Check the vehicle charge level, target and departure time."],
     fi: ["Suunnitelma estynyt", "Tarkista auton varaustaso, tavoite ja lähtöaika."],
   },
+  departure_load: {
+    fi: ["Lataus voi myöhästyä", "Tarkista talon kuorma ja laturin tila. Aikaa ei ehkä jää tarpeeksi ennen lähtöä."],
+    en: ["Charging may finish late", "Check the house load and charger status. There may be too little time left before departure."],
+  },
   charger_waiting: {
-    fi: ["Lataus ei ole käynnistynyt", "Laturi hyväksyi virtarajan yli kolme minuuttia sitten. Tarkista laturin tila ja auton ajastus."],
-    en: ["Charging has not started", "The charger accepted the limit over three minutes ago. Check the station and vehicle schedule."],
+    fi: ["Lataus odottaa virtaa", "Laturi hyväksyi virtarajan yli kolme minuuttia sitten. Tarkista laturin tila ja auton ajastus."],
+    en: ["Waiting for charging power", "The charger accepted the limit over three minutes ago. Check the station and vehicle schedule."],
   },
   departure_off: {
     en: ["Charging is off", "Switch to Smart to use the saved departure plan."],
@@ -83,6 +87,9 @@ const messages: Record<string, { en: Message; fi: Message }> = {
 
 export const sensorNames: Record<string, [string, string]> = {
   grid: ["Grid power", "Verkkoteho"],
+  grid_l1: ["Grid current L1", "Verkkovirta L1"],
+  grid_l2: ["Grid current L2", "Verkkovirta L2"],
+  grid_l3: ["Grid current L3", "Verkkovirta L3"],
   grid_import: ["Power from grid", "Teho verkosta"],
   grid_export: ["Power to grid", "Teho verkkoon"],
   solar: ["Solar power", "Aurinkoteho"],

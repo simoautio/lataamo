@@ -236,6 +236,13 @@ class OcppChargerDriver(ChargerDriver):
     def get_diagnostics(self) -> dict[str, Any]:
         handler = self._active_handler()
         charger = self._get_settings().charger
+        readings = {}
+        if handler:
+            state = handler.build_charger_state(charger.default_phases)
+            readings = state.model_dump(mode="json", exclude={"reported_offer_a"})
+            # The control loop can use an acknowledged limit as a fallback.
+            # Diagnostics must distinguish a missing offer from an explicit zero.
+            readings["offered_current_a"] = state.reported_offer_a
         return {
             "driver": "ocpp",
             "listening": self._server is not None,
@@ -248,13 +255,7 @@ class OcppChargerDriver(ChargerDriver):
             "protocol_version": None,
             "reconnect_count": max(0, self._connections - 1),
             "last_disconnect": self._last_disconnect,
-            **(
-                handler.build_charger_state(charger.default_phases).model_dump(
-                    mode="json"
-                )
-                if handler
-                else {}
-            ),
+            **readings,
             **(handler.diagnostics() if handler else {}),
             "logs": self._log.to_list(),
         }

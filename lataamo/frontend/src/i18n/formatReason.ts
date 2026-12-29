@@ -1,5 +1,10 @@
 import type { Lang } from "./translations";
-import type { LiveSnapshot, SiteTelemetry } from "../types/api";
+import type { ChargerState, LiveSnapshot, SiteTelemetry } from "../types/api";
+
+export function chargingAmps(charger: ChargerState): number | null {
+  if (charger.meter_stale || !charger.connected) return null;
+  return charger.protocol_version?.startsWith("ocpp") ? charger.measured_current_a : charger.offered_current_a;
+}
 
 export function formatVehicleSoc(telemetry: SiteTelemetry | undefined, locale: string): string {
   const estimate = telemetry?.vehicle_soc_estimated_pct;

@@ -53,7 +53,7 @@ export function PlanPanel({
     ? `${soc ? soc + " → " : ""}${plan.target_value}%`
     : `${plan.target_value} ${plan.target_type === "hours" ? "h" : "kWh"}`;
   const total = plan.grid_kwh + plan.expected_solar_kwh;
-  const canFinish = snapshot.access !== "locked" && snapshot.access !== "pending" && smart && plugged && !snapshot.shadow_mode && !plan.deadline_warning &&
+  const canFinish = !snapshot.load_management && snapshot.access !== "locked" && snapshot.access !== "pending" && smart && plugged && !snapshot.shadow_mode && !plan.deadline_warning &&
     !snapshot.power_estimate?.schedule_risk &&
     snapshot.control_state !== "fault" && snapshot.control_state !== "disconnected";
   const slack = plan.latest_start

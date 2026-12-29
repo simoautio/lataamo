@@ -102,6 +102,7 @@ export interface ActiveAlert {
 export interface SiteTelemetry {
   sensor_health: SensorHealth[];
   timestamp: string;
+  grid_currents_a?: (number | null)[] | null;
   grid_power_w: number;
   grid_import_w: number | null;
   grid_export_w: number | null;
@@ -139,6 +140,7 @@ export interface ChargerState {
   requested_current_a: number | null;
   acknowledged_current_a: number | null;
   measured_current_a: number | null;
+  reported_offer_a?: number | null;
   meter_stale: boolean;
   current_mismatch: boolean;
   serial_number: string | null;
@@ -324,6 +326,16 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
 export type TemporaryAction = "charge_30" | "charge_60" | "pause_30" | "cancel";
 
 export interface LiveSnapshot {
+  load_management?: {
+    source: "ocpp" | "offer" | "phases";
+    reason: "power_boost" | "power_sharing" | null;
+    waiting: boolean;
+    since: string;
+    phase: number | null;
+    limit_a: number | null;
+    headroom_a: number | null;
+    remaining_s: number | null;
+  } | null;
   access: "open" | "locked" | "pending" | "approved";
   connection_id: string | null;
   settings_revision?: string;
@@ -439,6 +451,10 @@ export interface AppSettings {
     url: string;
     token: string;
     grid_power_entity: string;
+    phase_l1_current_entity: string;
+    phase_l2_current_entity: string;
+    phase_l3_current_entity: string;
+    grid_phase_limit_a: number;
     grid_meter_mode: "net" | "split";
     grid_import_entity: string;
     grid_export_entity: string;

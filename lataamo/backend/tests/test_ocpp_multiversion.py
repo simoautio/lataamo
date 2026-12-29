@@ -1433,3 +1433,39 @@ async def test_ocpp16_negotiates_alternative_meter_sets(station, unsupported):
             state = await driver.get_state()
             assert state.measured_current_a == 8 and state.power_w == 1840
             assert state.meter_total_wh == 12800 and state.last_meter_at is not None
+
+
+async def test_pause_reason_requires_explicit_current_connector_report(station):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        async def pause(**extra):
+            await cp.call("StatusNotification", connectorId=1, status="SuspendedEVSE",
+                          errorCode="NoError", **extra)
+            return (await driver.get_state()).pause_reason
+
+        assert await pause() is None
+        assert await pause(info="Waiting in queue by Power Boost") == "power_boost"
+        assert await pause(info="Power Boost disabled") is None
+        assert await pause(vendorErrorCode="185") is None
+        assert await pause(vendorErrorCode="PowerSharing") == "power_sharing"
+        await cp.call("StatusNotification", connectorId=1, status="Charging", errorCode="NoError")
+        assert (await driver.get_state()).pause_reason is None
+
+
+async def test_zero_offer_distinct_from_ack_and_missing_offer(station):
+    driver, _ = station
+    async with connect(driver, "ocpp1.6") as cp:
+        tx = (await cp.call("StartTransaction", connectorId=1, idTag="tag", meterStart=0,
+                            timestamp=stamp()))["transactionId"]
+        await cp.call("StatusNotification", connectorId=1, status="SuspendedEVSE", errorCode="NoError")
+        assert await driver.set_current_limit(13)
+        for i, offer in enumerate([0, 8, None]):
+            sample = [{"value": "0", "measurand": "Current.Import", "unit": "A"}]
+            if offer is not None:
+                sample.append({"value": str(offer), "measurand": "Current.Offered", "unit": "A"})
+            await cp.call("MeterValues", connectorId=1, transactionId=tx,
+                          meterValue=[{"timestamp": stamp(i), "sampledValue": sample}])
+            state = await driver.get_state()
+            assert state.acknowledged_current_a == 13
+            assert state.reported_offer_a == offer
+            assert driver.get_diagnostics()["offered_current_a"] == offer

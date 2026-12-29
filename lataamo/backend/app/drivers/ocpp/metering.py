@@ -47,6 +47,7 @@ def normalize(
     currents = {}
     watts = {}
     registers = {}
+    offers = {}
     amps = power = energy = None
     # Process Outlet (or unset/default) readings last so they win over Inlet/EV readings.
     ordered = sorted(
@@ -77,6 +78,7 @@ def normalize(
             else:
                 energy = value
         elif name == "Current.Offered":
+            offers[phase] = value
             state.offered_current_a = round(value)
         elif name == "Voltage" and value >= 100:
             voltage = value
@@ -102,6 +104,11 @@ def normalize(
         state.phase_currents_a = None
     else:
         return False, energy
+    # Only an explicit offer in the live sample is evidence of a station limit.
+    # Zero is meaningful. Never fill gaps here from a profile acknowledgement.
+    state.reported_offer_a = offers.get("")
+    if state.reported_offer_a is None and len(offers) == 3:
+        state.reported_offer_a = max(offers.values())
     scale = voltage * state.active_phases
     state.measured_current_a = round(amps if amps is not None else power / scale, 2)
     state.power_w = round(power if power is not None else amps * scale, 1)

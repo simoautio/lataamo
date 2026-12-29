@@ -11,7 +11,7 @@ export function setupSteps(includeEnergy: boolean): Step[] {
 
 const keywords = {
   charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow",
-  grid: "teho kuorma anturi sulake import export sensor power",
+  grid: "teho kuormanhallinta anturi sulake verkko vaihevirrat virtaraja import export sensor power boost wallbox phase currents load management L1 L2 L3 ocpp",
   price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin",
   vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range",
   solar: "pv paneelit ylijäämä kotiakku ennuste solar surplus forecast storage battery",
@@ -45,6 +45,15 @@ export function settingsIssue(form: AppSettings, saved: AppSettings, entities: H
   : { tab: Tab; message: string } | null {
   const ha = form.home_assistant;
   if (!validZone(form.site.timezone)) return { tab: "general", message: t.setup.invalidZone };
+  if (ha.grid_phase_limit_a) {
+    const phases = [ha.phase_l1_current_entity, ha.phase_l2_current_entity, ha.phase_l3_current_entity]
+      .map(e => e?.trim());
+    if (ha.grid_phase_limit_a < 0 || ha.grid_phase_limit_a > 1000 || !phases.every(Boolean) || new Set(phases).size !== 3) {
+      return { tab: "grid", message: form.site.language === "fi"
+        ? "Valitse kolme eri vaihevirta-anturia ja tarkista virtaraja. Arvo 0 poistaa seurannan käytöstä."
+        : "Select three distinct phase current sensors and check the limit. Set it to 0 to disable monitoring." };
+    }
+  }
   if (ha.grid_meter_mode === "split" && !validGridPair(ha)) {
     return { tab: "grid", message: gridPairHint(form.site.language === "fi") };
   }

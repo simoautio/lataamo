@@ -15,7 +15,7 @@ const tone = (error: boolean) => error
 
 export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen?: () => void }) {
   const prominent = snapshot.alerts.filter(a =>
-    a.severity === "error" || a.code === "charger_waiting" || a.code === "deadline_warning" ||
+    a.severity === "error" || a.code === "charger_waiting" || a.code === "departure_load" || a.code === "deadline_warning" ||
     (a.code === "price_missing" && snapshot.mode === "smart")
   );
   const first = prominent[0];
@@ -40,6 +40,10 @@ export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen?: () => v
 
 function reading(sensor: SensorHealth, { telemetry: t, charger }: LiveSnapshot) {
   if (sensor.status !== "fresh" && sensor.status !== "stale") return null;
+  if (/^grid_l[123]$/.test(sensor.key)) {
+    const amps = t.grid_currents_a?.[Number(sensor.key.slice(-1)) - 1];
+    return amps == null ? null : amps + " A";
+  }
   const value = {
     grid: t.grid_power_w, grid_import: t.grid_import_w, grid_export: t.grid_export_w,
     solar: t.solar_power_w, vehicle_soc: t.vehicle_soc_pct,
@@ -68,10 +72,11 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
   const online = (ok: boolean) => ok ? (fi ? "Yhdistetty" : "Online") : statuses.offline;
   const powerAvailable = c.connected && !c.meter_stale && (c.protocol_version !== "ha_entity" ||
     t.sensor_health.some(s => s.key === "charger_power" && s.status === "fresh"));
+  const offer = c.protocol_version?.startsWith("ocpp") ? c.reported_offer_a ?? null : c.offered_current_a;
   const currents: [string, number | null][] = [
     [fi ? "Pyydetty" : "Requested", c.requested_current_a],
     [fi ? "Vahvistettu" : "Acknowledged", c.acknowledged_current_a],
-    [fi ? "Tarjottu" : "Offered", c.connected ? c.offered_current_a : null],
+    [fi ? "Tarjottu" : "Offered", c.connected ? offer : null],
     [fi ? "Mitattu" : "Measured", powerAvailable ? c.measured_current_a : null],
   ];
   const minA = settings && Math.max(settings.charger.min_current_a, snapshot.active_vehicle?.min_current_a ?? 0);

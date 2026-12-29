@@ -15,6 +15,8 @@ try {
   assert(validZone("Europe/Helsinki"));
   assert(!validZone("Helsinki/Unknown"));
   assert(matchesSection("charger", "  GO-E  ", fi));
+  assert(matchesSection("grid", "Power Boost", fi));
+  assert(matchesSection("grid", "phase currents", en));
   assert(matchesSection("price", "siirto", fi));
   assert(matchesSection("price", "puuttuvien hintojen", fi));
   assert(matchesSection("price", "forecast prices", en));
@@ -30,6 +32,11 @@ try {
     smart:{shadow_mode:false}, site:{timezone:"Europe/Helsinki"}, vehicles:[], battery:{enabled:false},
   };
   const draft = structuredClone(saved);
+  const phases = structuredClone(saved);
+  phases.home_assistant.grid_phase_limit_a = 25;
+  assert.equal(settingsIssue(phases, saved, [], fi).tab, "grid");
+  Object.assign(phases.home_assistant, {phase_l1_current_entity:"sensor.a", phase_l2_current_entity:"sensor.b", phase_l3_current_entity:"sensor.c"});
+  assert.equal(settingsIssue(phases, saved, [], fi), null);
   assert.equal(settingsIssue(draft, saved, [], fi), null);
   draft.site.timezone = "Bad/Zone";
   assert.equal(settingsIssue(draft, saved, [], fi).tab, "general");

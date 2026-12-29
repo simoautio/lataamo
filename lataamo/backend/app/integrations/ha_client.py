@@ -112,7 +112,7 @@ def _categorize_entity(st: dict[str, Any]) -> list[str]:
 
     if dc == "power" or unit in ("w", "kw", "mw"):
         cats.append("power")
-    if dc == "current" or unit == "a":
+    if dc == "current" or unit in ("a", "ma"):
         cats.append("current")
     if dc == "battery" or (
         unit == "%" and dc == "" and not any(tok in eid for tok in _NON_BATTERY_PCT_TOKENS)
@@ -225,7 +225,7 @@ class HomeAssistantClient:
         ha = cfg.home_assistant
         vehicle = cfg.get_active_vehicle()
         entities = {
-            *ha.grid_entities, ha.solar_power_entity,
+            *ha.grid_entities, *ha.phase_entities, ha.solar_power_entity,
             vehicle.soc_entity or (ha.vehicle_soc_entity if vehicle.id != "guest" else ""),
         }
         if cfg.battery.enabled:
@@ -323,6 +323,7 @@ class HomeAssistantClient:
         bat = settings.battery
         candidates = [
             *ha.grid_entities,
+            *ha.phase_entities,
             ha.solar_power_entity,
             ha.price_entity,
             ha.vehicle_soc_entity,
@@ -816,6 +817,20 @@ class HomeAssistantClient:
             # Preserve the controller's existing fail-safe sentinel and timing.
             return age if value is not None and age is not None else 9999
 
+        # Optional phase sensors are diagnostic only. They never substitute for grid power.
+        currents = []
+        for phase, entity in enumerate(ha.phase_entities, start=1):
+            state = self.get_entity_state(entity) or {}
+            unit = str((state.get("attributes") or {}).get("unit_of_measurement") or "").strip()
+            amps = _parse_float(state.get("state"))
+            if amps is not None and (amps < 0 or unit not in ("A", "mA")):
+                issues[entity] = "negative" if amps < 0 else "unit"
+                amps = None
+            if amps is not None and unit == "mA":
+                amps /= 1000
+            check(f"grid_l{phase}", entity, valid=amps is not None)
+            currents.append(amps)
+
         grid_import_only = False
         if ha.grid_meter_mode == "split":
             import_age = check("grid_import", ha.grid_import_entity, valid=import_w is not None)
@@ -841,6 +856,7 @@ class HomeAssistantClient:
             sensor_health=health,
             timestamp=now_utc,
             grid_power_w=round(grid_w, 1),
+            grid_currents_a=currents or None,
             grid_import_only=grid_import_only,
             grid_import_w=import_w,
             grid_export_w=export_w,

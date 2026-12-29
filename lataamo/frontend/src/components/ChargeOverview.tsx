@@ -1,5 +1,5 @@
 import { useI18n } from "../i18n/I18nContext";
-import { formatPower, formatVehicleSoc } from "../i18n/formatReason";
+import { formatDuration, formatPower, formatVehicleSoc } from "../i18n/formatReason";
 import type { LiveSnapshot } from "../types/api";
 
 export function chargeHeading(s: LiveSnapshot, fi: boolean) {
@@ -10,6 +10,13 @@ export function chargeHeading(s: LiveSnapshot, fi: boolean) {
   if (s.access === "pending" || s.access === "locked") return fi ? "Lukittu" : "Locked";
   if (s.control_state === "disable_pending") return fi ? "Pysähtymässä" : "Stopping";
   if (s.control_state === "charging" && s.charger.power_w > 0) return fi ? "Lataa nyt" : "Charging now";
+  if (s.load_management?.waiting) return fi ? "Odottaa vapaata tehoa" : "Waiting for capacity";
+  if (s.control_state === "charging" && s.charger.status === "SuspendedEVSE") {
+    return fi ? "Laturi tauolla" : "Paused by charger";
+  }
+  if (s.control_state === "charging" && s.charger.status === "SuspendedEV") {
+    return fi ? "Auto tauolla" : "Paused by car";
+  }
   if (s.control_state === "charging" || s.control_state === "enable_pending") return fi ? "Käynnistyy" : "Starting";
   if (s.reason_code === "unplugged") return fi ? "Auto irti" : "Unplugged";
   if (s.temporary?.action === "pause_30") return fi ? "Tauolla" : "Paused";
@@ -38,4 +45,36 @@ export function WallReadings({ snapshot, stale }: { snapshot: LiveSnapshot; stal
       <dd className="mt-2 text-[clamp(1.35rem,4.6vw,4rem)] leading-tight font-semibold tracking-tight tabular-nums">{value}</dd>
     </div>)}
   </dl>;
+}
+
+export function PhaseStatus({ snapshot, fi }: { snapshot: LiveSnapshot; fi: boolean }) {
+  const hint = snapshot.load_management;
+  const c = snapshot.charger;
+  if (!hint && !(c.status === "SuspendedEVSE" && snapshot.control_state === "charging")) return null;
+  if (snapshot.shadow_mode || c.meter_stale) return null;
+  const number = (a: number) => a.toLocaleString(fi ? "fi-FI" : "en-GB", { maximumFractionDigits: 1 });
+  const measured = c.measured_current_a;
+  const offer = c.reported_offer_a;
+  const phase = hint?.phase;
+  const current = phase ? snapshot.telemetry.grid_currents_a?.[phase - 1] : null;
+  return <div className="mt-2 space-y-1 text-xs tabular-nums text-[var(--evcc-muted)]">
+    <p>{fi ? "Pyyntö" : "Requested"} {snapshot.target_current_a} A ·{" "}
+      {offer != null && <>{fi ? "Tarjottu" : "Offered"} {number(offer)} A ·{" "}</>}
+      {fi ? "Toteutunut" : "Actual"}{" "}
+      {measured == null ? "—" : number(measured) + " A"}</p>
+    {hint?.reason && <p>
+      OCPP · {hint.reason === "power_boost" ? "Power Boost" : "Power Sharing"}
+    </p>}
+    {phase && current != null && hint.limit_a != null && <p>
+      L{phase} · {number(current)} / {number(hint.limit_a)} A ·{" "}
+      {fi ? "Kuormanhallinta saattaa rajoittaa latausta" : "Load management may be limiting charging"}
+    </p>}
+    {hint?.source === "offer" && <p>
+      {fi ? "Laturi tarjoaa pyydettyä vähemmän virtaa. Syy ei ole tiedossa."
+        : "The charger is offering less current than requested. The reason is unknown."}
+    </p>}
+    {hint?.remaining_s != null && <p>
+      {fi ? "Nykyisellä teholla jäljellä" : "Remaining at current power"} ~{formatDuration(hint.remaining_s)}
+    </p>}
+  </div>;
 }

@@ -53,6 +53,26 @@ class ChargerHardwareStatus(StrEnum):
     FAULTED = "Faulted"
 
 
+class PauseReason(StrEnum):
+    POWER_BOOST = "power_boost"
+    POWER_SHARING = "power_sharing"
+    OTHER = "other"
+
+    @classmethod
+    def parse(cls, raw: str | None) -> PauseReason | None:
+        # Never treat a generic wait or a vendor-specific number as Power Boost.
+        key = re.sub(r"[ _-]", "", (raw or "").lower())
+        if key in ("waitinginqueuebypowerboost", "waitingforpowerboost", "powerboost"):
+            return cls.POWER_BOOST
+        if key in ("waitinginqueuebypowersharing", "waitingforpowersharing", "powersharing"):
+            return cls.POWER_SHARING
+        if key in ("locked", "locked,carconnected", "paused", "scheduled", "error", "updating",
+                   "waitingforcardemand", "waitinginqueuebyecosmart", "waitingmidfailed",
+                   "waitingmidsafetymarginexceeded"):
+            return cls.OTHER
+        return None
+
+
 class ChargerDriverType(StrEnum):
     MOCK = "mock"
     OCPP = "ocpp"
@@ -188,6 +208,10 @@ class HomeAssistantSettings(BaseModel):
     grid_power_entity: str = ""
     grid_import_entity: str = ""
     grid_export_entity: str = ""
+    phase_l1_current_entity: str = ""
+    phase_l2_current_entity: str = ""
+    phase_l3_current_entity: str = ""
+    grid_phase_limit_a: float = Field(default=0, ge=0, le=1000)
     grid_power_inverted: bool = False
     grid_power_unit: Literal["W", "kW"] = "W"
     solar_power_entity: str = ""
@@ -201,6 +225,13 @@ class HomeAssistantSettings(BaseModel):
     poll_fallback_s: int = Field(default=30, ge=5, le=300)
 
     @property
+    def phase_entities(self) -> tuple[str, ...]:
+        if not self.grid_phase_limit_a:
+            return ()
+        return (self.phase_l1_current_entity.strip(), self.phase_l2_current_entity.strip(),
+                self.phase_l3_current_entity.strip())
+
+    @property
     def grid_entities(self) -> tuple[str, ...]:
         if self.grid_meter_mode == "split":
             return (self.grid_import_entity.strip(), self.grid_export_entity.strip())
@@ -209,6 +240,9 @@ class HomeAssistantSettings(BaseModel):
 
     @model_validator(mode="after")
     def validate_grid_pair(self):
+        phases = self.phase_entities
+        if phases and (not all(phases) or len(set(phases)) != 3):
+            raise ValueError("Select three distinct grid current sensors or set the phase limit to zero")
         if self.grid_meter_mode == "split":
             source, sink = self.grid_entities
             if not source or not sink or source == sink:
@@ -456,6 +490,7 @@ class SiteTelemetry(BaseModel):
     sensor_health: list[SensorHealth] = Field(default_factory=list)
     timestamp: datetime
     grid_power_w: float = 0.0  # > 0 import, < 0 export
+    grid_currents_a: tuple[float | None, float | None, float | None] | None = None
     grid_import_only: bool = False  # Fresh import, no reliable net power for solar control
     grid_import_w: float | None = None
     grid_export_w: float | None = None
@@ -494,6 +529,8 @@ class ChargerState(BaseModel):
     meter_available: bool = True
     meter_total_wh: float = 0.0
     transaction_id: int | str | None = None
+    reported_offer_a: float | None = None
+    pause_reason: PauseReason | None = None
     waiting_for_power_s: int | None = None
     profile_retried: bool = False
     phase_switch_supported: bool | None = None
@@ -663,7 +700,19 @@ class ControlEventRecord(BaseModel):
     metadata: dict[str, Any] = Field(default_factory=dict)
 
 
+class LoadManagementHint(BaseModel):
+    source: Literal["phases", "ocpp", "offer"]
+    reason: PauseReason | None = None
+    phase: int | None = None
+    limit_a: float | None = None
+    headroom_a: float | None = None
+    waiting: bool
+    since: datetime
+    remaining_s: int | None = None
+
+
 class LiveSnapshot(BaseModel):
+    load_management: LoadManagementHint | None = None
     access: Literal["open", "locked", "pending", "approved"] = "open"
     connection_id: str | None = None
     settings_revision: str = ""

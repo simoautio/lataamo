@@ -62,6 +62,31 @@ export function GridSection({ form, patch, entities, wizard }: SectionProps) {
       </div>
       {!split && status === "noMeter" && realCharger(form) && <p role="alert" className={warn}>{t.setup.warnNoMeter}</p>}
 
+      {!wizard && form.charger.driver === "ocpp" && (
+        <details className="space-y-3 border-t border-[var(--evcc-border)] pt-3">
+          <summary className="cursor-pointer text-sm font-semibold">
+            {fi ? "Kuormanhallinta ja Power Boost" : "Load management and Power Boost"}
+          </summary>
+          <p className="text-xs text-[var(--evcc-muted)]">
+            {fi ? "Lataamo lukee laturin tilan suoraan OCPP-yhteydestä. Voit lisäksi arvioida kuormanhallinnan vaikutusta kolmivaihelataukseen talon päämittarin avulla. Valitse L1–L3-virrat (A tai mA), jotka sisältävät auton kulutuksen."
+              : "Lataamo reads the charger status directly over OCPP. To help explain three-phase charging limits, select the house meter’s L1–L3 currents in A or mA, including the car."}
+          </p>
+          {([1, 2, 3] as const).map(n => {
+            const field = `phase_l${n}_current_entity` as const;
+            return <EntityPicker key={n} label={`L${n} · ${fi ? "Verkkovirta" : "Grid current"}`}
+              value={ha[field] ?? ""} entities={entities} categories={["current"]}
+              placeholder={`sensor.grid_current_l${n}`} required={ha.grid_phase_limit_a > 0}
+              onChange={v => patch("home_assistant", { [field]: v })} />;
+          })}
+          <Field label={fi ? "Kuormanhallinnan vaihekohtainen raja (A)" : "Load management limit per phase (A)"}
+            help={fi ? "Kopioi kuormanhallinnan nykyinen raja. Tämä asetus vaikuttaa vain seurantaan. Arvo 0 poistaa vaihevertailun käytöstä."
+              : "Copy the existing limit from the load manager for monitoring only. Set to 0 to disable phase comparison."}>
+            <NumberField min={0} max={1000} value={ha.grid_phase_limit_a ?? 0}
+              onChange={v => patch("home_assistant", { grid_phase_limit_a: v })} className={inputCls} />
+          </Field>
+        </details>
+      )}
+
       {!wizard && (
         <Advanced>
           <Field {...t.fields.failsafeCurrent}>

@@ -15,7 +15,7 @@ import {
   Zap,
 } from "lucide-react";
 import { defaults, type DashboardView } from "../dashboardView";
-import { chargeHeading, WallReadings } from "./ChargeOverview";
+import { chargeHeading, PhaseStatus, WallReadings } from "./ChargeOverview";
 import { api } from "../api/client";
 import { hasGridMeter } from "../gridMeter";
 import { useI18n } from "../i18n/I18nContext";
@@ -27,6 +27,7 @@ import {
   ocppAdviceText,
   formatStatusReason,
   formatVehicleSoc,
+  chargingAmps,
 } from "../i18n/formatReason";
 import { PriceBreakdown } from "./PlanAheadChart";
 import { PlanPanel } from "./PlanPanel";
@@ -78,6 +79,7 @@ export function LoadpointCard({
   const isMock = snapshot.charger.protocol_version === "mock";
   const batEnabled = Boolean(settings?.battery.enabled);
   const batBoost = Boolean(settings?.battery.boost_active);
+  const amps = stale ? null : chargingAmps(snapshot.charger);
   const phasesConfigured = settings?.charger.phases_configured ?? 0;
 
   const modes: { id: ChargeMode; label: string; icon: typeof Power }[] = [
@@ -152,6 +154,9 @@ export function LoadpointCard({
   const wait = snapshot.charger.waiting_for_power_s;
   const statusText = stale || meterOutdated
     ? (fi ? "Nykyistä lataustehoa ei voi vahvistaa." : "Current charging power is unknown.")
+    : waitingForPower && snapshot.charger.status === "SuspendedEVSE"
+    ? (wait != null ? (fi ? "Odotettu " : "Waiting ") + (wait < 60 ? wait + " s" : formatDuration(wait)) :
+      fi ? "Laturi keskeytti virransyötön" : "Charger paused power delivery")
     : waitingForPower && wait != null && snapshot.charger.acknowledged_current_a != null
     ? (fi ? `Laturi hyväksyi ${snapshot.charger.acknowledged_current_a} A · odotettu ${wait} s`
       : `Charger accepted ${snapshot.charger.acknowledged_current_a} A · waiting ${wait} s`)
@@ -263,6 +268,8 @@ export function LoadpointCard({
             )}
           </p>
         </div>
+
+        {!stale && <PhaseStatus snapshot={snapshot} fi={fi} />}
 
         {ocppAdviceText(snapshot.ocpp_diagnostics?.advice, fi) && (
           <p
@@ -435,7 +442,7 @@ export function LoadpointCard({
               {stale || snapshot.charger.meter_stale ? "—" : formatPower(snapshot.charger.power_w)}
             </div>
             <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
-              {snapshot.charger.offered_current_a} A ·{" "}
+              {amps == null ? "—" : amps.toLocaleString(locale, { maximumFractionDigits: 1 }) + " A"} ·{" "}
               {phasesConfigured || snapshot.charger.active_phases}P
               {phasesConfigured ? "" : " (auto)"}
             </div>

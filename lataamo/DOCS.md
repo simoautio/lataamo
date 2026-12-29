@@ -121,7 +121,11 @@ Open **Vehicle costs and comparison** for per-car totals. The cost per 100 km es
 
 ## Charging diagnostics and alerts
 
-When an OCPP charger acknowledges a positive limit but remains in SuspendedEVSE, the dashboard shows the wait time. After three minutes Lataamo warns and can repeat the same limit once for an active transaction with a fresh zero-current report. This does not start a second transaction. After reconnecting, Lataamo still requires fresh meter data before resuming.
+When an OCPP charger acknowledges a positive limit but remains in SuspendedEVSE, the dashboard shows the wait time. After three minutes Lataamo warns about unexplained waits and can repeat the same limit once for an active transaction with a fresh zero-current report. This does not start a second transaction. After reconnecting, Lataamo still requires fresh meter data before resuming.
+
+**Local load management monitoring** uses OCPP without the Wallbox cloud integration. SuspendedEVSE indicates a station pause. Lataamo labels Power Boost or Power Sharing only when it recognizes an explicit reason in an OCPP 1.6 connector status report. When available, the live meter's current offer is shown separately from the accepted limit and actual draw. A lower offer alone does not identify its cause.
+
+For optional three-phase monitoring, open **Settings → Grid meter → Load management and Power Boost**. Select three different Home Assistant current sensors from the main meter (L1–L3 in A or mA, including the car) and copy the existing per-phase load management limit. Zero disables the comparison. With fresh readings Lataamo can flag possible load management when a paused station has less than the minimum current available on one phase, or when charging draws less than requested near the phase limit. This estimate never changes the charging current. Keep independent load management enabled.
 
 Enable **Settings → Connections → Notify Home Assistant if charging may miss departure** for persistent notifications. This is off by default and disabled in simulation and shadow mode. The departure watch warns if a saved plan is still in Off or the vehicle is unplugged within 30 minutes of the latest feasible start. If that time is unknown it uses the final hour before departure. In Smart it also checks the car’s reported target, a charger waiting for power, a shortfall or a risk based on past charging power. Temporary actions suspend these reminders. The app shows warnings even when Home Assistant notifications are off.
 

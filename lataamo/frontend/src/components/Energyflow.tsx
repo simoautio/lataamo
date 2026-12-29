@@ -12,7 +12,7 @@ import {
   Zap,
 } from "lucide-react";
 import { useI18n } from "../i18n/I18nContext";
-import { formatPower } from "../i18n/formatReason";
+import { chargingAmps, formatPower } from "../i18n/formatReason";
 import type { AppSettings, LiveSnapshot, PricesResponse } from "../types/api";
 
 export function Energyflow({
@@ -34,6 +34,7 @@ export function Energyflow({
   const { telemetry, charger, current_price } = snapshot;
   const solarW = Math.max(0, telemetry.solar_power_w);
   const houseW = Math.max(0, telemetry.house_power_w);
+  const amps = chargingAmps(charger);
   const evW = Math.max(0, charger.power_w);
   const gridImportW = Math.max(0, telemetry.grid_power_w);
   const gridExportW = Math.max(0, -telemetry.grid_power_w);
@@ -304,7 +305,7 @@ export function Energyflow({
                   {settings?.site.loadpoint_name || "EV"}
                 </span>
                 <span className="font-mono font-semibold tabular-nums">
-                  {formatPower(evW)} ({charger.offered_current_a} A · {charger.active_phases}P)
+                  {formatPower(evW)} ({amps == null ? "" : amps + " A · "}{charger.active_phases}P)
                 </span>
               </div>
               <div className="flex items-center justify-between">

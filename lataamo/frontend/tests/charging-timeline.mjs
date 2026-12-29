@@ -124,6 +124,9 @@ try {
   }, { configured_power_kw: 8.97 }), /8\.97 kW.*2\/4/);
   assert.match(dashboard({ current_estimate: current, active_vehicle: { planning_power_kw: 6 } },
     { configured_power_kw: 6, power_source: "manual" }), /Manual planning power.*6 kW.*7\.5 kW/);
+  const catchup = dashboard({}, { configured_power_kw: 7.5, learned_current_a: 11, recent_power_kw: 5.52 });
+  assert.match(catchup, /Estimated maximum power.*7\.5 kW.*5\.52 kW.*departure/s);
+  assert.doesNotMatch(learned, /Charging has slowed/);
   const waiting = dashboard({ access: "pending", connection_id: "cable",
     charger: {connected: true, vehicle_plugged: true, power_w: 0, status: "Preparing"} });
   assert.match(waiting, /Allow charging/);

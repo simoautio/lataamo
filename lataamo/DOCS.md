@@ -200,6 +200,14 @@ To override the estimate, enter the total measured AC power across all phases, f
 
 For a 58 kWh battery going from 20% to 90%, charging at 90% efficiency requires 45.1 kWh at the charger. At 5.5 kW this takes about 8 hours 12 minutes, or 33 quarter-hour slots starting on a quarter-hour boundary. Charging pauses can extend this time.
 
+### When charging slows before departure
+
+Smart charging automatically monitors the current session for a saved vehicle, even with maximum current learning off. If load management reduces charging power, Lataamo can start earlier, add more expensive intervals or raise the request within the configured current limits. The charger can still restrict the actual power.
+
+Lataamo checks fresh readings from the last 15 minutes while requesting full current. Power must be at least 10% below normal planning power for at least five minutes and on a time-weighted average. Pauses and deliberately lower requests do not count.
+
+For percentage and kWh goals, the plan uses this average when the slower pace leaves at most 30 minutes to spare before the planned finish deadline. The temporary value appears under **Target**. The adjustment clears after two minutes at 95% or more of normal planning power or 15 minutes after the last confirmed slowdown. Vehicle settings remain unchanged.
+
 ## Charging power by battery level
 
 In **Settings → Vehicles**, enable **Predict charging power by battery level** for a saved car. Open **Power by battery level** below the dashboard battery gauge or in a percentage-based plan preview. This option works independently of efficiency learning.

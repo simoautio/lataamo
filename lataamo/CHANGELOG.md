@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.32.0
+- Smart charging now reacts to sustained slowdowns for saved vehicles with a percentage or kWh goal. When the measured pace leaves 30 minutes or less to spare, Lataamo can start earlier, use more expensive intervals or increase the requested current within the configured limits.
+- Lataamo checks fresh readings from the last 15 minutes while requesting full current. It adjusts the plan when power stays at or below 90% of normal planning power for at least five minutes and the time-weighted average is also at or below that threshold. Pauses and deliberately lower requests do not count.
+- See the temporary planning power under **Target**. Plans, previews and the price chart use the adjusted value. It clears after two minutes at 95% or more of normal power or 15 minutes without a confirmed slowdown.
+- This works automatically with maximum current learning on or off. Vehicle settings and charger limits stay unchanged. If available power is still insufficient, the plan warns that the target may be missed.
+
 ## 0.31.0
 - Enable **Settings → Vehicles → Learn maximum charging current** and leave **Planning power (kW)** at **0** to schedule charging using the power your car repeatedly draws. Learning is off by default. Your current limits stay the same.
 - Open the power row under **Target** to see the estimated maximum power, current and measurement history. Lataamo starts using the estimate after four qualifying quarters. It looks for a level reached in at least two of the latest 24 qualifying quarters within 28 days.

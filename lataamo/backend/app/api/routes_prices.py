@@ -40,7 +40,7 @@ async def get_prices(request: Request) -> dict:
         else settings.charger.default_phases
     )
     current = snapshot.current_estimate if snapshot else None
-    peak_kw = (plan.configured_power_kw if plan else None) or settings.planning_peak_kw(
+    peak_kw = (plan.planning_power_kw if plan else None) or settings.planning_peak_kw(
         active_phases, current.peak_kw if current else None,
     )
     vehicle_capacity = settings.get_active_vehicle().capacity_kwh

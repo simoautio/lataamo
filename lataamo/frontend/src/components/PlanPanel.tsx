@@ -69,7 +69,7 @@ export function PlanPanel({
   const change = {
     target: fi ? "Lataustavoite muuttui" : "Charging target changed",
     strategy: fi ? "Ajoitustapa vaihtui" : "Strategy changed",
-    power: fi ? "Enimmäisteho muuttui" : "Maximum power changed",
+    power: fi ? "Suunnitteluteho muuttui" : "Planning power changed",
     later: fi ? "Valmistumisaika siirtyi myöhemmäksi" : "Expected finish moved later",
     recovered: fi ? "Aika riittää taas tavoitteeseen" : "The target is feasible again",
     departure: fi ? "Aikataulu perustuu valittuun lähtöaikaan" : "Schedule based on selected departure",

@@ -81,7 +81,7 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
   ];
   const minA = settings && Math.max(settings.charger.min_current_a, snapshot.active_vehicle?.min_current_a ?? 0);
   const maxA = settings && Math.min(settings.charger.max_current_a, snapshot.active_vehicle?.max_current_a ?? Infinity);
-  const configuredPower = snapshot.plan?.configured_power_kw;
+  const configuredPower = snapshot.plan?.recent_power_kw ?? snapshot.plan?.configured_power_kw;
   const rows = [
     ...(settings ? [[fi ? "Asetettu virta-alue" : "Configured current range", `${minA}–${maxA} A`]] : []),
     ...(configuredPower != null ? [[fi ? "Suunnitteluteho" : "Planning power", formatPower(configuredPower * 1000)]] : []),

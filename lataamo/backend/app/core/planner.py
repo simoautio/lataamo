@@ -19,6 +19,7 @@ from app.core.pricing import PriceForecast
 
 SLOT_MINUTES = 15
 SLOT_HOURS = SLOT_MINUTES / 60.0
+CATCHUP_SLACK = timedelta(minutes=30)
 
 
 @dataclass(frozen=True)
@@ -324,6 +325,7 @@ def compute_charge_plan(
     calibrated: bool = False,
     power_bands: list[PowerBand] | None = None,
     current_estimate: CurrentEstimate | None = None,
+    recent_power_kw: float | None = None,
 ) -> ChargePlan:
     goal = resolve_active_goal(now_utc, settings)
     if goal is not None and goal.departure_utc > now_utc + timedelta(days=8):
@@ -338,6 +340,7 @@ def compute_charge_plan(
             replace(goal, departure_margin_min=minutes), now_utc, settings, price_slots,
             session_kwh_charged, vehicle_soc_pct, active_phases, solar_forecast_w_by_slot,
             house_by_slot, current_limit_a, actual_surplus_w, calibrated, power_bands, current_estimate,
+            recent_power_kw,
         )
 
     if not goal.auto_margin or goal.strategy != PlanStrategy.CHEAPEST:
@@ -372,6 +375,7 @@ def _build_plan(
     calibrated: bool,
     power_bands: list[PowerBand] | None,
     current_estimate: CurrentEstimate | None,
+    recent_power_kw: float | None,
 ) -> ChargePlan:
     smart = settings.smart
     vehicle = settings.get_active_vehicle()
@@ -382,7 +386,7 @@ def _build_plan(
     if vehicle.planning_power_kw or not vehicle.learn_max_current:
         current_estimate = None
     learned_kw = current_estimate.peak_kw if current_estimate else None
-    peak_kw = settings.planning_peak_kw(active_phases, learned_kw)
+    configured_kw = peak_kw = settings.planning_peak_kw(active_phases, learned_kw)
     requested_finish = goal.departure_utc - timedelta(minutes=goal.departure_margin_min)
 
     if goal.target_type == PlannerTargetType.SOC:
@@ -435,6 +439,13 @@ def _build_plan(
         )
 
     total_kwh_needed = battery_kwh_remaining / smart.charging_efficiency
+    # Protect a tight departure without projecting a brief household load over
+    # an entire night. Full slots still request the configured maximum current.
+    if (recent_power_kw is not None and 0 < recent_power_kw < configured_kw
+            and goal.target_type != PlannerTargetType.HOURS and not precond_active):
+        time_needed = timedelta(hours=total_kwh_needed / recent_power_kw)
+        if requested_finish - now_utc <= time_needed + CATCHUP_SLACK:
+            peak_kw = recent_power_kw
 
     start = floor_to_slot(now_utc)
     step = timedelta(minutes=SLOT_MINUTES)
@@ -654,7 +665,8 @@ def _build_plan(
     return ChargePlan(
         generated_at=now_utc,
         power_range_kw=settings.power_range_kw(active_phases),
-        configured_power_kw=peak_kw,
+        configured_power_kw=configured_kw,
+        recent_power_kw=peak_kw if peak_kw < configured_kw else None,
         power_source="learned" if learned_kw else "manual" if vehicle.planning_power_kw else "rated",
         next_three_hours_c_kwh=(
             sum(p.total_price_c_kwh for p in future) / len(future) if all(future) else None

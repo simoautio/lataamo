@@ -201,13 +201,13 @@ class Profiles:
         soc: float | None,
         target: float,
         efficiency: float,
-        learned_kw: float | None = None,
+        fallback_kw: float | None = None,
     ) -> PowerEstimate | None:
         bands = self.power_bands(settings, phases)
         if not bands:
             return None
         vehicle = settings.get_active_vehicle()
-        fallback_kw = settings.planning_peak_kw(phases, learned_kw)
+        fallback_kw = fallback_kw or settings.planning_peak_kw(phases)
         result = PowerEstimate(bands=bands, target_soc_pct=target)
         hours = 0.0
         learned = False

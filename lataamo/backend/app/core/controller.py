@@ -49,6 +49,7 @@ from app.core.planner import (
 )
 from app.core.prediction import Profiles, estimate_efficiency, power_observation
 from app.core.pricing import HISTORY_DAYS
+from app.core.recent_power import RecentPower
 from app.core.schedule import schedule_state
 from app.core.soc import SocTracker, update_soc
 from app.core.state_machine import ControlStateMachine
@@ -124,6 +125,7 @@ class ChargingController:
 
         self.profiles = Profiles()
         self.current_learning = CurrentLearning(repo)
+        self.recent_power = RecentPower()
         self._profile_hour: datetime | None = None
         self._efficiency: EfficiencyEstimate | None = None
         self._last_record = None
@@ -1034,7 +1036,7 @@ class ChargingController:
                 kind=plan.target_type.value,
                 strategy=plan.strategy.value,
                 capacity=self.settings.get_active_vehicle().capacity_kwh,
-                planning_power_kw=plan.configured_power_kw or self.settings.get_active_vehicle().planning_power_kw,
+                planning_power_kw=plan.planning_power_kw or self.settings.get_active_vehicle().planning_power_kw,
                 efficiency=self.effective_efficiency,
                 voltage=self.settings.site.nominal_voltage_v,
                 prices=[
@@ -1085,14 +1087,13 @@ class ChargingController:
             return None
         target = plan.target_value if plan else settings.get_active_vehicle().limit_soc_pct
         phases = settings.charger.phases_configured or charger.active_phases
-        current = self.current_learning.estimate(settings, phases)
         estimate = self.profiles.power_estimate(
             settings,
             phases,
             telemetry.planning_soc_pct,
             target,
             self.effective_efficiency,
-            learned_kw=current.peak_kw if current else None,
+            fallback_kw=plan.planning_power_kw if plan else self._baseline_power(charger),
         )
         if estimate and estimate.charge_minutes and plan and plan.departure_at:
             available = sum(
@@ -1111,6 +1112,7 @@ class ChargingController:
         guest = settings.smart.active_vehicle_id == "guest"
         estimate = None if guest else self._efficiency
         current = self.current_learning.estimate(settings, phases)
+        recent_kw = self.recent_power.estimate(now)
 
         def build(strategy):
             smart = settings.smart.model_copy()
@@ -1130,6 +1132,7 @@ class ChargingController:
                 actual_surplus_w=surplus * settings.site.nominal_voltage_v * phases,
                 calibrated=True,
                 current_estimate=current,
+                recent_power_kw=recent_kw,
             )
 
         plan = build(settings.smart.planner_strategy)
@@ -1294,6 +1297,11 @@ class ChargingController:
                 preheating=bool(goal and goal.preheating_at(now) and self.effective_mode == ChargeMode.SMART),
             )
             plan: ChargePlan | None = None
+            self.recent_power.observe(
+                self.settings, charger, telemetry, self._last_snapshot, self._baseline_power(charger),
+                active=bool(goal and not goal.preheating_at(now) and smart.active_mode == ChargeMode.SMART
+                            and not self._temporary and (not access or access.approved)),
+            )
             if goal is not None:
                 plan = self._plan(now, self.settings, telemetry, charger, session_kwh)
                 previous = self._last_snapshot.plan if self._last_snapshot else None
@@ -1303,7 +1311,7 @@ class ChargingController:
                     self._schedule_change = "target"
                 elif previous.strategy != plan.strategy:
                     self._schedule_change = "strategy"
-                elif previous.configured_power_kw != plan.configured_power_kw:
+                elif previous.planning_power_kw != plan.planning_power_kw:
                     self._schedule_change = "power"
                 elif previous.awaiting_tomorrow_prices and not plan.awaiting_tomorrow_prices:
                     self._schedule_change = "prices"

@@ -643,6 +643,7 @@ class ChargePlan(StrategyEstimate):
     generated_at: datetime
     power_range_kw: tuple[float, float] | None = None
     configured_power_kw: float | None = None
+    recent_power_kw: float | None = None
     power_source: Literal["rated", "manual", "learned"] = "rated"
     next_three_hours_c_kwh: float | None = None
     estimated_grid_cost: float = 0.0
@@ -676,6 +677,10 @@ class ChargePlan(StrategyEstimate):
     estimated_grid_kwh: float = 0.0
     preconditioning_active: bool = False
     message: str = ""
+
+    @property
+    def planning_power_kw(self) -> float | None:
+        return self.recent_power_kw or self.configured_power_kw
 
 
 class PlanPreview(ChargePlan):

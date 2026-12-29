@@ -182,6 +182,7 @@ export interface PlanPreview extends ChargePlan {
 
 export interface ChargePlan {
   configured_power_kw?: number | null;
+  recent_power_kw?: number | null;
   power_source?: "rated" | "manual" | "learned";
   learned_current_a?: number | null;
   power_range_kw?: [number, number] | null;

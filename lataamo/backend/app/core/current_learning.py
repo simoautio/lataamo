@@ -7,11 +7,13 @@ from app.core.models import (
     AppSettings,
     ChargerDriverType,
     ChargerHardwareStatus,
+    ChargerState,
     ControlState,
     CurrentEstimate,
     CurrentProfile,
     CurrentSample,
     LiveSnapshot,
+    SiteTelemetry,
 )
 from app.core.planner import floor_to_slot
 from app.db.repository import Repository
@@ -27,6 +29,21 @@ def _profile(settings: AppSettings, phases: int) -> CurrentProfile | None:
         return None
     station = cfg.ocpp_charge_point_id if cfg.driver == ChargerDriverType.OCPP else cfg.ha_power_entity
     return CurrentProfile(car.id, f"{cfg.driver}:{station}", phases, settings.current_limits_a()[1])
+
+
+def power_timestamp(settings: AppSettings, state: ChargerState, telemetry: SiteTelemetry) -> datetime | None:
+    """Return the meter's report time, never the time of a repeated polling tick."""
+    cfg = settings.charger
+    if cfg.driver == ChargerDriverType.OCPP:
+        stamp = state.last_meter_at
+        freshness = max(30, 3 * cfg.ocpp_meter_interval_s)
+        if stamp and -5 <= (telemetry.timestamp - stamp).total_seconds() <= freshness:
+            return stamp
+    elif cfg.driver == ChargerDriverType.HA_ENTITY and telemetry.ha_connected:
+        power = next((s for s in telemetry.sensor_health if s.key == "charger_power"), None)
+        if power and power.status == "fresh" and power.age_s is not None:
+            return telemetry.timestamp - timedelta(seconds=power.age_s)
+    return None
 
 
 def _reading(snap: LiveSnapshot, settings: AppSettings, profile: CurrentProfile) -> CurrentSample | None:
@@ -50,17 +67,10 @@ def _reading(snap: LiveSnapshot, settings: AppSettings, profile: CurrentProfile)
                 or 0 < state.offered_current_a < limit
                 or (state.reported_offer_a is not None and state.reported_offer_a < limit)):
             return None
-        stamp = state.last_meter_at
-        freshness = max(30, 3 * cfg.ocpp_meter_interval_s)
-        if stamp is None or not -5 <= (snap.timestamp - stamp).total_seconds() <= freshness:
-            return None
-    else:
-        power = next((s for s in snap.telemetry.sensor_health if s.key == "charger_power"), None)
-        if (state.offered_current_a != limit or not snap.telemetry.ha_connected
-                or not power or power.status != "fresh" or power.age_s is None):
-            return None
-        stamp = snap.telemetry.timestamp - timedelta(seconds=power.age_s)
-    if floor_to_slot(stamp) != floor_to_slot(snap.timestamp):
+    elif state.offered_current_a != limit:
+        return None
+    stamp = power_timestamp(settings, state, snap.telemetry)
+    if stamp is None or floor_to_slot(stamp) != floor_to_slot(snap.timestamp):
         return None
 
     scale = settings.site.nominal_voltage_v * profile.phases

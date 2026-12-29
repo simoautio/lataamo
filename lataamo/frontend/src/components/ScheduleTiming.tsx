@@ -99,9 +99,18 @@ export function PlanningPower({ plan, estimate, timeZone }: PowerProps) {
 }
 
 export function ScheduleTiming({ plan, timeZone, estimate }: TimingProps & PowerProps) {
+  const { lang, locale } = useI18n();
+  const recent = plan.recent_power_kw;
   return (
     <>
       <PlanningPower plan={plan} timeZone={timeZone} estimate={estimate} />
+      {recent != null && (
+        <p className="text-xs leading-relaxed text-sky-800 dark:text-sky-300">
+          {lang === "fi" ? "Lataus on hidastunut. Suunnitteluteho on tilapäisesti " : "Charging has slowed. The plan now uses "}
+          <strong className="whitespace-nowrap">{recent.toLocaleString(locale, { maximumFractionDigits: 2 })} kW</strong>
+          {lang === "fi" ? ", jotta lataukselle jää enemmän aikaa." : " to allow more time before departure."}
+        </p>
+      )}
       <BufferTiming plan={plan} timeZone={timeZone} />
     </>
   );

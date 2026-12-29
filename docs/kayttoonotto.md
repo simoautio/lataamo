@@ -72,6 +72,14 @@ Voit myös syöttää suunnittelutehon käsin. Esimerkiksi **5,5** ohittaa opitu
 
 Esimerkiksi 58 kWh:n akkuun tarvitaan 20 prosentista 90 prosenttiin 40,6 kWh. Kun hyötysuhde on 90 %, laturilta tarvitaan noin 45,1 kWh. Teholla 5,5 kW lataukseen kuluu noin 8 tuntia 12 minuuttia eli 33 varttia, jos lataus alkaa vartin rajalla ja jatkuu keskeytyksettä. Laturin virtaraja voi edelleen olla 13 A.
 
+### Kun lähtöaika lähestyy ja lataus hidastuu
+
+Älylataus seuraa tallennetun auton toteutunutta tehoa automaattisesti myös silloin, kun enimmäisvirran oppiminen on pois päältä. Jos esimerkiksi pesukoneen käydessä laturi antaa pyydetyn 13 A:n sijaan 8 A, Lataamo voi aikaistaa latausta, ottaa mukaan kalliimpia vartteja tai nostaa virtapyyntöä asetettuihin rajoihin asti. Kuormanhallinta voi edelleen rajoittaa tehoa.
+
+Lataamo tarkastelee viimeisten 15 minuutin tuoreita tehomittauksia täydellä virtapyynnöllä. Tehon pitää jäädä vähintään 10 % suunnittelutehoa pienemmäksi vähintään viiden minuutin ajan ja myös aikapainotettuna keskiarvona. Tauot ja Lataamon omat pienemmät virtapyynnöt jäävät laskennan ulkopuolelle.
+
+Kun tällä tahdilla jäisi enintään 30 minuuttia ylimääräistä aikaa ennen suunniteltua valmistumista, Lataamo käyttää keskiarvoa tilapäisesti prosentti- tai kWh-tavoitteen ajoituksessa. Näet sen **Tavoite**-rivin alla. Korjaus poistuu, kun teho on ollut kaksi minuuttia vähintään 95 % normaalista suunnittelutehosta tai viimeisestä vahvistetusta hidastumisesta on kulunut 15 minuuttia. Auton asetukset säilyvät ennallaan.
+
 ## Puuttuvien hintojen käsittely
 
 Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkön hinta → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.

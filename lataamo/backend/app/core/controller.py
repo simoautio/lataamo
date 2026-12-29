@@ -49,6 +49,7 @@ from app.core.planner import (
 from app.core.prediction import Profiles, estimate_efficiency, power_observation
 from app.core.pricing import HISTORY_DAYS
 from app.core.schedule import schedule_state
+from app.core.soc import SocTracker, update_soc
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
@@ -132,6 +133,7 @@ class ChargingController:
         self._spot_feedin_by_slot: dict[datetime, float] = {}
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
+        self._soc_tracker: SocTracker | None = None
         self._savings_cache: dict[str, Any] = {}
         self._savings_cached_at: datetime | None = None
         self._last_meter_wh: float | None = None
@@ -225,17 +227,29 @@ class ChargingController:
             else []
         )
 
+    async def _restore_session(self) -> None:
+        self._active_session = await self.repo.get_active_session()
+        if self._active_session and self._active_session.driver != self.active_driver.name:
+            await self._close_session(self.clock.now())
+        if self._active_session:
+            self._last_meter_wh = await self.repo.get_session_meter(self._active_session.id)
+            payload = await self.repo.get_soc_tracker(self._active_session.id)
+            if payload:
+                try:
+                    self._soc_tracker = SocTracker.model_validate_json(payload)
+                except ValidationError:
+                    logger.warning("Ignoring invalid saved vehicle SoC estimate")
+
+    def _soc_payload(self) -> str | None:
+        return self._soc_tracker.model_dump_json() if self._soc_tracker else None
+
     async def start(self) -> None:
         self.settings = await self.repo.load_settings()
         self.settings, auto_changed = await apply_supervisor_autoconfig(self.settings)
         if self._pin_departure(self.settings) or auto_changed:
             await self.repo.save_settings(self.settings)
         await self._reload_price_cache()
-        self._active_session = await self.repo.get_active_session()
-        if self._active_session and self._active_session.driver != self.active_driver.name:
-            await self._close_session(self.clock.now())
-        if self._active_session:
-            self._last_meter_wh = await self.repo.get_session_meter(self._active_session.id)
+        await self._restore_session()
 
         await self.mock_driver.start()
         if self.ocpp_driver is not None and not self.settings.smart.shadow_mode:
@@ -920,6 +934,7 @@ class ChargingController:
             end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
         )
         self._active_session = None
+        self._soc_tracker = None
         self._last_meter_wh = None
         self._savings_cached_at = None
         self._profile_hour = None
@@ -959,6 +974,7 @@ class ChargingController:
             offered_current_a=charger.offered_current_a if charger else 0,
             mode=self.effective_mode.value,
             meter_wh=self._last_meter_wh or 0.0,
+            soc_tracker_json=self._soc_payload(),
             baseline_immediate_cost=baseline,
             end_soc_pct=telemetry.vehicle_soc_pct if telemetry else None,
         )
@@ -1067,7 +1083,7 @@ class ChargingController:
         estimate = self.profiles.power_estimate(
             settings,
             settings.charger.phases_configured or charger.active_phases,
-            telemetry.vehicle_soc_pct,
+            telemetry.planning_soc_pct,
             target,
             self.effective_efficiency,
         )
@@ -1098,7 +1114,7 @@ class ChargingController:
                 settings.model_copy(update={"smart": smart}),
                 self._price_slots,
                 session_kwh,
-                telemetry.vehicle_soc_pct,
+                telemetry.planning_soc_pct,
                 phases,
                 solar,
                 house_by_slot=house,
@@ -1256,9 +1272,16 @@ class ChargingController:
                     )
                     self._efficiency = estimate_efficiency(self.settings, history)
                 self._profile_hour = profile_hour
+            goal = None
+            if self.settings.smart.active_mode not in (ChargeMode.PV, ChargeMode.SCHEDULE):
+                goal = resolve_active_goal(now, self.settings)
+            previous_tracker = self._soc_tracker
+            self._soc_tracker = update_soc(
+                previous_tracker, self.settings, telemetry, charger, self.effective_efficiency,
+                preheating=bool(goal and goal.preheating_at(now) and self.effective_mode == ChargeMode.SMART),
+            )
             plan: ChargePlan | None = None
-            if (self.settings.smart.active_mode not in (ChargeMode.PV, ChargeMode.SCHEDULE)
-                    and resolve_active_goal(now, self.settings) is not None):
+            if goal is not None:
                 plan = self._plan(now, self.settings, telemetry, charger, session_kwh)
                 previous = self._last_snapshot.plan if self._last_snapshot else None
                 if not previous or previous.departure_at != plan.departure_at:
@@ -1370,6 +1393,9 @@ class ChargingController:
                 )
 
             await self._sync_session(now, charger, telemetry, current_price, decision, plan)
+            # Energy samples checkpoint the estimate. Save a new baseline even while idle.
+            if self._active_session and previous_tracker is not self._soc_tracker:
+                await self.repo.save_soc_tracker(self._active_session.id, self._soc_payload())
             smart = self.settings.smart
             if smart.active_vehicle_id == "guest" and not smart.guest_plan_enabled:
                 plan = None
@@ -1411,7 +1437,8 @@ class ChargingController:
             est_remaining_s: int | None = None
             if charger.power_w > 200.0:
                 rem_kwh: float | None = None
-                if telemetry.vehicle_soc_pct is not None:
+                soc = telemetry.planning_soc_pct
+                if soc is not None:
                     target_soc = vehicle.limit_soc_pct
                     if (
                         self.effective_mode == ChargeMode.SMART
@@ -1420,7 +1447,7 @@ class ChargingController:
                         and plan.departure_at
                     ):
                         target_soc = plan.target_value
-                    delta_soc = max(0.0, target_soc - telemetry.vehicle_soc_pct)
+                    delta_soc = max(0.0, target_soc - soc)
                     rem_kwh = (
                         (delta_soc / 100.0)
                         * vehicle.capacity_kwh

@@ -2,7 +2,7 @@ import { useState } from "react";
 import { PriceCertainty } from "./PlanCostSummary";
 import { PlanProgress } from "./PlanProgress";
 import { CalendarClock, ChevronDown, Pencil } from "lucide-react";
-import { formatTime } from "../i18n/formatReason";
+import { formatTime, formatVehicleSoc } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
 import { ChargingTimeline, PlanNotices } from "./ChargingTimeline";
@@ -48,9 +48,9 @@ export function PlanPanel({
   const time = (stamp?: string | null) => stamp
     ? formatTime(stamp, locale, timeZone, { weekday: "short", hour: "2-digit", minute: "2-digit" })
     : "—";
-  const soc = snapshot.telemetry?.vehicle_soc_pct;
+  const soc = formatVehicleSoc(snapshot.telemetry, locale);
   const target = plan.target_type === "soc"
-    ? `${soc == null ? "" : Math.round(soc) + "% → "}${plan.target_value}%`
+    ? `${soc ? soc + " → " : ""}${plan.target_value}%`
     : `${plan.target_value} ${plan.target_type === "hours" ? "h" : "kWh"}`;
   const total = plan.grid_kwh + plan.expected_solar_kwh;
   const canFinish = snapshot.access !== "locked" && snapshot.access !== "pending" && smart && plugged && !snapshot.shadow_mode && !plan.deadline_warning &&

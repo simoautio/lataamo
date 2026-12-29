@@ -21,7 +21,9 @@ export function VehicleSocBar({
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
   const vehicle = snapshot.active_vehicle;
-  const soc = snapshot.telemetry.vehicle_soc_pct;
+  const { vehicle_soc_pct: reported, vehicle_soc_estimated_pct: estimate, vehicle_soc_updated_at: updated } = snapshot.telemetry;
+  const soc = estimate ?? reported;
+  const minutes = updated ? Math.max(0, Math.floor((Date.parse(snapshot.timestamp) - Date.parse(updated)) / 60000)) : 0;
   const rangeKm = snapshot.telemetry.vehicle_range_km;
   const isCharging = snapshot.control_state === "charging" && snapshot.charger.power_w > 50;
 
@@ -84,20 +86,29 @@ export function VehicleSocBar({
     const clampedSoc = Math.max(0, Math.min(100, soc));
     const addKwh = Math.max(0, ((draftLimitSoc - clampedSoc) / 100) * capacityKwh);
     const estRangeAtLimit =
-      rangeKm !== null && clampedSoc > 5 ? Math.round((rangeKm / clampedSoc) * draftLimitSoc) : null;
+      rangeKm != null && reported != null && reported > 5 ? Math.round((rangeKm / reported) * draftLimitSoc) : null;
 
     return (
       <div className="space-y-2.5">
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-2.5">
             <span className="text-4xl leading-none font-bold tracking-tight tabular-nums">
-              {Math.round(clampedSoc)}
+              {estimate == null ? Math.round(clampedSoc) :
+                clampedSoc.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
               <span className="ml-0.5 text-xl font-semibold text-[var(--evcc-muted)]">%</span>
             </span>
-            {snapshot.telemetry.vehicle_soc_updated_at && (
+            {estimate != null && reported != null && updated ? (
+              <span className="flex flex-col gap-0.5 text-caption text-[var(--evcc-muted)]">
+                <strong className="text-[var(--evcc-text)]">{fi ? "Arvio" : "Estimate"}</strong>
+                <span title={formatTime(updated, locale, settings?.site.timezone)}>
+                  {fi ? "Auto ilmoitti" : "Car reported"} {reported.toLocaleString(locale)} % ·{" "}
+                  {minutes < 1 ? (fi ? "juuri nyt" : "just now") : minutes + (fi ? " min sitten" : " min ago")}
+                </span>
+              </span>
+            ) : updated && (
               <span className="text-caption text-[var(--evcc-muted)]">
                 {fi ? "Home Assistant päivitetty" : "Home Assistant updated"}{" "}
-                {formatTime(snapshot.telemetry.vehicle_soc_updated_at, locale, settings?.site.timezone,
+                {formatTime(updated, locale, settings?.site.timezone,
                   { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
               </span>
             )}

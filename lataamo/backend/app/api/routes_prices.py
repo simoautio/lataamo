@@ -27,7 +27,7 @@ async def get_prices(request: Request) -> dict:
 
     window_start = floor_to_slot(now)
     plan = snapshot.plan if snapshot else None
-    soc = snapshot.telemetry.vehicle_soc_pct if snapshot else None
+    soc = snapshot.telemetry.planning_soc_pct if snapshot else None
     solar, house, battery = (
         controller.profiles.predict(now, settings, snapshot.telemetry, plan=plan)
         if snapshot

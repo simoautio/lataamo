@@ -210,6 +210,14 @@ The report compares the original forecast with a point measurement of production
 
 For CUPRA, the community [VW Group EU Data Act integration](https://github.com/mikrohard/hass-vw-eu-data-act) uses a continuous 15-minute data request from the [VW Group portal](https://eu-data-act.vwgroup-datahub.com/). For Jeep, check [Uconnect](https://github.com/hass-uconnect/hass-uconnect) for the model, region and app version. Cloud readings can lag behind charging. Set the desired charging limit in the vehicle as well when supported.
 
+### Between vehicle updates
+
+Set the usable battery capacity in **Settings → Vehicles**. During a plug-in session, Lataamo estimates the battery gain from metered energy and the configured or learned charging efficiency. With a power-only charger it integrates fresh readings up to 60 seconds apart. The dashboard marks estimates with **Estimate** or **≈** and shows the reported percentage and its age. A changed vehicle reading corrects the estimate in either direction.
+
+The estimate informs minimum charging, percentage-based plans and remaining time. For example, with a 77 kWh battery and 90% efficiency, 2.6 kWh delivered at 17% brings the estimate just above 20%. At a 20% minimum, Smart resumes normal scheduling. Charging can continue in a planned slot or with solar surplus. The separate vehicle limit check and efficiency learning still use reported levels.
+
+Lataamo starts from a reading at most 30 minutes old and stops adding energy one hour after that reading. It skips known preconditioning periods, meter faults and implausible energy jumps. Independent cabin or battery heating can still make the estimate too high. A restart restores the estimate for the same session. Unplugging clears it.
+
 ## Upgrading from 0.3 to 0.4
 
 Back up the add-on or stop the standalone service and copy the data volume. Startup adds a transaction table and three nullable session fields. Existing OCPP integer IDs remain intact and are copied into the textual ID field with protocol `ocpp1.6`. Historical charger identities stay blank when unknown. Existing Wallbox paths, Ingress, MQTT and session history remain available.

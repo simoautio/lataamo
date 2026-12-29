@@ -26,6 +26,7 @@ import {
   formatPower,
   ocppAdviceText,
   formatStatusReason,
+  formatVehicleSoc,
 } from "../i18n/formatReason";
 import { PriceBreakdown } from "./PlanAheadChart";
 import { PlanPanel } from "./PlanPanel";
@@ -361,7 +362,7 @@ export function LoadpointCard({
               {fi ? "Latausraja" : "Charge limit"}
               <span className="float-right text-[var(--evcc-muted)] tabular-nums">
                 {snapshot.telemetry.vehicle_soc_pct != null
-                  ? Math.round(snapshot.telemetry.vehicle_soc_pct) + "% → " + (activeVehicle?.limit_soc_pct ?? 80) + "%"
+                  ? formatVehicleSoc(snapshot.telemetry, locale) + " → " + (activeVehicle?.limit_soc_pct ?? 80) + "%"
                   : settings?.smart.limit_energy_kwh ? settings.smart.limit_energy_kwh + " kWh" : fi ? "Ei rajaa" : "No limit"}
               </span>
             </summary>

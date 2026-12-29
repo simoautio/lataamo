@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.29.0
+- Lataamo estimates battery level between vehicle updates using energy delivered by the charger and charging efficiency. Check the usable battery capacity in **Settings → Vehicles**.
+- Once the estimate reaches the minimum charge, Smart returns to normal scheduling. Percentage-based plans and remaining time also use the estimate.
+- The dashboard marks estimates with **Estimate** or **≈**. The battery bar also shows the car's reported level and how long ago Home Assistant updated it.
+- A changed vehicle reading corrects the estimate. Restarting Lataamo restores it for the same charging session. Unplugging clears it.
+- Estimation starts with a reading up to 30 minutes old and stops adding energy an hour after that reading. Lataamo skips scheduled preheating, but independent heating can still make the estimate too high.
+
 ## 0.28.0
 - Open **Settings → Electricity price → Missing prices** when using Nord Pool or a Home Assistant price sensor. Choose **Prefer known prices**, **Balanced** (default) or **Prefer the forecast**. All three keep unpublished periods available when needed to reach the departure target.
 - Price estimates use up to 28 days of local price history. Balanced accounts for uncertainty when scheduling without adding the reserve to displayed costs.

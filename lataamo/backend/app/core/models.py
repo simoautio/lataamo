@@ -465,6 +465,7 @@ class SiteTelemetry(BaseModel):
     battery_soc_pct: float | None = None
     vehicle_soc_pct: float | None = None
     vehicle_soc_updated_at: datetime | None = None
+    vehicle_soc_estimated_pct: float | None = Field(default=None, ge=0, le=100)
     vehicle_target_soc_pct: float | None = None
     vehicle_range_km: float | None = None
     vehicle_odometer_km: float | None = None
@@ -473,6 +474,12 @@ class SiteTelemetry(BaseModel):
     solar_valid: bool = False
     sensor_age_s: float = 0.0
     ha_connected: bool = False
+
+    @property
+    def planning_soc_pct(self) -> float | None:
+        if self.vehicle_soc_estimated_pct is not None:
+            return self.vehicle_soc_estimated_pct
+        return self.vehicle_soc_pct
 
 
 class ChargerState(BaseModel):

@@ -34,6 +34,16 @@ Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaa
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
 
+## Kun auto päivittää varaustasoa harvoin
+
+Tarkista kohdasta **Asetukset → Autot** auton varaustasoanturi ja akun käytettävissä oleva kapasiteetti. Lataamo arvioi varaustasoa automaattisesti latauksen aikana. Se käyttää laturin energiamittaria sekä asetettua tai lataushistoriasta opittua hyötysuhdetta. Jos laturilla on vain tehomittaus, Lataamo laskee energian tuoreista teholukemista lyhyillä mittausväleillä.
+
+Esimerkiksi 77 kWh:n akulla ja 90 %:n hyötysuhteella 2,6 kWh:n lataus nostaa arvion 17 prosentista noin 20 prosenttiin. Kun vähimmäisvaraus on 20 %, älylataus palaa silloin normaaliin suunnitelmaan. Lataus voi jatkua, jos ajankohta kuuluu suunnitelmaan tai aurinkosähköä on tarjolla.
+
+Kojelaudalla **Arvio** tai **≈** merkitsee laskettua varaustasoa. Sen vieressä näet auton ilmoituksen ja tiedon iän Home Assistantissa. Uusi muuttunut prosenttilukema korjaa arviota myös alaspäin. Lataamo palauttaa arvion saman latauskerran aikana uudelleenkäynnistyksen jälkeen. Kaapelin irrotus päättää latauskerran.
+
+Lataamo aloittaa arvion enintään 30 minuuttia vanhasta lukemasta ja lopettaa sen kasvattamisen tunnin kuluttua lähtölukeman aikaleimasta. Ilman luotettavaa lähtölukemaa käytössä on auton ilmoittama prosentti, jos se on saatavilla. Suunnitelman esilämmityksen aikana arvio ei kasva. Auton itsenäinen lämmitys ja muut kulutuslaitteet voivat silti nostaa arviota todellista varausta suuremmaksi.
+
 ## Puuttuvien hintojen käsittely
 
 Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkön hinta → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.

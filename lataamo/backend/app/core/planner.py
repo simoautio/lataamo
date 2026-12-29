@@ -41,6 +41,9 @@ class _ResolvedGoal:
     departure_margin_min: int = 0
     auto_margin: bool = False
 
+    def preheating_at(self, now: datetime) -> bool:
+        return self.departure_utc - timedelta(minutes=self.precondition_min) <= now < self.departure_utc
+
 
 def floor_to_slot(dt: datetime) -> datetime:
     dt_utc = dt.astimezone(UTC)
@@ -405,11 +408,7 @@ def _build_plan(
             0.0, target_kwh_total - session_kwh_charged * smart.charging_efficiency
         )
 
-    precond_active = (
-        goal.precondition_min > 0
-        and now_utc >= goal.departure_utc - timedelta(minutes=goal.precondition_min)
-        and now_utc < goal.departure_utc
-    )
+    precond_active = goal.preheating_at(now_utc)
 
     if battery_kwh_remaining <= 0.001:
         return ChargePlan(

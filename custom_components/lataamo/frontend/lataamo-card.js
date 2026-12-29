@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.28.0";
+const CARD_VERSION = "0.29.0";
 
 const MODES = [
   { id: "off", tone: "off" },

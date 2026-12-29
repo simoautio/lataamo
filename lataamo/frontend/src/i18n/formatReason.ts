@@ -1,5 +1,13 @@
 import type { Lang } from "./translations";
-import type { LiveSnapshot } from "../types/api";
+import type { LiveSnapshot, SiteTelemetry } from "../types/api";
+
+export function formatVehicleSoc(telemetry: SiteTelemetry | undefined, locale: string): string {
+  const estimate = telemetry?.vehicle_soc_estimated_pct;
+  if (estimate != null) {
+    return "≈" + estimate.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
+  }
+  return telemetry?.vehicle_soc_pct == null ? "" : Math.round(telemetry.vehicle_soc_pct) + "%";
+}
 
 export function formatCountdown(seconds: number): string {
   const s = Math.max(0, Math.floor(seconds));
@@ -126,7 +134,7 @@ export function formatStatusReason(
       case "sensor_stale":
         return `Verkkomittarin tieto vanhentunut (${p.age_s ?? 0}s) — turvavirta ${p.failsafe_a ?? 0} A`;
       case "charging_min_soc":
-        return `Vähimmäisvaraus (${p.soc ?? 0}% < ${p.min_soc ?? 0}%) • ladataan ${p.amps ?? 0} A`;
+        return `Vähimmäisvaraus (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) • ladataan ${p.amps ?? 0} A`;
       case "charging_battery_boost":
         return `Akku-boost aktiivinen (kotiakku ${p.battery_soc ?? 0}%) • ${p.amps ?? 0} A`;
       case "charging_battery_buffer":
@@ -189,7 +197,7 @@ export function formatStatusReason(
     case "sensor_stale":
       return `Grid meter stale (${p.age_s ?? 0}s) — failsafe ${p.failsafe_a ?? 0} A`;
     case "charging_min_soc":
-      return `Min SoC priority (${p.soc ?? 0}% < ${p.min_soc ?? 0}%) • ${p.amps ?? 0} A`;
+      return `Min SoC priority (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) • ${p.amps ?? 0} A`;
     case "charging_battery_boost":
       return `Battery Boost active (home battery ${p.battery_soc ?? 0}%) • ${p.amps ?? 0} A`;
     case "charging_battery_buffer":

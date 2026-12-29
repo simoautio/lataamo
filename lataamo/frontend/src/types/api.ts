@@ -110,6 +110,7 @@ export interface SiteTelemetry {
   battery_power_w: number;
   battery_soc_pct: number | null;
   vehicle_soc_pct: number | null;
+  vehicle_soc_estimated_pct?: number | null;
   vehicle_soc_updated_at: string | null;
   vehicle_target_soc_pct: number | null;
   vehicle_range_km: number | null;

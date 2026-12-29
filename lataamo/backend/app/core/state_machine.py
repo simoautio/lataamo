@@ -332,22 +332,24 @@ class ControlStateMachine:
         immediate_target_a = limit_a
 
         # Only Smart/Now may override a solar shortfall to reach the minimum SoC.
+        soc = telemetry.planning_soc_pct
         if (
             not solar_only
-            and telemetry.vehicle_soc_pct is not None
+            and soc is not None
             and vehicle.min_soc_pct > 0
-            and telemetry.vehicle_soc_pct < vehicle.min_soc_pct
+            and soc < vehicle.min_soc_pct
         ):
             immediate_wanted = True
             immediate_source = "min_soc"
             immediate_target_a = limit_a
             immediate_code = "charging_min_soc"
             immediate_params = {
-                "soc": round(telemetry.vehicle_soc_pct, 0),
+                "soc": round(soc, 1),
+                "estimated": telemetry.vehicle_soc_estimated_pct is not None,
                 "min_soc": vehicle.min_soc_pct,
                 "amps": limit_a,
             }
-            immediate_reason = f"Min SoC active ({telemetry.vehicle_soc_pct:.0f}% < {vehicle.min_soc_pct}%) at {limit_a}A"
+            immediate_reason = f"Min SoC active ({soc:.1f}% → {vehicle.min_soc_pct}%) at {limit_a}A"
         elif preconditioning:
             immediate_wanted = True
             immediate_source = "precondition"

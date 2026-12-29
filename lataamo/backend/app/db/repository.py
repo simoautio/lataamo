@@ -276,6 +276,19 @@ class Repository:
     # ------------------------------------------------------------------
     # Charging Sessions
     # ------------------------------------------------------------------
+    async def get_soc_tracker(self, session_id: int) -> str | None:
+        async with self.db.session_factory() as session:
+            return await session.scalar(select(ChargingSessionRow.soc_tracker_json).where(
+                ChargingSessionRow.id == session_id, ChargingSessionRow.status == "active",
+            ))
+
+    async def save_soc_tracker(self, session_id: int, payload: str | None) -> None:
+        async with self.db.session_factory() as session:
+            row = await session.get(ChargingSessionRow, session_id)
+            if row and row.status == "active":
+                row.soc_tracker_json = payload
+                await session.commit()
+
     async def get_session_meter(self, session_id: int) -> float | None:
         async with self.db.session_factory() as session:
             return await session.scalar(
@@ -404,12 +417,14 @@ class Repository:
         meter_wh: float,
         baseline_immediate_cost: float,
         end_soc_pct: float | None = None,
+        soc_tracker_json: str | None = None,
     ) -> SessionSummary | None:
         async with self.db.session_factory() as session:
             row = await session.get(ChargingSessionRow, session_id)
             if row is None:
                 return None
 
+            row.soc_tracker_json = soc_tracker_json
             row.total_kwh += ev_kwh_delta
             row.solar_kwh += solar_kwh_delta
             row.grid_kwh += grid_kwh_delta
@@ -453,6 +468,7 @@ class Repository:
             row = await session.get(ChargingSessionRow, session_id)
             if row is None:
                 return None
+            row.soc_tracker_json = None
             row.ended_at = _ensure_utc(ended_at)
             row.status = status
             if baseline_immediate_cost is not None:

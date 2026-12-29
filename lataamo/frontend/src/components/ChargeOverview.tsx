@@ -1,5 +1,5 @@
 import { useI18n } from "../i18n/I18nContext";
-import { formatPower } from "../i18n/formatReason";
+import { formatPower, formatVehicleSoc } from "../i18n/formatReason";
 import type { LiveSnapshot } from "../types/api";
 
 export function chargeHeading(s: LiveSnapshot, fi: boolean) {
@@ -21,14 +21,14 @@ export function chargeHeading(s: LiveSnapshot, fi: boolean) {
 }
 
 export function WallReadings({ snapshot, stale }: { snapshot: LiveSnapshot; stale: boolean }) {
-  const fi = useI18n().lang === "fi";
+  const { lang, locale } = useI18n();
+  const fi = lang === "fi";
   const { charger, telemetry, active_session } = snapshot;
-  const soc = telemetry.vehicle_soc_pct;
   const power = stale || charger.meter_stale || charger.connected === false ? "—" : formatPower(charger.power_w);
   const energy = active_session?.total_kwh ?? 0;
   const readings = [
     [fi ? "Latausteho" : "Charging power", power],
-    [fi ? "Auton akku" : "Car battery", soc == null ? "—" : Math.round(soc) + "%"],
+    [fi ? "Auton akku" : "Car battery", formatVehicleSoc(telemetry, locale) || "—"],
     [fi ? "Ladattu" : "Charged", energy.toFixed(1) + " kWh"],
   ];
   return <dl className="my-5 grid grid-cols-2 gap-3 sm:grid-cols-3">

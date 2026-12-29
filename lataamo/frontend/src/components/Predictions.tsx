@@ -45,8 +45,8 @@ export function PowerPrediction({ estimate, fi }: { estimate: PowerEstimate | nu
         <p className="text-[var(--evcc-muted)]">
           {fi ? "Arvio yhtäjaksoiselle lataukselle." : "Estimated time with uninterrupted charging."}{" "}
           {estimate.uses_rated_power && (fi
-            ? "Puuttuvat mittaukset korvataan nimellisteholla."
-            : "Ranges with too few samples use rated power.")}
+            ? "Jos mittauksia on liian vähän, arvio käyttää suunnittelutehoa."
+            : "Ranges with too few samples use planning power.")}
         </p>
       )}
       {estimate.schedule_risk && (

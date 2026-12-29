@@ -58,6 +58,20 @@ Kojelaudalla **Arvio** tai **≈** merkitsee laskettua varaustasoa. Sen vieress�
 
 Lataamo aloittaa arvion enintään 30 minuuttia vanhasta lukemasta ja lopettaa sen kasvattamisen tunnin kuluttua lähtölukeman aikaleimasta. Ilman luotettavaa lähtölukemaa käytössä on auton ilmoittama prosentti, jos se on saatavilla. Suunnitelman esilämmityksen aikana arvio ei kasva. Auton itsenäinen lämmitys ja muut kulutuslaitteet voivat silti nostaa arviota todellista varausta suuremmaksi.
 
+## Kun latausteho jää suunniteltua pienemmäksi
+
+Avaa **Asetukset → Autot** ja valitse autolle **Opi enimmäislatausvirta**. Jätä **Suunnitteluteho (kW)** arvoon **0** ja tallenna. Oppiminen on oletuksena pois päältä. Ilman opittua arvoa Lataamo laskee tehon vaiheista, jännitteestä ja auton sekä laturin virtarajoista. Kolmella vaiheella, 230 voltilla ja 13 ampeerilla tulos on 8,97 kW.
+
+Kojelaudalla **Tavoite**-rivin alla näkyy ensin oppimisen eteneminen ja sitten **Arvioitu maksimiteho**. Avaa rivi nähdäksesi mittaushistorian. Jos auto ottaa toistuvasti 11 A ja mittari näyttää 7,5 kW, Lataamo varaa aikaa 7,5 kW:n mukaan. Se voi edelleen pyytää 13 A ja havaita tehon nousun.
+
+Lataamo käyttää havaintoja täydellä virtapyynnöllä. Se laskee vartille mediaanin kolmesta tuoreesta mittauksesta vähintään 30 sekunnin välein. Se ohittaa muun muassa tunnistetut kuormanhallinnan rajoitukset, esilämmityksen ja vähintään 90 prosentin varaustason, kun varaustaso tunnetaan. Jos laturi ilmoittaa vain tehon, Lataamo arvioi virran tehon, vaiheiden ja jännitteen perusteella.
+
+Neljän hyväksytyn vartin jälkeen Lataamo käyttää suurinta vähintään kahdessa vartissa saavutettua tasoa. Mukaan otetaan enintään 24 viimeisintä hyväksyttyä varttia 28 päivän ajalta samalle autolle, laturille, vaihemäärälle ja enimmäisvirran asetukselle. Jos kuormanhallinta rajoittaa kaikkia mittauksia eikä laturi ilmoita siitä, arvio voi jäädä matalaksi.
+
+Voit myös syöttää suunnittelutehon käsin. Esimerkiksi **5,5** ohittaa opitun arvon ajoituksessa. Mittausten keruu jatkuu, jos oppiminen on päällä. Käytä laturin mittaamaa kaikkien vaiheiden yhteistehoa ennen lataushäviöitä. Lataamo huomioi hyötysuhteen erikseen ja käyttää aina enintään virtarajojen mukaista tehoa.
+
+Esimerkiksi 58 kWh:n akkuun tarvitaan 20 prosentista 90 prosenttiin 40,6 kWh. Kun hyötysuhde on 90 %, laturilta tarvitaan noin 45,1 kWh. Teholla 5,5 kW lataukseen kuluu noin 8 tuntia 12 minuuttia eli 33 varttia, jos lataus alkaa vartin rajalla ja jatkuu keskeytyksettä. Laturin virtaraja voi edelleen olla 13 A.
+
 ## Puuttuvien hintojen käsittely
 
 Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkön hinta → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.

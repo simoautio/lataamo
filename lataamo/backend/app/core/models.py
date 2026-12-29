@@ -3,7 +3,7 @@ from __future__ import annotations
 import re
 from datetime import datetime
 from enum import StrEnum
-from typing import Any, Literal
+from typing import Any, Literal, NamedTuple
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import BaseModel, Field, field_validator, model_validator
@@ -108,6 +108,8 @@ class VehicleProfile(BaseModel):
     name: str
     icon: str = "car"  # car | suv | van | bike
     capacity_kwh: float = Field(default=64.0, ge=5.0, le=250.0)
+    planning_power_kw: float = Field(default=0, ge=0, le=25)
+    learn_max_current: bool = False
     adaptive_charging: bool = False
     predict_charging_power: bool = False
     soc_entity: str = ""
@@ -442,6 +444,23 @@ class AppSettings(BaseModel):
     vehicles: list[VehicleProfile] = Field(default_factory=default_vehicles)
     mqtt: MqttSettings = Field(default_factory=MqttSettings)
 
+    def current_limits_a(self) -> tuple[int, int]:
+        vehicle = self.get_active_vehicle()
+        return (
+            max(self.charger.min_current_a, vehicle.min_current_a or 0),
+            min(self.charger.max_current_a, vehicle.max_current_a or self.charger.max_current_a),
+        )
+
+    def power_range_kw(self, phases: int) -> tuple[float, float]:
+        low, high = self.current_limits_a()
+        voltage = self.site.nominal_voltage_v * max(1, min(3, phases))
+        return low * voltage / 1000, high * voltage / 1000
+
+    def planning_peak_kw(self, phases: int, learned_kw: float | None = None) -> float:
+        """Manual power takes precedence over learning, within the configured limits."""
+        _, rated = self.power_range_kw(phases)
+        return min(rated, self.get_active_vehicle().planning_power_kw or learned_kw or rated)
+
     def get_active_vehicle(self) -> VehicleProfile:
         for v in self.vehicles:
             if v.id == self.smart.active_vehicle_id:
@@ -568,6 +587,27 @@ class ChargerState(BaseModel):
         )
 
 
+class CurrentProfile(NamedTuple):
+    vehicle_id: str
+    station: str
+    phases: int
+    limit_a: int
+
+
+class CurrentSample(BaseModel):
+    timestamp: datetime
+    current_a: float
+    power_kw: float
+
+
+class CurrentEstimate(BaseModel):
+    limit_a: int
+    phases: int
+    peak_a: float | None = None
+    peak_kw: float | None = None
+    history: list[CurrentSample]
+
+
 class EfficiencyEstimate(BaseModel):
     value: float = Field(ge=0.7, le=1)
     sample_count: int
@@ -601,7 +641,9 @@ class StrategyEstimate(BaseModel):
 
 class ChargePlan(StrategyEstimate):
     generated_at: datetime
+    power_range_kw: tuple[float, float] | None = None
     configured_power_kw: float | None = None
+    power_source: Literal["rated", "manual", "learned"] = "rated"
     next_three_hours_c_kwh: float | None = None
     estimated_grid_cost: float = 0.0
     efficiency: EfficiencyEstimate | None = None
@@ -612,6 +654,7 @@ class ChargePlan(StrategyEstimate):
     margin_extra_cost: float = 0
     margin_reduced: bool = False
     learned_power_used: bool = False
+    learned_current_a: float | None = None
     source_plan_id: str | None = None  # None = one-time, else RepeatingPlan.id
     precondition_min: int = Field(default=0, ge=0, le=120)
     target_type: PlannerTargetType = PlannerTargetType.SOC
@@ -712,6 +755,7 @@ class LoadManagementHint(BaseModel):
 
 
 class LiveSnapshot(BaseModel):
+    current_estimate: CurrentEstimate | None = None
     load_management: LoadManagementHint | None = None
     access: Literal["open", "locked", "pending", "approved"] = "open"
     connection_id: str | None = None

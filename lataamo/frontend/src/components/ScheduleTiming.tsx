@@ -1,8 +1,113 @@
+import { ChevronDown } from "lucide-react";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
-import type { ChargePlan } from "../types/api";
+import type { ChargePlan, CurrentEstimate } from "../types/api";
 
-export function ScheduleTiming({ plan, timeZone }: { plan: ChargePlan; timeZone?: string }) {
+type TimingProps = { plan: ChargePlan; timeZone?: string };
+
+type PowerProps = {
+  plan?: ChargePlan;
+  estimate?: CurrentEstimate | null;
+  timeZone?: string;
+};
+
+export function PlanningPower({ plan, estimate, timeZone }: PowerProps) {
+  const { lang, locale } = useI18n();
+  const fi = lang === "fi";
+  const number = (value: number) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
+  const power = plan?.configured_power_kw;
+  const manual = plan?.power_source === "manual";
+  const learnedAmps = plan?.learned_current_a;
+  const range = plan?.power_range_kw;
+  const rate = (kw: number, amps: number) => (
+    <strong className="whitespace-nowrap text-[var(--evcc-text)]">{number(kw)} kW · {number(amps)} A</strong>
+  );
+  const summary = (
+    <span className="flex flex-wrap items-baseline gap-x-1.5 gap-y-1">
+      {power != null && learnedAmps == null && (
+        <>
+          <span>{manual ? (fi ? "Asetettu suunnitteluteho" : "Manual planning power")
+            : (fi ? "Suunnitteluteho" : "Planning power")}</span>
+          <strong className="text-[var(--evcc-text)]">{number(power)} kW</strong>
+          {!manual && <span>({fi ? "laskennallinen" : "calculated"})</span>}
+        </>
+      )}
+      {learnedAmps != null && power != null ? (
+        <>{fi ? "Arvioitu maksimiteho" : "Estimated maximum power"} {rate(power, learnedAmps)}</>
+      ) : estimate && (
+        <span className="inline-flex flex-wrap items-baseline gap-x-1.5">
+          {estimate.peak_kw != null && estimate.peak_a != null
+            ? <>{fi ? "Arvioitu maksimiteho" : "Estimated maximum power"} {rate(estimate.peak_kw, estimate.peak_a)}</>
+            : <>{fi ? "Opitaan maksimitehoa" : "Learning peak power"} · {estimate.history.length}/4</>}
+        </span>
+      )}
+    </span>
+  );
+  const limits = range && (
+    <span>{fi ? "Virtarajoilla" : "At configured limits"} {range.map(number).join("–")} kW</span>
+  );
+  if (!estimate) {
+    return power == null ? null : (
+      <p className="flex flex-wrap gap-x-3 gap-y-1 text-xs text-[var(--evcc-muted)]">{summary}{limits}</p>
+    );
+  }
+  return (
+    <details className="group text-xs tabular-nums text-[var(--evcc-muted)]">
+      <summary className="flex min-h-8 cursor-pointer list-none items-center justify-between gap-2 [&::-webkit-details-marker]:hidden">
+        {summary}
+        <ChevronDown className="size-4 shrink-0 transition group-open:rotate-180" />
+      </summary>
+      <div className="mt-1 space-y-2 border-t border-[var(--evcc-border)] pt-3">
+        <div className="flex flex-wrap items-baseline justify-between gap-1">
+          <strong className="text-[var(--evcc-text)]">{fi ? "Mittaushistoria" : "Measurement history"} · {estimate.phases} × {estimate.limit_a} A</strong>
+          {limits}
+        </div>
+        <p className="leading-relaxed">{fi
+          ? "Arvio perustuu vähintään kahdessa vartissa saavutettuun tasoon. Mukana on enintään 24 viimeisintä varttia 28 päivältä. Tunnistetut kuormanhallinnan rajoitukset jäävät pois."
+          : "The estimate uses the highest level reached in at least two quarters, from up to 24 recent quarters in 28 days. Detected load management limits are excluded."}</p>
+        {estimate.history.length > 0 ? (
+          <div className="max-h-52 overflow-y-auto">
+            <table className="w-full text-right">
+              <thead className="sticky top-0 bg-[var(--evcc-surface-alt)]">
+                <tr>
+                  <th scope="col" className="py-1 text-left">{fi ? "Vartti" : "Interval"}</th>
+                  <th scope="col">{fi ? "Virta" : "Current"}</th>
+                  <th scope="col">{fi ? "Teho" : "Power"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {estimate.history.map((s) => (
+                  <tr key={s.timestamp} className="border-t border-[var(--evcc-border)]">
+                    <th scope="row" className="py-1.5 text-left font-normal">
+                      {formatTime(s.timestamp, locale, timeZone, {
+                        day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23",
+                      })}
+                    </th>
+                    <td>{number(s.current_a)} A</td>
+                    <td className="font-medium text-[var(--evcc-text)]">{number(s.power_kw)} kW</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        ) : (
+          <p>{fi ? "Odotetaan latausta täydellä virtapyynnöllä." : "Waiting for charging at the full current request."}</p>
+        )}
+      </div>
+    </details>
+  );
+}
+
+export function ScheduleTiming({ plan, timeZone, estimate }: TimingProps & PowerProps) {
+  return (
+    <>
+      <PlanningPower plan={plan} timeZone={timeZone} estimate={estimate} />
+      <BufferTiming plan={plan} timeZone={timeZone} />
+    </>
+  );
+}
+
+function BufferTiming({ plan, timeZone }: TimingProps) {
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
   const margin = plan.departure_margin_min;

@@ -31,6 +31,7 @@ import {
 } from "../i18n/formatReason";
 import { PriceBreakdown } from "./PlanAheadChart";
 import { PlanPanel } from "./PlanPanel";
+import { PlanningPower } from "./ScheduleTiming";
 import { VehicleIcon } from "./VehicleIcon";
 import { VehicleSocBar } from "./VehicleSocBar";
 import { ChargingAccess } from "./ChargingAccess";
@@ -361,6 +362,11 @@ export function LoadpointCard({
         ) : savedMode === "pv" ? (
           settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
         ) : <PlanPanel snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />)}
+        {!wall && snapshot.current_estimate && !snapshot.plan?.departure_at && (
+          <div className="evcc-inset mt-3 rounded-xl px-3 py-1">
+            <PlanningPower estimate={snapshot.current_estimate} timeZone={timeZone} />
+          </div>
+        )}
 
         {/* Interactive VehicleSoC Battery Bar */}
         {!wall && (compact ? (

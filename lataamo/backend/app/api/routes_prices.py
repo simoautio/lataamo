@@ -34,11 +34,16 @@ async def get_prices(request: Request) -> dict:
         else ({}, {}, {})
     )
     solar_map = snapshot.telemetry.solar_forecast_w_by_slot if snapshot else {}
-    active_phases = (
+    active_phases = settings.charger.phases_configured or (
         snapshot.charger.active_phases
         if snapshot and snapshot.charger.active_phases
         else settings.charger.default_phases
     )
+    current = snapshot.current_estimate if snapshot else None
+    peak_kw = (plan.configured_power_kw if plan else None) or settings.planning_peak_kw(
+        active_phases, current.peak_kw if current else None,
+    )
+    vehicle_capacity = settings.get_active_vehicle().capacity_kwh
     # Daily predicted solar totals (kWh) for ForecastModal
     today_solar_kwh = 0.0
     tomorrow_solar_kwh = 0.0
@@ -61,10 +66,9 @@ async def get_prices(request: Request) -> dict:
         predicted_solar_w = solar.get(st, 0)
         house_w = house.get(st)
         amps = plan.amps_by_slot.get(st, 0) if plan else 0
-        planned_w = amps * active_phases * settings.site.nominal_voltage_v
+        planned_w = min(peak_kw * 1000, amps * active_phases * settings.site.nominal_voltage_v)
         solar_surplus_w = max(0.0, float(predicted_solar_w) - float(house_w or 0.0))
         planned_solar_w = min(float(planned_w), solar_surplus_w)
-        vehicle_capacity = settings.get_active_vehicle().capacity_kwh
         if plan and soc is not None and vehicle_capacity > 0:
             soc = min(
                 100.0,
@@ -79,7 +83,7 @@ async def get_prices(request: Request) -> dict:
             eff_price_c, _ = compute_effective_slot_price(
                 s.total_price_c_kwh,
                 solar_map.get(st, 0),
-                active_phases * settings.charger.max_current_a * settings.site.nominal_voltage_v / 1000,
+                peak_kw,
                 settings,
                 s.feedin_price_c_kwh,
                 house_baseload_w=house_w,

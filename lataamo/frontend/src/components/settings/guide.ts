@@ -13,7 +13,7 @@ const keywords = {
   charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow",
   grid: "teho kuormanhallinta anturi sulake verkko vaihevirrat virtaraja import export sensor power boost wallbox phase currents load management L1 L2 L3 ocpp",
   price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin",
-  vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range",
+  vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range suunnitteluteho latausteho maksimiteho opi enimmäislatausvirta maksimivirta learn maximum current planning power kW",
   solar: "pv paneelit ylijäämä kotiakku ennuste solar surplus forecast storage battery",
   general: "suomi english aika ulkoasu nimi tumma vaalea teema automaattinen light dark mode automatic theme export json kieli time zone",
   connections: "home assistant mqtt token tunnus palvelin anturit tunnista autodetect notifications ilmoitukset",
@@ -45,6 +45,11 @@ export function settingsIssue(form: AppSettings, saved: AppSettings, entities: H
   : { tab: Tab; message: string } | null {
   const ha = form.home_assistant;
   if (!validZone(form.site.timezone)) return { tab: "general", message: t.setup.invalidZone };
+  if (form.vehicles?.some(v => v.planning_power_kw < 0 || v.planning_power_kw > 25)) {
+    return { tab: "vehicles", message: form.site.language === "fi"
+      ? "Valitse suunnitteluteho väliltä 0–25 kW."
+      : "Set planning power between 0 and 25 kW." };
+  }
   if (ha.grid_phase_limit_a) {
     const phases = [ha.phase_l1_current_entity, ha.phase_l2_current_entity, ha.phase_l3_current_entity]
       .map(e => e?.trim());

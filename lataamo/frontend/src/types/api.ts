@@ -21,6 +21,8 @@ export interface VehicleProfile {
   name: string;
   icon: string;
   capacity_kwh: number;
+  planning_power_kw: number;
+  learn_max_current: boolean;
   adaptive_charging: boolean;
   predict_charging_power: boolean;
   soc_entity: string;
@@ -154,6 +156,14 @@ export interface ChargerState {
   last_seen_at: string | null;
 }
 
+export interface CurrentEstimate {
+  peak_a: number | null;
+  peak_kw: number | null;
+  limit_a: number;
+  phases: number;
+  history: { timestamp: string; current_a: number; power_kw: number }[];
+}
+
 export interface PowerEstimate {
   target_soc_pct: number;
   charge_minutes: number | null;
@@ -172,6 +182,9 @@ export interface PlanPreview extends ChargePlan {
 
 export interface ChargePlan {
   configured_power_kw?: number | null;
+  power_source?: "rated" | "manual" | "learned";
+  learned_current_a?: number | null;
+  power_range_kw?: [number, number] | null;
   next_three_hours_c_kwh?: number | null;
   charge_by: string | null;
   departure_margin_min: number;
@@ -326,6 +339,7 @@ export interface OcppDiagnostics extends Partial<ChargerState> {
 export type TemporaryAction = "charge_30" | "charge_60" | "pause_30" | "cancel";
 
 export interface LiveSnapshot {
+  current_estimate?: CurrentEstimate | null;
   load_management?: {
     source: "ocpp" | "offer" | "phases";
     reason: "power_boost" | "power_sharing" | null;

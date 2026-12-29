@@ -12,6 +12,7 @@ try {
   const vehicle = { ...newVehicle("Cupra"), soc_entity: "sensor.saved" };
   assert.equal(vehicle.adaptive_charging, false);
   assert.equal(vehicle.predict_charging_power, false);
+  assert.equal(vehicle.learn_max_current, false);
   const learning = renderToStaticMarkup(createElement(VehicleFields, {
     vehicle: { ...vehicle, predict_charging_power: true }, entities: [], onChange() {},
   }));
@@ -29,6 +30,7 @@ try {
     for (const entities of [[], available]) {
       const html = renderToStaticMarkup(createElement(VehicleFields, { vehicle, wizard, entities, onChange() {} }));
       assert.equal(html.includes("Learn charging efficiency"), !wizard);
+      assert.equal(html.includes("Learn maximum charging current"), !wizard);
       assert.equal(html.includes("Predict charging power"), !wizard);
       assert.doesNotMatch(html, /Use learned power for scheduling/);
       const fields = html.match(/<select id=[\s\S]*?<\/select>/g) ?? [];

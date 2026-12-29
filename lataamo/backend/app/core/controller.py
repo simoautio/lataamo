@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from pydantic import ValidationError
 
 from app.core.clock import Clock, SystemClock
+from app.core.current_learning import CurrentLearning
 from app.core.diagnostics import active_alerts, departure_risk, load_management_hint
 from app.core.energy_accounting import (
     attribute_energy_sample,
@@ -122,6 +123,7 @@ class ChargingController:
         )
 
         self.profiles = Profiles()
+        self.current_learning = CurrentLearning(repo)
         self._profile_hour: datetime | None = None
         self._efficiency: EfficiencyEstimate | None = None
         self._last_record = None
@@ -912,7 +914,8 @@ class ChargingController:
     def _baseline_power(self, charger: ChargerState | None) -> float:
         cfg = self.settings.charger
         phases = cfg.phases_configured or (charger.active_phases if charger else cfg.default_phases)
-        return self.state_machine.charge_limit_a(self.settings) * self.settings.site.nominal_voltage_v * phases / 1000
+        estimate = self.current_learning.estimate(self.settings, phases)
+        return self.settings.planning_peak_kw(phases, estimate.peak_kw if estimate else None)
 
     async def _close_session(self, now, charger=None, telemetry=None, current_price=None):
         if self._active_session is None:
@@ -1031,6 +1034,7 @@ class ChargingController:
                 kind=plan.target_type.value,
                 strategy=plan.strategy.value,
                 capacity=self.settings.get_active_vehicle().capacity_kwh,
+                planning_power_kw=plan.configured_power_kw or self.settings.get_active_vehicle().planning_power_kw,
                 efficiency=self.effective_efficiency,
                 voltage=self.settings.site.nominal_voltage_v,
                 prices=[
@@ -1080,12 +1084,15 @@ class ChargingController:
         if plan and plan.target_type != PlannerTargetType.SOC:
             return None
         target = plan.target_value if plan else settings.get_active_vehicle().limit_soc_pct
+        phases = settings.charger.phases_configured or charger.active_phases
+        current = self.current_learning.estimate(settings, phases)
         estimate = self.profiles.power_estimate(
             settings,
-            settings.charger.phases_configured or charger.active_phases,
+            phases,
             telemetry.planning_soc_pct,
             target,
             self.effective_efficiency,
+            learned_kw=current.peak_kw if current else None,
         )
         if estimate and estimate.charge_minutes and plan and plan.departure_at:
             available = sum(
@@ -1103,6 +1110,7 @@ class ChargingController:
         phases = settings.charger.phases_configured or charger.active_phases
         guest = settings.smart.active_vehicle_id == "guest"
         estimate = None if guest else self._efficiency
+        current = self.current_learning.estimate(settings, phases)
 
         def build(strategy):
             smart = settings.smart.model_copy()
@@ -1121,6 +1129,7 @@ class ChargingController:
                 current_limit_a=limit,
                 actual_surplus_w=surplus * settings.site.nominal_voltage_v * phases,
                 calibrated=True,
+                current_estimate=current,
             )
 
         plan = build(settings.smart.planner_strategy)
@@ -1263,6 +1272,8 @@ class ChargingController:
                 else 0.0
             )
 
+            phases = self.settings.charger.phases_configured or charger.active_phases
+            await self.current_learning.refresh(self.settings, phases, now)
             profile_hour = now.replace(minute=0, second=0, microsecond=0)
             if self._profile_hour != profile_hour:
                 await self._refresh_profiles(now)
@@ -1519,6 +1530,8 @@ class ChargingController:
                     metadata={},
                 )
             snapshot.load_management = load_management_hint(snapshot, self.settings, previous, self.effective_efficiency)
+            await self.current_learning.observe(snapshot, self.settings)
+            snapshot.current_estimate = self.current_learning.estimate(self.settings, phases)
             snapshot.alerts = active_alerts(snapshot, self.settings, previous)
             self._notify_risk(snapshot)
             before = {a.code: a for a in previous.alerts} if previous else {}

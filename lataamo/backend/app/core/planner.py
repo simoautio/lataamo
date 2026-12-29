@@ -8,6 +8,7 @@ from zoneinfo import ZoneInfo
 from app.core.models import (
     AppSettings,
     ChargePlan,
+    CurrentEstimate,
     PlannerTargetType,
     PlanStrategy,
     PowerBand,
@@ -322,6 +323,7 @@ def compute_charge_plan(
     actual_surplus_w: float | None = None,
     calibrated: bool = False,
     power_bands: list[PowerBand] | None = None,
+    current_estimate: CurrentEstimate | None = None,
 ) -> ChargePlan:
     goal = resolve_active_goal(now_utc, settings)
     if goal is not None and goal.departure_utc > now_utc + timedelta(days=8):
@@ -335,7 +337,7 @@ def compute_charge_plan(
         return _build_plan(
             replace(goal, departure_margin_min=minutes), now_utc, settings, price_slots,
             session_kwh_charged, vehicle_soc_pct, active_phases, solar_forecast_w_by_slot,
-            house_by_slot, current_limit_a, actual_surplus_w, calibrated, power_bands,
+            house_by_slot, current_limit_a, actual_surplus_w, calibrated, power_bands, current_estimate,
         )
 
     if not goal.auto_margin or goal.strategy != PlanStrategy.CHEAPEST:
@@ -369,14 +371,18 @@ def _build_plan(
     actual_surplus_w: float | None,
     calibrated: bool,
     power_bands: list[PowerBand] | None,
+    current_estimate: CurrentEstimate | None,
 ) -> ChargePlan:
     smart = settings.smart
     vehicle = settings.get_active_vehicle()
     battery_capacity_kwh = vehicle.capacity_kwh or smart.vehicle_battery_kwh
 
-    max_a = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
-    min_a = max(settings.charger.min_current_a, vehicle.min_current_a or 0)
+    min_a, max_a = settings.current_limits_a()
     kw_per_a = settings.site.nominal_voltage_v * max(1, min(3, active_phases)) / 1000
+    if vehicle.planning_power_kw or not vehicle.learn_max_current:
+        current_estimate = None
+    learned_kw = current_estimate.peak_kw if current_estimate else None
+    peak_kw = settings.planning_peak_kw(active_phases, learned_kw)
     requested_finish = goal.departure_utc - timedelta(minutes=goal.departure_margin_min)
 
     if goal.target_type == PlannerTargetType.SOC:
@@ -398,7 +404,7 @@ def _build_plan(
             )
     elif goal.target_type == PlannerTargetType.HOURS:
         # Hours of charging at full power, expressed as battery-side energy.
-        target_kwh_total = goal.target_value * max_a * kw_per_a * smart.charging_efficiency
+        target_kwh_total = goal.target_value * peak_kw * smart.charging_efficiency
         battery_kwh_remaining = max(
             0.0, target_kwh_total - session_kwh_charged * smart.charging_efficiency
         )
@@ -432,7 +438,6 @@ def _build_plan(
 
     start = floor_to_slot(now_utc)
     step = timedelta(minutes=SLOT_MINUTES)
-    peak_kw = max_a * kw_per_a
     # Only historical replays supply saved power bands.
     learned = None
     if goal.target_type == PlannerTargetType.SOC and power_bands:
@@ -589,10 +594,14 @@ def _build_plan(
             _, solar_energy, amps[ts], _ = simulated[ts]
         else:
             required = max(min_a, math.ceil(energy / (durations[ts] * kw_per_a) - 1e-8))
+            # A full interval assumes the charger can offer all available amps, even
+            # when the vehicle typically draws less. Only trim partial allocations.
+            full = energy >= peak_kw * durations[ts] - 1e-8
             amps[ts] = (
-                limits[ts] if goal.strategy == PlanStrategy.IMMEDIATE else min(limits[ts], required)
+                limits[ts] if full or goal.strategy == PlanStrategy.IMMEDIATE else min(limits[ts], required)
             )
-            solar_energy = energy * min(1, surplus[ts] / (amps[ts] * kw_per_a))
+            power = min(peak_kw, amps[ts] * kw_per_a)
+            solar_energy = energy * min(1, surplus[ts] / power)
         if energy - solar_energy > 1e-6:
             grid_slots.append(ts)
         if solar_energy > 0:
@@ -638,13 +647,15 @@ def _build_plan(
         if learned is not None or goal.strategy == PlanStrategy.IMMEDIATE:
             hours = (
                 simulated[last][3] if learned is not None
-                else allocation[last] / (amps[last] * kw_per_a)
+                else allocation[last] / min(peak_kw, amps[last] * kw_per_a)
             )
             finish = max(now_utc, last) + timedelta(hours=hours)
     future = [prices.get(start + i * step) for i in range(1, 13)]
     return ChargePlan(
         generated_at=now_utc,
+        power_range_kw=settings.power_range_kw(active_phases),
         configured_power_kw=peak_kw,
+        power_source="learned" if learned_kw else "manual" if vehicle.planning_power_kw else "rated",
         next_three_hours_c_kwh=(
             sum(p.total_price_c_kwh for p in future) / len(future) if all(future) else None
         ),
@@ -652,7 +663,8 @@ def _build_plan(
         charge_by=charge_by,
         departure_margin_min=goal.departure_margin_min,
         margin_reduced=charge_by > requested_finish,
-        learned_power_used=learned is not None,
+        learned_power_used=learned is not None or learned_kw is not None,
+        learned_current_a=current_estimate.peak_a if current_estimate else None,
         source_plan_id=goal.source_plan_id,
         strategy=goal.strategy,
         target_type=goal.target_type,

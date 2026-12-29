@@ -446,7 +446,79 @@ async def test_predictions_without_grid_meter_are_advisory(controller):
     assert not replay(await c.repo.site_history(NOW, replay=True), c.settings)
 
 
-async def test_live_chart_and_replay_use_plan_rates_and_margin(controller):
+def test_plan_uses_user_limits_without_rewriting_them():
+    cfg = planned()
+    cfg.smart.planner_departure_time = "10:00"
+    cfg.charger.min_current_a = 6
+    cfg.charger.max_current_a = 13
+    cfg.smart.planner_target_value = 5
+    prices = _make_slots(NOW, [10] * 14)
+    original = cfg.model_dump()
+    plan = compute_charge_plan(NOW, cfg, prices, 0, None, 3)
+    assert plan.power_range_kw == pytest.approx((4.14, 8.97))
+    assert set(plan.amps_by_slot.values()) == {7, 13}
+    assert cfg.model_dump() == original
+    car = cfg.get_active_vehicle()
+    car.min_current_a, car.max_current_a = 8, 10
+    original = cfg.model_dump()
+    single = compute_charge_plan(NOW, cfg, prices, 0, None, 1)
+    assert single.power_range_kw == pytest.approx((1.84, 2.30))
+    assert set(single.amps_by_slot.values()) == {8, 10}
+    assert cfg.model_dump() == original
+
+
+@pytest.mark.parametrize("strategy", list(PlanStrategy))
+def test_vehicle_planning_power_reserves_enough_quarters(strategy):
+    cfg = planned()
+    cfg.charger.max_current_a = 13
+    cfg.smart.planner_strategy = strategy
+    cfg.smart.planner_target_type = PlannerTargetType.SOC
+    cfg.smart.planner_target_value = 90
+    cfg.smart.planner_departure_time = "18:30"
+    cfg.get_active_vehicle().capacity_kwh = 58
+    prices = _make_slots(NOW, [10] * 48)
+    nominal = compute_charge_plan(NOW, cfg, prices, 0, 20, 3)
+    assert nominal.slots_required == 21
+
+    cfg.get_active_vehicle().planning_power_kw = 5.5
+    plan = compute_charge_plan(NOW, cfg, prices, 0, 20, 3)
+    assert plan.slots_required == 33 and not plan.deadline_warning
+    assert plan.power_range_kw == pytest.approx((4.14, 8.97))
+    assert plan.grid_kwh == pytest.approx(40.6 / 0.9, abs=0.001)
+    assert max(plan.energy_by_slot.values()) == pytest.approx(1.375)
+    assert list(plan.amps_by_slot.values()).count(13) >= 32
+    duration = timedelta(hours=40.6 / 0.9 / 5.5)
+    assert plan.latest_start == plan.departure_at - duration
+    if strategy == PlanStrategy.IMMEDIATE:
+        assert plan.estimated_finish_at == NOW + duration
+
+    cfg.smart.planner_departure_time = "11:45"
+    short = compute_charge_plan(NOW, cfg, prices, 0, 20, 3)
+    assert short.deadline_warning
+    assert short.shortfall_kwh == pytest.approx(40.6 / 0.9 - 5.25 * 5.5, abs=0.001)
+
+
+def test_planning_power_respects_solar_share_and_lower_current_limits():
+    cfg = planned()
+    cfg.charger.max_current_a = 13
+    cfg.get_active_vehicle().planning_power_kw = 5.5
+    cfg.smart.planner_strategy = PlanStrategy.SOLAR
+    cfg.smart.planner_departure_time = "07:00"
+    cfg.smart.planner_target_value = 3
+    cfg.smart.solar_forecast_enabled = True
+    prices = _make_slots(NOW, [10, 10])
+    later = NOW + timedelta(minutes=15)
+    plan = compute_charge_plan(NOW, cfg, prices, 0, None, 3, {later: 5500},
+                               house_by_slot={later: 0}, calibrated=True, current_limit_a=6)
+    assert plan.amps_by_slot == {NOW: 6, later: 13}
+    assert plan.grid_kwh == 1.035
+    assert plan.expected_solar_kwh == 1.375
+    single = compute_charge_plan(NOW, cfg, prices, 0, None, 1)
+    assert single.configured_power_kw == pytest.approx(2.99)
+
+
+@pytest.mark.parametrize("cap, peak, minutes, soc", [(0, 8.97, 45, 73.7), (5.5, 5.5, 60 * 6 / 5.5, 72.3)])
+async def test_live_chart_and_replay_use_plan_rates_and_margin(controller, cap, peak, minutes, soc):
     from types import SimpleNamespace
 
     from app.api.routes_prices import get_prices
@@ -460,6 +532,7 @@ async def test_live_chart_and_replay_use_plan_rates_and_margin(controller):
     c.settings.smart.charging_efficiency = 1
     vehicle = c.settings.get_active_vehicle()
     vehicle.capacity_kwh = 60
+    vehicle.planning_power_kw = cap
     vehicle.predict_charging_power = True
     c.settings.charger.max_current_a = 13
     c.settings.charger.driver = ChargerDriverType.OCPP
@@ -483,11 +556,11 @@ async def test_live_chart_and_replay_use_plan_rates_and_margin(controller):
     c._price_slots = _make_slots(NOW, [10, 12, 14, 16, 18, 20])
     snap = await c.run_once()
     assert not snap.plan.learned_power_used and snap.target_current_a == 13
-    assert snap.plan.configured_power_kw == pytest.approx(8.97)
-    assert snap.plan.estimated_finish_at == NOW + timedelta(minutes=45)
+    assert snap.plan.configured_power_kw == pytest.approx(peak)
+    assert snap.plan.estimated_finish_at == NOW + timedelta(minutes=minutes)
     prices = await get_prices(SimpleNamespace(app=SimpleNamespace(state=SimpleNamespace(controller=c))))
-    assert prices["slots"][0]["planned_w"] == 8970
-    assert prices["slots"][0]["vehicle_soc"] == 73.7
+    assert prices["slots"][0]["planned_w"] == pytest.approx(peak * 1000)
+    assert prices["slots"][0]["vehicle_soc"] == soc
     driver.get_state.return_value = plugged().model_copy(update={
         "status": ChargerHardwareStatus.CHARGING, "offered_current_a": 13,
         "measured_current_a": 8, "power_w": 5520,
@@ -496,11 +569,12 @@ async def test_live_chart_and_replay_use_plan_rates_and_margin(controller):
     c.clock.advance(60)
     updated = await c.run_once()
     assert updated.target_current_a == 13
-    assert updated.plan.energy_by_slot[NOW] == pytest.approx(8.97 * 14 / 60, abs=0.001)
+    assert updated.plan.energy_by_slot[NOW] == pytest.approx(peak * 14 / 60, abs=0.001)
     rows = await c.repo.site_history(NOW, replay=True)
     c.settings.smart.planner_departure_margin_min = 0
+    vehicle.planning_power_kw = 3
     result = replay(rows, c.settings)[0]
-    assert result["simulated"]["kwh"] == pytest.approx(2.2425, abs=0.001)
+    assert result["simulated"]["kwh"] == pytest.approx(peak / 4, abs=0.001)
 
 
 async def test_rejected_command_no_demo_on_hardware(controller):

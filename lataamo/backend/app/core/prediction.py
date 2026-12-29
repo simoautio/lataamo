@@ -201,13 +201,13 @@ class Profiles:
         soc: float | None,
         target: float,
         efficiency: float,
+        learned_kw: float | None = None,
     ) -> PowerEstimate | None:
         bands = self.power_bands(settings, phases)
         if not bands:
             return None
         vehicle = settings.get_active_vehicle()
-        limit = min(settings.charger.max_current_a, vehicle.max_current_a or settings.charger.max_current_a)
-        rated = limit * phases * settings.site.nominal_voltage_v / 1000
+        fallback_kw = settings.planning_peak_kw(phases, learned_kw)
         result = PowerEstimate(bands=bands, target_soc_pct=target)
         hours = 0.0
         learned = False
@@ -219,7 +219,7 @@ class Profiles:
             if delta > 0:
                 learned |= kw is not None
                 result.uses_rated_power |= kw is None
-                hours += delta * vehicle.capacity_kwh / 100 / efficiency / (kw or rated)
+                hours += delta * vehicle.capacity_kwh / 100 / efficiency / (kw or fallback_kw)
         if learned:
             result.charge_minutes = ceil(hours * 60 - 1e-8)
         return result

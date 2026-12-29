@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.31.0
+- Enable **Settings → Vehicles → Learn maximum charging current** and leave **Planning power (kW)** at **0** to schedule charging using the power your car repeatedly draws. Learning is off by default. Your current limits stay the same.
+- Open the power row under **Target** to see the estimated maximum power, current and measurement history. Lataamo starts using the estimate after four qualifying quarters. It looks for a level reached in at least two of the latest 24 qualifying quarters within 28 days.
+- Learning skips detected load management limits, scheduled preheating and known battery levels of 90% or more. Persistent restrictions that the charger does not report can still lower the estimate.
+- Enter a planning power in kW to override the estimate. Smart schedules, previews, solar estimates and departure warnings use the selected power.
+- The dashboard distinguishes requested current from actual draw and shows the power range allowed by the vehicle and charger settings.
+
 ## 0.30.0
 - The dashboard distinguishes pauses reported by the car and the charger over local OCPP. No Wallbox cloud integration is required.
 - Diagnostics separate requested, acknowledged, offered and measured current. A reported 0 A stays visible even when the charger accepted a higher limit. A dash means the offer is unknown.

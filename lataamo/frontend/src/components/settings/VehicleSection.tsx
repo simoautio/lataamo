@@ -16,6 +16,8 @@ export function newVehicle(name: string): VehicleProfile {
     name,
     icon: "car",
     capacity_kwh: 64,
+    planning_power_kw: 0,
+    learn_max_current: false,
     adaptive_charging: false,
     predict_charging_power: false,
     soc_entity: "",
@@ -159,6 +161,31 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
             <NumberField min={0} max={80} value={v.min_soc_pct}
               onChange={(n) => onChange({ min_soc_pct: n })} className={inputCls} />
           </Field>
+          <Field {...t.fields.vehiclePlanningPower}>
+            <NumberField min={0} max={25} value={v.planning_power_kw ?? 0}
+              onChange={(n) => onChange({ planning_power_kw: n })} className={inputCls} />
+          </Field>
+          {v.id !== "guest" && (
+            <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
+              <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"
+                checked={v.learn_max_current ?? false}
+                onChange={(e) => onChange({ learn_max_current: e.target.checked })} />
+              <span>
+                {fi ? "Opi enimmäislatausvirta" : "Learn maximum charging current"}
+                <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
+                  {fi
+                    ? "Lataamo arvioi maksimitehon neljän mitatun vartin jälkeen. Virtarajat pysyvät ennallaan. Näet mittaushistorian kojelaudalla."
+                    : "Lataamo estimates peak power after four qualifying quarters. Current limits stay the same. See the measurement history on the dashboard."}
+                </span>
+                {v.learn_max_current && v.planning_power_kw > 0 && (
+                  <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-300">
+                    {fi ? "Mittauksia kerätään. Aseta suunnittelutehoksi 0, jotta suunnitelma käyttää opittua tehoa."
+                      : "Measurements are being collected. Set planning power to 0 to use the learned estimate."}
+                  </span>
+                )}
+              </span>
+            </label>
+          )}
           {v.id !== "guest" && (
             <label className="evcc-inset flex cursor-pointer items-start gap-3 rounded-xl p-3 text-sm">
               <input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-emerald-500"

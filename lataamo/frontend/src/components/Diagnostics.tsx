@@ -84,7 +84,7 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
   const configuredPower = snapshot.plan?.configured_power_kw;
   const rows = [
     ...(settings ? [[fi ? "Asetettu virta-alue" : "Configured current range", `${minA}–${maxA} A`]] : []),
-    ...(configuredPower != null ? [[fi ? "Asetettu enimmäisteho" : "Configured maximum power", formatPower(configuredPower * 1000)]] : []),
+    ...(configuredPower != null ? [[fi ? "Suunnitteluteho" : "Planning power", formatPower(configuredPower * 1000)]] : []),
     [fi ? "Laturi" : "Charger", c.connected
       ? c.status_known === false ? (fi ? "Odotetaan tilaa" : "Awaiting status") : formatChargerStatus(c.status, fi ? "fi" : "en")
       : statuses.offline],

@@ -117,6 +117,17 @@ class ControlEventRow(Base):
     metadata_json: Mapped[str] = mapped_column(Text, default="{}")
 
 
+class CurrentSampleRow(Base):
+    __tablename__ = "current_samples"
+    vehicle_id: Mapped[str] = mapped_column(primary_key=True)
+    station: Mapped[str] = mapped_column(primary_key=True)
+    phases: Mapped[int] = mapped_column(primary_key=True)
+    limit_a: Mapped[int] = mapped_column(primary_key=True)
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True, index=True)
+    current_a: Mapped[float]
+    power_kw: Mapped[float]
+
+
 class SiteSampleRow(Base):
     __tablename__ = "site_samples"
     timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)

@@ -51,18 +51,12 @@ class ControlStateMachine:
             return settings.charger.phases_configured
         return max(1, min(3, charger.active_phases or settings.charger.default_phases))
 
-    def _effective_limits(self, settings: AppSettings) -> tuple[int, int]:
-        veh = settings.get_active_vehicle()
-        min_a = max(settings.charger.min_current_a, veh.min_current_a or settings.charger.min_current_a)
-        max_a = min(settings.charger.max_current_a, veh.max_current_a or settings.charger.max_current_a)
-        return min_a, max_a
-
     def charge_limit_a(self, settings: AppSettings) -> int:
         """Highest current Lataamo may offer: charger and vehicle limits only.
 
         House fuse protection is left to an external load-management meter.
         """
-        return self._effective_limits(settings)[1]
+        return settings.current_limits_a()[1]
 
     def compute_pv_surplus_a(
         self,
@@ -131,12 +125,11 @@ class ControlStateMachine:
         approved: bool = False,
     ) -> ControlDecision:
         prev_state = self.state
-        min_a, _ = self._effective_limits(settings)
+        min_a, limit_a = settings.current_limits_a()
         mode = settings.smart.active_mode
         if mode != ChargeMode.SMART:
             plan = None  # The dashboard can still display a preview.
         vehicle = settings.get_active_vehicle()
-        limit_a = self.charge_limit_a(settings)
         pv_surplus_a = self.compute_pv_surplus_a(settings, telemetry, charger)
         watts = pv_surplus_a * self._effective_phases(settings, charger) * settings.site.nominal_voltage_v
         solar_only = mode == ChargeMode.PV

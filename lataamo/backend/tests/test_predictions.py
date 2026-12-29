@@ -116,6 +116,10 @@ async def test_history_keeps_power_groups_separate_and_predicts_across_bands():
         assert estimate.charge_minutes == 135
         assert profiles.power_estimate(cfg, 3, 80, 100, 0.9).charge_minutes == 150
         assert profiles.power_estimate(cfg, 3, 60, 80, 1).charge_minutes == 78
+        cfg.get_active_vehicle().planning_power_kw = 6
+        # Missing band uses 6 kW, measured band retains its 8 kW median.
+        assert profiles.power_estimate(cfg, 3, 60, 80, 1).charge_minutes == 105
+        cfg.get_active_vehicle().planning_power_kw = 0
         assert profiles.power_estimate(cfg, 3, 60, 70, 1).charge_minutes is None
         assert profiles.power_estimate(cfg, 1, 80, 100, 1).charge_minutes is None
         cfg.charger.max_current_a = 10

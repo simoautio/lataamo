@@ -186,6 +186,20 @@ Enable **Settings → Vehicles → Learn charging efficiency** separately for ea
 
 After three qualifying sessions, the median estimate applies to departure plans, projected battery levels and remaining time. **Plan details** shows the value and sample count. The profile refreshes hourly and after session closure. With less history or when you turn learning off, Lataamo uses the configured efficiency. Changing cars during an active session invalidates its starting battery reading so different cars' readings cannot be combined.
 
+## Planning power
+
+Open **Settings → Vehicles** and enable **Learn maximum charging current** for a saved car. Leave **Planning power (kW)** at **0** to use the estimate automatically. Learning is off by default. Until an estimate is available, Lataamo calculates power from voltage, phases and the lower of the charger and vehicle current limits. At 13 A on three phases at 230 V this gives 8.97 kW.
+
+Open the power row under **Target** on the dashboard to see the measurement history. The row shows progress, then **Estimated maximum power**. If the car repeatedly draws 11 A at 7.5 kW, plans and previews use 7.5 kW. Lataamo can still request 13 A and detect a higher peak later.
+
+At full current request, Lataamo takes the median of three fresh readings at least 30 seconds apart in a quarter. It skips detected load management limits, preheating, known battery levels of 90% or more, simulation, shadow mode and guest charging. OCPP needs an acknowledged request and fresh meter data. A Home Assistant charger needs fresh power reports. When current is unavailable, Lataamo estimates it from AC power, voltage and phase count.
+
+After four qualifying quarters, Lataamo uses the highest current and power each reached in at least two quarters. History covers the latest 24 qualifying quarters within 28 days for the same vehicle, charger, phase count and current limit. A single high spike or brief drop has little effect. Persistent load management that the charger does not report can still produce a low estimate.
+
+To override the estimate, enter the total measured AC power across all phases, for example **5.5**. A manual value takes priority while learning can continue in the background. The planner always caps power at the configured limits. It can still request less current for a partial interval or to match solar surplus.
+
+For a 58 kWh battery going from 20% to 90%, charging at 90% efficiency requires 45.1 kWh at the charger. At 5.5 kW this takes about 8 hours 12 minutes, or 33 quarter-hour slots starting on a quarter-hour boundary. Charging pauses can extend this time.
+
 ## Charging power by battery level
 
 In **Settings → Vehicles**, enable **Predict charging power by battery level** for a saved car. Open **Power by battery level** below the dashboard battery gauge or in a percentage-based plan preview. This option works independently of efficiency learning.
@@ -194,9 +208,7 @@ Lataamo records at most one qualifying reading per 15-minute interval. It needs 
 
 The display shows the median power for three battery ranges, below 70%, 70% to below 90%, and 90% to full. Each range needs four qualifying readings from the last 28 days for the same vehicle, charger driver, phase count and current limit. Collection starts when you enable the option. The counts show how much data each estimate uses.
 
-Once a range between the current battery level and the target has sufficient history, Lataamo estimates uninterrupted charging time across those ranges. The estimate uses the configured battery capacity, effective charging efficiency and rated power for any range still missing data. Predictions are advisory. If the estimate exceeds the time reserved for charging, review the target, strategy or departure.
-
-Smart plans and previews use the lower of the charger and vehicle maximum currents. At 13 A on three phases at 230 V, the planner assumes 8.97 kW, or about 2.24 kWh from the wall per full 15-minute interval. Recent draw and learned power estimates do not change that assumption. The planner can still request less current for a partial interval or to match solar surplus. Historical replays retain any saved battery-level power bands.
+Once a range between the current battery level and the target has sufficient history, Lataamo estimates uninterrupted charging time across those ranges. The estimate uses the configured battery capacity, effective charging efficiency and planning power for any range still missing data. Battery-level predictions are advisory and independent of maximum current learning. Historical replays retain the planning power and any saved battery-level power bands.
 
 ## Solar forecast accuracy
 

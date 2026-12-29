@@ -14,6 +14,8 @@ from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from app.core.models import (
     AppSettings,
     ControlEventRecord,
+    CurrentProfile,
+    CurrentSample,
     PriceSlot,
     SessionSummary,
 )
@@ -22,6 +24,7 @@ from app.db.database import Database
 from app.db.models import (
     ChargingSessionRow,
     ControlEventRow,
+    CurrentSampleRow,
     PriceSlotRow,
     SessionSampleRow,
     SettingsRow,
@@ -160,9 +163,28 @@ class Repository:
             await session.commit()
         return settings
 
-    # ------------------------------------------------------------------
-    # Price Slots
-    # ------------------------------------------------------------------
+    async def record_current(self, profile: CurrentProfile, sample: CurrentSample, cutoff: datetime):
+        async with self.db.session_factory() as session:
+            await session.execute(
+                sqlite_insert(CurrentSampleRow)
+                .values(**profile._asdict(), **sample.model_dump())
+                .on_conflict_do_nothing()
+            )
+            await session.execute(delete(CurrentSampleRow).where(CurrentSampleRow.timestamp < cutoff))
+            await session.commit()
+
+    async def current_history(self, profile: CurrentProfile, cutoff: datetime, count: int) -> list[CurrentSample]:
+        async with self.db.session_factory() as session:
+            rows = await session.scalars(
+                select(CurrentSampleRow).filter_by(**profile._asdict())
+                .where(CurrentSampleRow.timestamp >= cutoff)
+                .order_by(CurrentSampleRow.timestamp.desc()).limit(count)
+            )
+            return [
+                CurrentSample(timestamp=_ensure_utc(r.timestamp), current_a=r.current_a, power_kw=r.power_kw)
+                for r in rows
+            ]
+
     async def record_site(self, now, telemetry, payload):
         async with self.db.session_factory() as session:
             await session.execute(

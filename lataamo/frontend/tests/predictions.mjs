@@ -22,7 +22,7 @@ try {
   const power = render(PowerPrediction, { estimate, fi: false });
   assert.match(power, /1h 43m.*95%/);
   assert.match(power, /3\/4.*8\.0 kW.*4\.5 kW/);
-  assert.match(power, /rated power/);
+  assert.match(power, /planning power/);
   assert.match(power, /may need more time/);
   assert.doesNotMatch(render(PowerPrediction, {
     estimate: { ...estimate, charge_minutes: null, schedule_risk: false }, fi: true,

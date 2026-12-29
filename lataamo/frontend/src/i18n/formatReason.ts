@@ -90,6 +90,23 @@ export function formatTime(
   }
 }
 
+function currentText(snapshot: LiveSnapshot, lang: Lang, locale: string): string {
+  const request = snapshot.target_current_a ?? snapshot.reason_params?.amps;
+  if (request == null) return "—";
+  const fi = lang === "fi";
+  const label = snapshot.shadow_mode ? (fi ? "tavoite" : "target") : (fi ? "pyyntö" : "requested");
+  const requested = `${label} ${request} A`;
+  const c = snapshot.charger;
+  if (!c?.connected || c.meter_stale || c.measured_current_a == null || snapshot.shadow_mode || snapshot.load_management) return requested;
+  const amps = (a: number) => a.toLocaleString(locale, { maximumFractionDigits: 1 }) + " A";
+  const parts = [requested];
+  if (c.reported_offer_a != null && Math.abs(Number(request) - c.measured_current_a) >= 1) {
+    parts.push((fi ? "tarjottu " : "offered ") + amps(c.reported_offer_a));
+  }
+  parts.push((fi ? "toteutunut " : "actual ") + amps(c.measured_current_a));
+  return parts.join(" · ");
+}
+
 /**
  * Render structured backend `reason_code` + `reason_params` in 100% native Finnish or English.
  */
@@ -100,6 +117,7 @@ export function formatStatusReason(
   timeZone: string | undefined,
 ): string {
   const code = snapshot.reason_code;
+  const current = currentText(snapshot, lang, locale);
   const p = snapshot.reason_params || {};
   const cd = snapshot.countdown_s > 0 ? formatCountdown(snapshot.countdown_s) : "";
 
@@ -139,30 +157,30 @@ export function formatStatusReason(
       case "sensor_stale":
         return `Verkkomittarin tieto vanhentunut (${p.age_s ?? 0}s) — turvavirta ${p.failsafe_a ?? 0} A`;
       case "charging_min_soc":
-        return `Vähimmäisvaraus (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) • ladataan ${p.amps ?? 0} A`;
+        return `Vähimmäisvaraus (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) · ${current}`;
       case "charging_battery_boost":
-        return `Akku-boost aktiivinen (kotiakku ${p.battery_soc ?? 0}%) • ${p.amps ?? 0} A`;
+        return `Akku-boost aktiivinen (kotiakku ${p.battery_soc ?? 0}%) · ${current}`;
       case "charging_battery_buffer":
-        return `Kotiakun puskurilataus (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) • ${p.amps ?? 0} A`;
+        return `Kotiakun puskurilataus (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) · ${current}`;
       case "charging_precondition":
-        return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
+        return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) · ${current}`;
       case "charging_now":
-        return `Heti-tila · ${p.amps ?? 0} A`;
-      case "charging_schedule": return `Ajastettu lataus • ${p.amps ?? 0} A`;
+        return `Heti-tila · ${current}`;
+      case "charging_schedule": return `Ajastettu lataus · ${current}`;
       case "standby_schedule": return `Odotetaan seuraavaa latausaikaa`;
       case "schedule_empty": return `Lisää latausaika aloittaaksesi`;
       case "phase_pause": return `Lataus tauolla vaiheenvaihtoa varten`;
       case "charging_plan_slot":
-        return `Suunnitelman mukainen lataus · ${p.amps ?? 0} A`;
+        return `Suunnitelman mukainen lataus · ${current}`;
       case "charging_negative_feedin":
         return `Negatiivinen myyntihinta (${p.feedin ?? 0} snt) • ladataan autoon`;
       case "charging_pv": {
         const amps = Number(p.amps ?? 0);
         const pvA = Number(p.pv_a ?? amps);
         if (pvA > 0 && pvA + 0.2 < amps) {
-          return `Ladataan auringosta ja verkosta · ${amps} A`;
+          return `Ladataan auringosta ja verkosta · ${current}`;
         }
-        return `Ladataan aurinkosähköllä · ${amps} A`;
+        return `Ladataan aurinkosähköllä · ${current}`;
       }
       case "pv_enable_pending":
         return `Aurinkoa riittävästi (${p.pv_a ?? 0} A) — käynnistyy ${cd}`;
@@ -202,30 +220,30 @@ export function formatStatusReason(
     case "sensor_stale":
       return `Grid meter stale (${p.age_s ?? 0}s) — failsafe ${p.failsafe_a ?? 0} A`;
     case "charging_min_soc":
-      return `Min SoC priority (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) • ${p.amps ?? 0} A`;
+      return `Min SoC priority (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) · ${current}`;
     case "charging_battery_boost":
-      return `Battery Boost active (home battery ${p.battery_soc ?? 0}%) • ${p.amps ?? 0} A`;
+      return `Battery Boost active (home battery ${p.battery_soc ?? 0}%) · ${current}`;
     case "charging_battery_buffer":
-      return `Home battery buffer (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) • ${p.amps ?? 0} A`;
+      return `Home battery buffer (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) · ${current}`;
     case "charging_precondition":
-      return `Preconditioning before departure (${p.minutes ?? 0} min) • ${p.amps ?? 0} A`;
+      return `Preconditioning before departure (${p.minutes ?? 0} min) · ${current}`;
     case "charging_now":
-      return `Now mode · ${p.amps ?? 0} A`;
-    case "charging_schedule": return `Scheduled charging • ${p.amps ?? 0} A`;
+      return `Now mode · ${current}`;
+    case "charging_schedule": return `Scheduled charging · ${current}`;
     case "standby_schedule": return `Waiting for next charging window`;
     case "schedule_empty": return `Add a charging window to start`;
     case "phase_pause": return `Paused for phase switching`;
     case "charging_plan_slot":
-      return `Charging as scheduled · ${p.amps ?? 0} A`;
+      return `Charging as scheduled · ${current}`;
     case "charging_negative_feedin":
       return `Negative export price (${p.feedin ?? 0} c) — absorbing into EV`;
     case "charging_pv": {
       const amps = Number(p.amps ?? 0);
       const pvA = Number(p.pv_a ?? amps);
       if (pvA > 0 && pvA + 0.2 < amps) {
-        return `Charging from solar and grid · ${amps} A`;
+        return `Charging from solar and grid · ${current}`;
       }
-      return `Charging from solar · ${amps} A`;
+      return `Charging from solar · ${current}`;
     }
     case "pv_enable_pending":
       return `Solar surplus ready (${p.pv_a ?? 0} A) — starting in ${cd}`;

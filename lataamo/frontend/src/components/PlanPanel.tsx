@@ -93,6 +93,7 @@ export function PlanPanel({
         </div>
         {action}
       </div>
+      <ScheduleTiming plan={plan} timeZone={timeZone} estimate={snapshot.current_estimate} />
       <PlanNotices plan={plan} smart={smart} shadow={snapshot.shadow_mode} />
       <dl className="grid grid-cols-3 gap-2">
         {[
@@ -106,7 +107,6 @@ export function PlanPanel({
           </div>
         ))}
       </dl>
-      <ScheduleTiming plan={plan} timeZone={timeZone} />
       {total > 0 && (
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <button type="button" className="underline decoration-dotted underline-offset-4"

@@ -56,6 +56,7 @@ def replay(rows, settings):
         smart.planner_strategy = PlanStrategy(d["strategy"])
         smart.charging_efficiency = d["efficiency"]
         settings.get_active_vehicle().capacity_kwh = d["capacity"]
+        settings.get_active_vehicle().planning_power_kw = d.get("planning_power_kw", 0)
         settings.site.nominal_voltage_v = d["voltage"]
         prices = [
             PriceSlot(

@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.32.0";
+const CARD_VERSION = "0.32.1";
 
 const MODES = [
   { id: "off", tone: "off" },
@@ -46,6 +46,7 @@ const SUFFIX_HINTS = {
 
 const TEXT = {
   fi: {
+    chargingMode: "Lataustila",
     modes: { off: "Pois", pv: "Aurinko", schedule: "Ajastus", smart: "Äly", now: "Nyt" },
     states: {
       charging: "Ladataan",
@@ -90,12 +91,16 @@ const TEXT = {
     faultSub: "Tarkista laturin tila Lataamosta",
     offlineSub: "Laturiin ei ole yhteyttä",
     editorTitle: "Otsikko",
-    editorCompact: "Kompakti tila (vain tila ja moodipainikkeet)",
+    editorLanguage: "Kortin kieli",
+    editorDefault: "Lataamon kieli (oletus)",
+    editorHA: "Home Assistantin kieli",
+    editorCompact: "Tiivis näkymä (vain tila ja lataustavan valinta)",
     editorShowPlan: "Näytä suunnitelmarivi ja pikasäädöt",
     editorOpenUrl: "Lataamon osoite (valinnainen linkki, esim. /lataamo)",
     editorPrefix: "Entiteetin etuliite (valinnainen, esim. lataamo)",
   },
   en: {
+    chargingMode: "Charging mode",
     modes: { off: "Off", pv: "Solar", schedule: "Timer", smart: "Smart", now: "Now" },
     states: {
       charging: "Charging",
@@ -140,12 +145,28 @@ const TEXT = {
     faultSub: "Check charger status in Lataamo",
     offlineSub: "Charger is offline",
     editorTitle: "Title",
+    editorLanguage: "Card language",
+    editorDefault: "Lataamo language (default)",
+    editorHA: "Home Assistant language",
     editorCompact: "Compact mode (status and mode buttons only)",
     editorShowPlan: "Show plan bar and quick controls",
     editorOpenUrl: "Lataamo URL (optional link, e.g. /lataamo)",
     editorPrefix: "Entity prefix (optional, e.g. lataamo)",
   },
 };
+
+function cardLanguage(hass, config, ids) {
+  const choice = config.language;
+  if (choice === "fi" || choice === "en") return choice;
+  if (choice !== "ha") {
+    // Reuse the resolved mode entity so prefixes and explicit mappings also select the language.
+    const id = (ids ?? resolveLataamoEntities(hass, config)).mode;
+    const saved = hass?.states?.[id]?.attributes?.lataamo_language;
+    if (saved === "fi" || saved === "en") return saved;
+  }
+  const raw = hass?.locale?.language || hass?.language || "en";
+  return String(raw).toLowerCase().startsWith("fi") ? "fi" : "en";
+}
 
 function isNumericState(stateObj) {
   if (!stateObj) return false;
@@ -748,11 +769,6 @@ export class LataamoCard extends HTMLElement {
     };
   }
 
-  _lang() {
-    const raw = this._hass?.locale?.language || this._hass?.language || "en";
-    return String(raw).toLowerCase().startsWith("fi") ? "fi" : "en";
-  }
-
   _call(domain, service, data) {
     if (!this._hass) return;
     this._hass.callService(domain, service, data);
@@ -773,20 +789,19 @@ export class LataamoCard extends HTMLElement {
   _render() {
     const root = this.shadowRoot;
     if (!root) return;
-    const lang = this._lang();
-    const t = TEXT[lang];
-    const locale = lang === "fi" ? "fi-FI" : "en-GB";
-
     if (!this._hass) {
       root.innerHTML = `<style>${CARD_STYLES}</style><ha-card><div class="empty">Lataamo…</div></ha-card>`;
       return;
     }
 
     const ids = resolveLataamoEntities(this._hass, this._config);
+    const lang = cardLanguage(this._hass, this._config, ids);
+    const t = TEXT[lang];
+    const locale = lang === "fi" ? "fi-FI" : "en-GB";
     const st = (k) => (ids[k] ? this._hass.states[ids[k]] : null);
 
     if (!ids.mode && !ids.control_state && !ids.ev_power_w) {
-      root.innerHTML = `<style>${CARD_STYLES}</style><ha-card><div class="empty">${escapeHtml(t.notFound)}</div></ha-card>`;
+      root.innerHTML = `<style>${CARD_STYLES}</style><ha-card lang="${lang}"><div class="empty">${escapeHtml(t.notFound)}</div></ha-card>`;
       return;
     }
 
@@ -1093,7 +1108,7 @@ export class LataamoCard extends HTMLElement {
 
     root.innerHTML = `
       <style>${CARD_STYLES}</style>
-      <ha-card style="--lataamo-accent:${accent};--lataamo-accent-soft:${accentSoft};">
+      <ha-card lang="${lang}" style="--lataamo-accent:${accent};--lataamo-accent-soft:${accentSoft};">
         <div class="stack">
           <div class="header">
             <div class="title-wrap">
@@ -1121,7 +1136,7 @@ export class LataamoCard extends HTMLElement {
 
           ${socHtml}
 
-          <div class="modes" role="group" aria-label="Charging mode">
+          <div class="modes" role="group" aria-label="${t.chargingMode}">
             ${modeButtonsHtml}
           </div>
 
@@ -1224,9 +1239,9 @@ class LataamoCardEditor extends HTMLElement {
   }
 
   set hass(hass) {
-    const first = !this._hass;
     this._hass = hass;
-    if (first) this._render();
+    const lang = cardLanguage(hass, this._config);
+    if (lang !== this._lang) this._render(lang);
   }
 
   _emit(patch) {
@@ -1240,18 +1255,20 @@ class LataamoCardEditor extends HTMLElement {
     );
   }
 
-  _render() {
+  _render(lang = cardLanguage(this._hass, this._config)) {
     const root = this.shadowRoot;
     if (!root) return;
-    const rawLang = this._hass?.locale?.language || this._hass?.language || "en";
-    const t = String(rawLang).toLowerCase().startsWith("fi") ? TEXT.fi : TEXT.en;
+    this._lang = lang;
+    const t = TEXT[lang];
+    const languages = { auto: t.editorDefault, ha: t.editorHA, fi: "Suomi", en: "English" };
+    const choice = this._config.language ?? "auto";
 
     root.innerHTML = `
       <style>
         .ed { display: flex; flex-direction: column; gap: 12px; padding: 6px 0; font-size: 13px; }
         .row { display: flex; flex-direction: column; gap: 4px; }
         .row label { color: var(--secondary-text-color); font-size: 12px; }
-        .row input[type="text"] {
+        .row input[type="text"], .row select {
           padding: 8px 10px;
           border-radius: 8px;
           border: 1px solid var(--divider-color, rgba(127, 127, 127, 0.3));
@@ -1261,10 +1278,18 @@ class LataamoCardEditor extends HTMLElement {
         }
         .chk { display: flex; align-items: center; gap: 8px; cursor: pointer; }
       </style>
-      <div class="ed">
+      <div class="ed" lang="${lang}">
         <div class="row">
           <label>${escapeHtml(t.editorTitle)}</label>
           <input type="text" data-k="title" value="${escapeHtml(this._config.title ?? "Lataamo")}" />
+        </div>
+        <div class="row">
+          <label for="language">${t.editorLanguage}</label>
+          <select id="language" data-k="language">
+            ${Object.entries(languages).map(([id, label]) =>
+              `<option value="${id}" ${choice === id ? "selected" : ""}>${escapeHtml(label)}</option>`
+            ).join("")}
+          </select>
         </div>
         <label class="chk">
           <input type="checkbox" data-k="compact" ${this._config.compact ? "checked" : ""} />
@@ -1285,6 +1310,10 @@ class LataamoCardEditor extends HTMLElement {
       </div>
     `;
 
+    root.querySelector('[data-k="language"]')?.addEventListener("change", (event) => {
+      this._emit({ language: event.target.value });
+      this._render();
+    });
     root.querySelectorAll('input[type="text"]').forEach((el) => {
       el.addEventListener("change", () => {
         const val = el.value.trim();

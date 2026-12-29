@@ -99,6 +99,8 @@ This optional integration adds a Lataamo device, sensors, controls and a Lovelac
 3. Restart Home Assistant Core. Under **Settings → Devices & services**, confirm the discovered Lataamo device. For the app, Supervisor supplies credentials internally. Leave port 7070 unpublished. For standalone, select **Add integration → Lataamo** and enter a controller URL reachable from Home Assistant and the Lataamo password. A separate host or container needs a reachable proxy URL.
 4. Edit a Home Assistant dashboard, choose **Add card** and search for **Lataamo**. The integration registers the card automatically. Reload the browser after updating.
 
+The card follows the language saved in Lataamo by default. In the card editor, use **Card language** to follow each user's Home Assistant language or pick **Suomi** or **English** for that card. The YAML options are `language: auto` (default), `ha`, `fi` and `en`. If the controller language is unavailable, the default falls back to Home Assistant.
+
 The device refreshes every five seconds and after commands. Use **Charging Problem** and **Primary Alert** for [fault notifications](lataamo/DOCS.md#charging-diagnostics-and-alerts). **Plan Average Price** includes the value of solar exports forgone during the remaining charge. It disappears when no scheduled energy remains.
 
 **Migrating from MQTT** — Both integrations can expose the same values with different entity IDs. Update dashboards and automations first. To stop automatic reconnection, disable **Auto-discover MQTT broker** in the app options, then disable MQTT under **Lataamo → Settings → Connections**.

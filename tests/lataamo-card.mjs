@@ -153,6 +153,64 @@ assert.match(cardEn.shadowRoot.innerHTML, /Standby/);
 assert.match(cardEn.shadowRoot.innerHTML, /12\.5 c\/kWh/);
 assert.match(cardEn.shadowRoot.innerHTML, /Solar/);
 
+// A card without a language setting follows its own controller, even on an English dashboard.
+const englishHA = { ...hassTagged, locale: { language: "en-GB" }, states: structuredClone(hassTagged.states) };
+const modeAttrs = englishHA.states[resolved.mode].attributes;
+modeAttrs.lataamo_language = "fi";
+const localized = new LataamoCard();
+localized.setConfig({ title: "Autotalli" });
+localized.hass = englishHA;
+assert.match(localized.shadowRoot.innerHTML, /Ladataan/);
+assert.match(localized.shadowRoot.innerHTML, /aria-label="Lataustila"/);
+assert.match(localized.shadowRoot.innerHTML, /Sähkön hinta/);
+assert.doesNotMatch(localized.shadowRoot.innerHTML, /Charging mode/);
+localized.setConfig({ language: "ha" });
+assert.match(localized.shadowRoot.innerHTML, /Electricity price/);
+localized.setConfig({ language: "en" });
+localized.hass = { ...englishHA, locale: { language: "fi-FI" } };
+assert.match(localized.shadowRoot.innerHTML, /Charging mode/);
+localized.setConfig({ language: "auto" });
+modeAttrs.lataamo_language = "en";
+localized.hass = { ...englishHA, locale: { language: "fi-FI" } };
+assert.match(localized.shadowRoot.innerHTML, /Electricity price/);
+modeAttrs.lataamo_language = "fi";
+localized.hass = englishHA;
+assert.match(localized.shadowRoot.innerHTML, /Sähkön hinta/);
+
+// Pick the correct controller on dashboards with multiple Lataamo installations.
+const secondMode = "select.toinen_tila";
+localized.hass = { ...englishHA, states: {
+  ...englishHA.states,
+  [secondMode]: { state: "smart", attributes: { lataamo_key: "mode", lataamo_language: "en" } },
+} };
+localized.setConfig({ entities: { mode: secondMode } });
+assert.match(localized.shadowRoot.innerHTML, /Electricity price/);
+localized.setConfig({ prefix: "autotalli" });
+assert.match(localized.shadowRoot.innerHTML, /Sähkön hinta/);
+localized.setConfig({});
+
+// Older controllers and MQTT keep the HA fallback and support a per-card language.
+localized.hass = { ...hassFallback, locale: { language: "fi-FI" } };
+assert.match(localized.shadowRoot.innerHTML, /Valmiustila/);
+localized.hass = hassFallback;
+assert.match(localized.shadowRoot.innerHTML, /Standby/);
+localized.setConfig({ language: "fi" });
+assert.match(localized.shadowRoot.innerHTML, /Valmiustila/);
+
+// The editor uses the same language as the card and tracks changes without reopening it.
+const Editor = customElements.get("lataamo-card-editor");
+const editor = new Editor();
+editor.setConfig({ title: "Autotalli" });
+editor.hass = englishHA;
+assert.match(editor.shadowRoot.innerHTML, /Kortin kieli/);
+assert.match(editor.shadowRoot.innerHTML, /<option value="auto" selected/);
+modeAttrs.lataamo_language = "en";
+editor.hass = englishHA;
+assert.match(editor.shadowRoot.innerHTML, /Card language/);
+editor.setConfig({ language: "fi" });
+assert.match(editor.shadowRoot.innerHTML, /<option value="fi" selected/);
+assert.match(editor.shadowRoot.innerHTML, /Otsikko/);
+
 const scheduled = structuredClone(hassTagged.states);
 scheduled["select.autotalli_tila"].state = "schedule";
 scheduled["binary_sensor.autotalli_chg"].state = "off";

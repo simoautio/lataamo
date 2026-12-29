@@ -302,6 +302,17 @@ def test_settings_report_supervisor_management_without_exposing_credentials(tmp_
     assert not public_settings(settings).ha_supervisor_managed
 
 
+def test_home_assistant_follows_saved_language(tmp_path, monkeypatch):
+    monkeypatch.setattr(runtime_config, "password", "test")
+    with TestClient(create_app(db_path=tmp_path / "test.db", enable_ocpp=False)) as client:
+        client.auth = ("lataamo", "test")
+        for language in ("fi", "en"):
+            assert client.patch("/api/settings/appearance", json={"language": language}).status_code == 200
+            data = client.get("/api/home-assistant").json()
+            assert data["language"] == language
+            assert "language" not in data["entities"]
+
+
 def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
     import httpx
 

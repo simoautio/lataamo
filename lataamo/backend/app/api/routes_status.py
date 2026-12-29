@@ -157,7 +157,8 @@ async def home_assistant(request: Request) -> dict:
     entities["charging_access"] = {"platform": "lock", "name": "Charging access"}
     state = build_state_payload(snapshot, settings)
     state["charging_access"] = snapshot.access
-    return {"version": request.app.version, "entities": entities, "state": state,
+    return {"version": request.app.version, "language": settings.site.language,
+            "entities": entities, "state": state,
             "connection_id": snapshot.connection_id}
 
 

@@ -5,6 +5,14 @@ from .entity import LataamoEntity, setup
 
 class Select(LataamoEntity, SelectEntity):
     @property
+    def extra_state_attributes(self):
+        attrs = super().extra_state_attributes
+        language = self.coordinator.data.get("language")
+        if self.key == "mode" and language in ("fi", "en"):
+            attrs["lataamo_language"] = language
+        return attrs
+
+    @property
     def options(self):
         return self.description["options"]
 

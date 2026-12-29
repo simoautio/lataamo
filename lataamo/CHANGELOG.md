@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.32.1
+- The Home Assistant dashboard card and its editor now follow the language saved in Lataamo. Existing cards pick up the change automatically. If the language is unavailable, the card follows Home Assistant.
+- Under **Card language**, choose **Suomi**, **English** or each user's Home Assistant language for an individual card. In YAML, use `language: fi`, `en`, `ha` or `auto` (default).
+- Update both the Lataamo app and the Home Assistant integration, restart Home Assistant Core and reload the dashboard.
+
 ## 0.32.0
 - Smart charging now reacts to sustained slowdowns for saved vehicles with a percentage or kWh goal. When the measured pace leaves 30 minutes or less to spare, Lataamo can start earlier, use more expensive intervals or increase the requested current within the configured limits.
 - Lataamo checks fresh readings from the last 15 minutes while requesting full current. It adjusts the plan when power stays at or below 90% of normal planning power for at least five minutes and the time-weighted average is also at or below that threshold. Pauses and deliberately lower requests do not count.

@@ -34,6 +34,12 @@ Varmista, että latausta ohjaa vain yksi järjestelmä. Kytke auto, tarkista kaa
 
 Avaa **Asetukset** ja hae esimerkiksi sanalla *siirto*, *OCPP* tai *MQTT*. Voit vaihtaa osiota yläreunan valikosta. **Tallenna** ottaa kaikkien osioiden muutokset käyttöön. **Kumoa** palauttaa tallennetut arvot. Jos jokin tieto puuttuu, tallennuspalkin **Muokkaa**-linkki vie oikeaan osioon.
 
+## Lataamo-kortin kieli Home Assistantissa
+
+Kortti seuraa oletuksena Lataamon asetuksiin tallennettua kieltä. Jos haluat kortin aina suomeksi, avaa kortin muokkaus ja valitse **Kortin kieli → Suomi** (englanniksi **Card language → Suomi**). Valinta koskee vain tätä korttia. YAML-määrityksessä sama valinta on `language: fi`.
+
+Valitse **Home Assistantin kieli**, jos haluat kortin seuraavan kunkin käyttäjän omaa Home Assistant -kieltä. Kortti käyttää tätä myös silloin, kun Lataamon kielitieto puuttuu esimerkiksi vanhemman sovellusversion tai MQTT:n vuoksi.
+
 ## Kuormanhallinnan seuranta ilman Wallboxin pilvipalvelua
 
 Lataamo lukee laturin tilan suoraan paikallisesta OCPP-yhteydestä. Home Assistantin Wallbox-integraatiota ei tarvita. Jos laturi keskeyttää virransyötön (`SuspendedEVSE`), näkymässä lukee **Laturi tauolla**. Pelkkä taukotieto ei kerro keskeytyksen syytä.

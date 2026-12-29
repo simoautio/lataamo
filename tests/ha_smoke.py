@@ -77,6 +77,8 @@ async def exercise(hass, url, token):
         == 1
     )
     assert hass.states.get(ids["ev_power_w"]).attributes["unit_of_measurement"] == "W"
+    assert hass.states.get(ids["mode"]).attributes["lataamo_language"] == "fi"
+    assert hass.states.get(ids["mode"]).attributes["lataamo_key"] == "mode"
     assert hass.states.get(ids["charging_problem"]).state == "off"
     assert hass.states.get(ids["primary_alert"]).state == "none"
     lock = {"entity_id": ids["charging_access"]}
@@ -244,6 +246,7 @@ class TestServer(uvicorn.Server):
         await super().startup(sockets)
         controller = self.config.app.state.controller
         await controller.configure_access(True)
+        controller.settings.site.language = "fi"
         await controller.run_once()
         print(sock.getsockname()[1], flush=True)
 

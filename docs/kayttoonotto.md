@@ -46,7 +46,7 @@ Jos lähdet arkisin klo 7, avaa **Asetukset → Latausrutiinit**, lisää toistu
 
 Muut rutiinit ja erilliset kertalähdöt pysyvät voimassa. Aikaisin soveltuva lähtö on etusijalla. Käytä erillistä kertalähtöä lisämatkaan toisena päivänä. Vierasautolle valitaan edelleen tunnit.
 
-**Muut lataustavat** sisältää ajastuksen ja aurinkolatauksen. Avaa **Latauksen lisätiedot** tarkistaaksesi esimerkiksi virrat ja latausrajan. Asetusten haku sanalla *maksimivirta* vie suoraan joko laturin tai auton virtarajaan. Auton **Automaattinen optimointi** yhdistää maksimivirran ja hyötysuhteen oppimisen sekä lataustehoennusteen. Voit valita toiminnot myös yksitellen kohdasta **Optimoinnin asetukset**. Lataustehon tilapäinen korjaus toimii valinnoista riippumatta.
+**Älykäs** ja **Aurinko** ovat vierekkäin kojelaudalla ja Home Assistantin kortissa. Voit vaihtaa niiden välillä yhdellä painalluksella. **Ajastus** löytyy suoraan valintarivin alta. Avaa **Latauksen lisätiedot** tarkistaaksesi esimerkiksi virrat ja latausrajan. Asetusten haku sanalla *maksimivirta* vie suoraan joko laturin tai auton virtarajaan. Auton **Automaattinen optimointi** yhdistää maksimivirran ja hyötysuhteen oppimisen sekä lataustehoennusteen. Voit valita toiminnot myös yksitellen kohdasta **Optimoinnin asetukset**. Lataustehon tilapäinen korjaus toimii valinnoista riippumatta.
 
 ## Lataamo-kortin kieli Home Assistantissa
 

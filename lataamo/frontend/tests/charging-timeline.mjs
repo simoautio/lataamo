@@ -146,9 +146,12 @@ try {
   assert.doesNotMatch(waiting, /Charge 30 min|Ready by/);
   assert.match(dashboard({access: "approved"}), /Lock now/);
   const summary = dashboard().split("<details")[0];
-  assert.match(dashboard(), /More charging modes/);
-  assert.match(dashboard(), /Edit target.*Off.*Smart.*Now.*More charging modes.*Timer.*Solar.*Charging details/s);
-  assert.match(dashboard({ mode:"schedule" }), /More charging modes.*Timer.*<\/summary>/);
+  const primaryModes = html => html.match(/aria-label="Charging mode"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
+  assert.match(primaryModes(dashboard()), />Off<.*>Smart<.*>Solar<.*>Now</s);
+  assert.match(primaryModes(dashboard({mode:"pv"})), /aria-pressed="true"[^>]*>.*?>Solar</s);
+  assert.match(dashboard({mode:"schedule"}), /aria-pressed="true"[^>]*>.*?>Timer</s);
+  assert.match(dashboard(), />Solar<.*>Timer<.*Edit target.*Charging details/s);
+  assert.doesNotMatch(dashboard(), /More charging modes/);
   const live = {plan_on_track:true, charger: {vehicle_plugged:true, connected:true, status:"Preparing", power_w:0}};
   assert.match(dashboard(live), /On track/);
   assert.doesNotMatch(dashboard({ ...live, control_state:"vehicle_full",reason_code:"limit_energy_reached" }), /On track|Ready by/);
@@ -203,6 +206,7 @@ try {
   assert.deepEqual(readView(), { ...defaults, chart: false });
   const wall = { ...defaults, layout: "wall" };
   const screen = dashboard(charging, {}, wall);
+  assert.match(primaryModes(screen), />Smart<.*>Solar</s);
   assert.match(screen, /4.1 kW/);
   assert.match(screen, /42%/);
   assert.doesNotMatch(screen, /Saved \(30d\)|Charging schedule|type="range"/);

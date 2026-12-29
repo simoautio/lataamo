@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.33.1
+- **Solar** is now next to **Smart** on the Lataamo dashboard and the Home Assistant card. Switch between them with one tap. The main row shows **Off**, **Smart**, **Solar** and **Now** above the charging plan.
+- Select **Timer** directly below the main row. Charging rules, saved plans and limits stay the same.
+- Update both the Lataamo app and the Home Assistant integration to 0.33.1, restart Home Assistant Core and reload the dashboard.
+
 ## 0.33.0
 - The dashboard puts the next target, planning power, timing and cost together. **Off**, **Smart** and **Now** are the main choices. Open **More charging modes** for **Timer** and **Solar**.
 - Choose a percentage preset or enter your own target and departure. New plans suggest kWh when the battery level is unavailable. Open **More options** for strategy comparisons, preconditioning and the departure buffer.

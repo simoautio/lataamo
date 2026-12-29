@@ -81,8 +81,8 @@ For scheduled charging, follow the five steps below. Select **Include grid meter
 | Finish earlier when the price difference is small | Open **More options** and choose **Cheapest → Departure buffer → Automatic**. [How the estimate works](lataamo/DOCS.md#comparing-departure-plans) |
 | Use different departures for two cars | Open **Settings → Charging routines** and add a weekly plan for each car. Select the correct car when you plug in. |
 | Change just the next weekly departure | Choose **Edit next departure → This departure only**. Change the time or target for that car and date. |
-| Charge every weekday night | Choose **More charging modes → Timer → Add time**, select the start days, enter the hours and save. An empty timer stays paused. |
-| Use excess solar production | Choose **More charging modes → Solar**. Check grid export and the minimum power shown on the dashboard. |
+| Charge every weekday night | Choose **Timer → Add time**, select the start days, enter the hours and save. An empty timer stays paused. |
+| Use excess solar production | Choose **Solar** next to **Smart**. Check grid export and the minimum power shown on the dashboard. |
 | Charge a visitor’s car | Select **Guest**, set the hours and departure, then use **Smart**. |
 
 See the [user guide](lataamo/DOCS.md) for sensors, plans, cost history, diagnostics and updates.

@@ -5,15 +5,9 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.33.0";
+const CARD_VERSION = "0.33.1";
 
-const MODES = [
-  { id: "off", tone: "off" },
-  { id: "pv", tone: "pv" },
-  { id: "schedule", tone: "schedule" },
-  { id: "smart", tone: "smart" },
-  { id: "now", tone: "now" },
-];
+const PRIMARY_MODES = ["off", "smart", "pv", "now"];
 
 const SUFFIX_HINTS = {
   mode: { domain: "select", suffixes: ["_charging_mode", "_mode"] },
@@ -464,10 +458,14 @@ const CARD_STYLES = `
   }
 
   /* Mode selector */
+  .mode-picker {
+    container-type: inline-size;
+    text-align: center;
+  }
   .modes {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 5px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 3px;
     padding: 4px;
     border-radius: 12px;
     background: var(--secondary-background-color, rgba(127, 127, 127, 0.12));
@@ -481,8 +479,11 @@ const CARD_STYLES = `
   }
   .goal > :first-child { font-weight: 600; }
   .goal.risk { border: 1px solid var(--warning-color, #eab308); }
-  .more-modes summary { cursor: pointer; text-align: center; padding: 6px; font-size: 13px; }
-  .more-modes .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  @container (max-width: 248px) {
+    .modes { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+  .mode-picker > .mode-btn { margin-top: 4px; padding-inline: 16px; }
+  .meter-note { margin-top: 6px; font-size: 12px; color: var(--secondary-text-color); }
   .temporary {
     display: flex;
     gap: 5px;
@@ -500,6 +501,7 @@ const CARD_STYLES = `
   }
   .mode-btn {
     appearance: none;
+    min-height: 40px;
     border: 1px solid transparent;
     background: transparent;
     color: var(--secondary-text-color);
@@ -529,12 +531,12 @@ const CARD_STYLES = `
   .mode-btn.active.tone-smart {
     background: rgba(16, 185, 129, 0.18);
     border-color: rgba(16, 185, 129, 0.45);
-    color: #10b981;
+    color: var(--primary-text-color);
   }
   .mode-btn.active.tone-pv {
     background: rgba(245, 158, 11, 0.18);
     border-color: rgba(245, 158, 11, 0.45);
-    color: #f59e0b;
+    color: var(--primary-text-color);
   }
   .mode-btn.active.tone-schedule {
     background: rgba(132, 204, 22, 0.18);
@@ -1033,19 +1035,16 @@ export class LataamoCard extends HTMLElement {
         `
         : "";
 
-    const modeButtons = (secondary) => MODES.filter(m => ["pv", "schedule"].includes(m.id) === secondary).map((m) => {
-      const active = mode === m.id;
+    const modeButton = (id) => {
+      const active = mode === id;
       return `<button
         type="button"
-        class="mode-btn ${active ? `active tone-${m.tone}` : ""}"
-        data-mode="${m.id}"
+        class="mode-btn ${active ? `active tone-${id}` : ""}"
+        data-mode="${id}"
         aria-pressed="${active ? "true" : "false"}"
-      >${escapeHtml(t.modes[m.id])}</button>`;
-    }).join("");
+      >${escapeHtml(t.modes[id])}</button>`;
+    };
 
-    const expanded = root.querySelector(".more-modes")?.open;
-    const more = (lang === "fi" ? "Muut lataustavat" : "More charging modes") +
-      (showDeparture ? "" : " · " + t.modes[mode]);
     const active = plan.on_track === true && !plan.stale && mode === "smart" && st("mode")?.state === "smart" &&
       st("vehicle_connected")?.state === "on" && !locked && !plan.shadow && !plan.simulated &&
       !plan.limited && !plan.meter_stale && !Object.hasOwn(actions, temporary) &&
@@ -1210,17 +1209,17 @@ export class LataamoCard extends HTMLElement {
           </div>
 
           ${socHtml}
-          ${overview}
 
-          <div class="modes" role="group" aria-label="${t.chargingMode}">
-            ${modeButtons(false)}
+          <div class="mode-picker">
+            <div class="modes" role="group" aria-label="${t.chargingMode}">
+              ${PRIMARY_MODES.map(modeButton).join("")}
+            </div>
+            ${plan.has_grid_meter === false && !plan.simulated
+              ? `<div class="meter-note">${lang === "fi" ? "Aurinko tarvitsee verkkomittarin." : "Solar needs a grid meter."}</div>` : ""}
+            ${modeButton("schedule")}
           </div>
-          <details class="more-modes" ${expanded ? "open" : ""}>
-            <summary>${escapeHtml(more)}</summary>
-            <div class="modes">${modeButtons(true)}</div>
-            ${plan.has_grid_meter === false ? (lang === "fi" ? "Aurinko tarvitsee verkkomittarin." : "Solar needs a grid meter.") : ""}
-          </details>
 
+          ${overview}
           ${accessButton ? `<div class="temporary"><button data-access ${locked && !connection ? "disabled" : ""}>${accessButton}</button></div>` : ""}
           ${quick ? `<div class="temporary">${quick}</div>` : ""}
           ${metricsHtml}

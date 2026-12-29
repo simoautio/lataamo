@@ -118,8 +118,9 @@ assert.match(htmlFi, /38% osuus/);
 assert.match(htmlFi, /07:00/);
 assert.match(htmlFi, /data-mode="smart"[^>]*aria-pressed="true"/);
 
-assert.match(htmlFi, /Muut lataustavat/);
-assert.match(htmlFi, /data-mode="off".*data-mode="smart".*data-mode="now".*<details.*data-mode="pv"/s);
+const primaryModes = html => html.match(/<div class="modes"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
+assert.match(primaryModes(htmlFi), /data-mode="off".*data-mode="smart".*data-mode="pv"[^>]*>Aurinko<.*data-mode="now"/s);
+assert.doesNotMatch(htmlFi, /Muut lataustavat/);
 const weekly = structuredClone(hassTagged.states);
 weekly["select.autotalli_tila"].attributes.lataamo_plan = {
   target_type:"soc", target_value:90, departure_at:"2026-12-29T06:15:00Z",
@@ -178,6 +179,7 @@ clearTimeout(card._pendingTimer);
 
 // 6. Compact mode hides metrics & footer
 card.setConfig({ title: "Lataamo", compact: true });
+assert.match(primaryModes(card.shadowRoot.innerHTML), /data-mode="pv"[^>]*aria-pressed="true"/);
 assert.doesNotMatch(card.shadowRoot.innerHTML, /class="metrics"/);
 assert.doesNotMatch(card.shadowRoot.innerHTML, /class="footer"/);
 assert.equal(card.getCardSize(), 3);
@@ -249,6 +251,7 @@ assert.match(editor.shadowRoot.innerHTML, /<option value="fi" selected/);
 assert.match(editor.shadowRoot.innerHTML, /Otsikko/);
 
 const scheduled = structuredClone(hassTagged.states);
+scheduled["select.autotalli_tila"].attributes.lataamo_plan = {has_grid_meter:false};
 scheduled["select.autotalli_tila"].state = "schedule";
 scheduled["binary_sensor.autotalli_chg"].state = "off";
 scheduled["sensor.autotalli_state"].state = "connected_standby";
@@ -257,6 +260,7 @@ timerCard.setConfig(LataamoCard.getStubConfig());
 timerCard.hass = { ...hassTagged, states: scheduled };
 assert.match(timerCard.shadowRoot.innerHTML, /data-mode="schedule"[^>]*aria-pressed="true"/);
 assert.match(timerCard.shadowRoot.innerHTML, /Odottaa ajastettua latausaikaa/);
+assert.match(timerCard.shadowRoot.innerHTML, /Aurinko tarvitsee verkkomittarin/);
 assert.doesNotMatch(timerCard.shadowRoot.innerHTML, /07:00|toggle-plan/);
 
 // An enabled Smart plan must stay hidden even before there is a session cost.

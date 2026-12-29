@@ -296,6 +296,8 @@ export function LoadpointCard({
         )}
 
         {wall && <WallReadings snapshot={snapshot} stale={stale} />}
+        <ChargingModes mode={snapshot.mode} busy={busy} wall={wall}
+          noMeter={!!noMeter && snapshot.reason_code !== "standby_pv"} onChange={handleMode} />
         {!wall && (savedMode === "schedule" ? (
           settings && <SchedulePanel windows={snapshot.schedule ?? settings.smart.schedule ?? []}
             active={snapshot.schedule_active} transition={snapshot.schedule_transition_at}
@@ -315,7 +317,6 @@ export function LoadpointCard({
             <strong className="text-xl tabular-nums">{formatVehicleSoc(snapshot.telemetry, locale)}</strong>
           </div>
         )}
-        <ChargingModes mode={snapshot.mode} busy={busy} wall={wall} noMeter={!!noMeter} onChange={handleMode} />
         {temporary ? (
           <div className="mt-2 flex items-center justify-between gap-2 rounded-xl bg-sky-500/10 p-2 text-sm" role="status">
             <div className="px-1">
@@ -657,6 +658,9 @@ function ChargingModes({ mode, busy, wall, noMeter, onChange }: {
   const button = (id: ChargeMode) => {
     const Icon = icons[id];
     const active = mode === id;
+    const layout = id === "schedule" ? "mx-auto mt-1 min-h-10 px-4"
+      : wall ? "min-h-16 flex-col sm:min-h-20 sm:text-lg"
+      : "min-h-12 flex-col gap-1 py-1.5 sm:flex-row sm:gap-1.5 sm:px-1 sm:text-[13px]";
     return (
       <button
         key={id}
@@ -664,12 +668,14 @@ function ChargingModes({ mode, busy, wall, noMeter, onChange }: {
         disabled={busy}
         aria-pressed={active}
         onClick={() => onChange(id)}
-        className={`flex items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition max-[359px]:text-[11px] sm:px-1 ${wall ? "min-h-16 flex-col sm:min-h-20 sm:text-lg" : "min-h-11 sm:text-[13px]"} ${
+        className={`flex items-center justify-center gap-1.5 rounded-xl text-caption font-semibold transition ${layout} ${
           active
             ? id === "off"
               ? "bg-slate-700 text-white shadow-sm dark:bg-slate-600"
               : id === "now"
                 ? "bg-gradient-to-b from-sky-500 to-sky-600 text-white shadow-sm"
+              : id === "pv"
+                ? "bg-gradient-to-b from-amber-300 to-amber-400 text-slate-950 shadow-sm"
                 : "bg-gradient-to-b from-emerald-400 to-emerald-500 text-slate-950 shadow-sm"
             : "text-[var(--evcc-muted)] hover:bg-[var(--evcc-surface)]/60 hover:text-[var(--evcc-text)]"
         }`}
@@ -681,20 +687,11 @@ function ChargingModes({ mode, busy, wall, noMeter, onChange }: {
   };
   return <div className="charge-modes mt-3">
     <div role="group" aria-label={fi ? "Lataustila" : "Charging mode"}
-      className="evcc-inset grid grid-cols-3 gap-1 rounded-2xl p-1">
-      {button("off")}{button("smart")}{button("now")}
+      className="evcc-inset grid grid-cols-4 gap-1 rounded-2xl p-1">
+      {button("off")}{button("smart")}{button("pv")}{button("now")}
     </div>
-    <details className="group mt-1 text-xs">
-      <summary className="flex min-h-10 cursor-pointer list-none items-center justify-center gap-2 font-medium text-[var(--evcc-muted)] [&::-webkit-details-marker]:hidden">
-        {fi ? "Muut lataustavat" : "More charging modes"}
-        {(mode === "pv" || mode === "schedule") && <strong className="rounded-full bg-emerald-500/15 px-2 py-1 text-emerald-700 dark:text-emerald-300">{t.modes[mode]}</strong>}
-        <ChevronRight className="size-4 transition group-open:rotate-90" />
-      </summary>
-      <div className="evcc-inset grid grid-cols-2 gap-1 rounded-2xl p-1">
-        {button("schedule")}{button("pv")}
-      </div>
-      {noMeter && <p className="my-2 text-center text-[var(--evcc-muted)]">{fi ? "Aurinkolataus vaatii verkkomittarin." : "Solar charging needs a grid meter."}</p>}
-    </details>
+    {noMeter && <p className="mt-2 text-center text-xs text-[var(--evcc-muted)]">{fi ? "Aurinkolataus vaatii verkkomittarin." : "Solar charging needs a grid meter."}</p>}
+    {button("schedule")}
   </div>;
 }
 

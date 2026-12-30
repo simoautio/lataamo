@@ -79,6 +79,10 @@ const messages: Record<string, { en: Message; fi: Message }> = {
     en: ["Charging may be too slow", "Allow more time based on previous sessions."],
     fi: ["Latausteho ei ehkä riitä", "Varaa lataukseen lisää aikaa aiempien latauskertojen perusteella."],
   },
+  departure_soc: {
+    en: ["Enter the battery level", "An empty battery cannot reach the target before departure. Enter the current level in the plan."],
+    fi: ["Syötä akun varaus", "Tyhjää akkua ei ehdi ladata tavoitteeseen ennen lähtöä. Syötä nykyinen varaus suunnitelmaan."],
+  },
   deadline_warning: {
     en: ["Target at risk", "Review the energy shortfall and adjust the target or departure time."],
     fi: ["Tavoite vaarassa", "Tarkista puuttuva energiamäärä ja muuta tavoitetta tai lähtöaikaa."],

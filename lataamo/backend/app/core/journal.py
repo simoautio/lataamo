@@ -196,6 +196,22 @@ def _soc(snap: LiveSnapshot) -> float | None:
     return snap.telemetry.planning_soc_pct
 
 
+def _battery(snap: LiveSnapshot, digits: int = 1) -> str:
+    t = snap.telemetry
+    if t.vehicle_soc_source == "assumed":
+        return f"unknown, assumed {_number(t.vehicle_soc_assumed_pct, ' %', digits)}"
+    text = _number(_soc(snap), " %", digits)
+    if t.vehicle_soc_source:
+        source = "entered" if t.vehicle_soc_source == "entered" else "last reading"
+        text += f" ({source} {_number(t.vehicle_soc_base_pct, ' %', 0)})"
+    return text
+
+
+def _assumed(snap: LiveSnapshot) -> bool:
+    return bool(snap.plan and snap.plan.target_type == PlannerTargetType.SOC
+                and snap.telemetry.vehicle_soc_source == "assumed")
+
+
 def _requested_kw(snap: LiveSnapshot, settings: AppSettings) -> float:
     return snap.target_current_a * settings.site.nominal_voltage_v * max(1, snap.charger.active_phases) / 1000
 
@@ -270,7 +286,7 @@ class Journal:
                 name = now.vehicle_name or now.vehicle_id or "unknown car"
                 out.events.append(Event(
                     "session_started",
-                    f"Session #{now.id} started: {name}, battery {_number(_soc(snap), ' %', 0)}, mode {snap.mode.value}",
+                    f"Session #{now.id} started: {name}, battery {_battery(snap, 0)}, mode {snap.mode.value}",
                     {"session_id": now.id, "soc": _soc(snap)},
                 ))
             else:
@@ -405,7 +421,7 @@ class Journal:
         else:
             short = f"{plan.target_kwh_remaining:.1f} kWh missing" if plan.target_kwh_total > 0 else plan.message
             text = (f"Departure {_clock(plan.departure_at, tz)} MISSED: goal {goal_text(plan)}, "
-                    f"battery {_number(soc, ' %', 0)}, {short}, mode {previous.mode.value}")
+                    f"battery {_battery(previous, 0)}, {short}, mode {previous.mode.value}")
             if reduced_s:
                 text += f". Power was reduced for {_duration(reduced_s)}, about {lost:.1f} kWh lost"
             out.events.append(Event(
@@ -424,7 +440,8 @@ class Journal:
                        strategy=plan.strategy, reached=reached,
                        shortfall=plan.deadline_warning and not reached,
                        slowdown=plan.recent_power_kw is not None and not reached,
-                       prices=plan.awaiting_tomorrow_prices and not reached)
+                       prices=plan.awaiting_tomorrow_prices and not reached,
+                       battery_assumed=_assumed(snap))
             slots = frozenset() if reached else frozenset(plan.amps_by_slot)
         else:
             key, slots = {"departure": None}, frozenset()
@@ -438,7 +455,9 @@ class Journal:
             changed = ["schedule"]
         self._plan_key, self._plan_slots, self._plan_at = tuple(key.items()), slots, now
         text = plan_text(plan, tz) if plan else "no departure goal"
-        data = {"changed": changed}
+        if _assumed(snap):
+            text += " · battery level unknown, assumed empty at plug-in"
+        data = {"changed": changed, "battery_assumed": _assumed(snap)}
         if plan and plan.departure_at:
             data |= {"departure_at": plan.departure_at.isoformat(), "short_kwh": round(plan.shortfall_kwh, 2) if plan.deadline_warning else 0,
                      "finish_at": plan.estimated_finish_at.isoformat() if plan.estimated_finish_at else None,
@@ -511,7 +530,7 @@ class Journal:
             f"{car.power_w / 1000:.1f} kW",
             f"A target {snap.target_current_a} ack {_number(car.acknowledged_current_a, '', 0)}"
             f" offer {_number(_offer(snap))} measured {_number(car.measured_current_a)}",
-            f"battery {_number(_soc(snap), ' %')}",
+            f"battery {_battery(snap)}",
         ]
         if _grid_known(snap, settings):
             parts.append(f"house {t.house_power_w / 1000:.1f} kW, grid {t.grid_power_w / 1000:.1f} kW")

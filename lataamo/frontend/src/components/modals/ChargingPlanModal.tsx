@@ -4,6 +4,7 @@ import { api } from "../../api/client";
 import { formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
+import { BatteryLevelInput } from "../BatteryLevelInput";
 import { EfficiencyNote, StrategyComparison, strategyLabels } from "../StrategyComparison";
 import { PlanCostSummary } from "../PlanCostSummary";
 import { PowerPrediction } from "../Predictions";
@@ -91,7 +92,7 @@ export function ChargingPlanModal({
   const [tab, setTab] = useState<Tab>(startRoutines ? "repeating" : current ? "next" : "once");
   const occurrence = tab === "next" ? current : null;
   const [enabled, setEnabled] = useState(smart.planner_enabled);
-  const noSoc = snapshot?.telemetry?.vehicle_soc_pct == null && snapshot?.telemetry?.vehicle_soc_estimated_pct == null;
+  const noSoc = snapshot?.telemetry?.vehicle_soc_pct == null;
   const fresh = !smart.planner_enabled && smart.planner_departure_time === "07:00" &&
     smart.planner_target_type === "soc" && smart.planner_target_value === 80 &&
     !smart.planner_precondition_min && !smart.planner_departure_margin_min &&
@@ -103,8 +104,8 @@ export function ChargingPlanModal({
     const upcoming = local.includes("T") && local > formatLocalDatetime(new Date(), tz);
     return {
       departure: upcoming ? local.slice(0, 16) : nextClockDatetime(local.includes("T") ? local.slice(11, 16) : local, tz),
-      targetType: fresh && noSoc ? "kwh" as const : smart.planner_target_type,
-      targetValue: fresh && noSoc ? 20 : smart.planner_target_value,
+      targetType: smart.planner_target_type,
+      targetValue: smart.planner_target_value,
     };
   });
   const [nextDraft, setNextDraft] = useState(current ?? onceDraft);
@@ -132,6 +133,7 @@ export function ChargingPlanModal({
   const [preview, setPreview] = useState<PlanPreview | null>(null);
   const [saving, setSaving] = useState(false);
 
+  const level = `${snapshot?.telemetry?.vehicle_soc_source}:${snapshot?.telemetry?.vehicle_soc_base_pct}`;
   // Live preview as user tweaks target / departure / strategy / preconditioning
   useEffect(() => {
     let active = true;
@@ -167,7 +169,7 @@ export function ChargingPlanModal({
       window.clearTimeout(timer);
       active = false;
     };
-  }, [tab, targetType, targetValue, departure, strategy, preconditionMin, margin, auto, useSolar, fi]);
+  }, [tab, targetType, targetValue, departure, strategy, preconditionMin, margin, auto, useSolar, fi, level]);
 
   // Overlay preview planned slots onto prices chart
   const previewPrices: PricesResponse | null = prices
@@ -193,8 +195,8 @@ export function ChargingPlanModal({
         vehicle_id: settings.smart.active_vehicle_id,
         weekdays: [0, 1, 2, 3, 4],
         departure_time: "07:00",
-        target_type: noSoc ? "kwh" : "soc",
-        target_value: noSoc ? 20 : 80,
+        target_type: "soc",
+        target_value: 80,
         auto_margin: true,
         strategy: "cheapest",
         precondition_min: 0,
@@ -354,6 +356,7 @@ export function ChargingPlanModal({
                 className={`min-h-10 rounded-xl text-sm font-semibold ${targetValue === value
                   ? "bg-emerald-400 text-slate-950" : "evcc-inset"}`}>{value}%</button>)}
           </div>}
+          {targetType === "soc" && snapshot?.telemetry?.vehicle_soc_source && <BatteryLevelInput snapshot={snapshot} onUpdated={onSaved} />}
           {noSoc && targetType === "kwh" && <p className="text-xs text-[var(--evcc-muted)]">
             {fi ? "Varaustieto puuttuu. Valitse autoon ladattava energiamäärä." : "Battery level unavailable. Choose how much energy to add."}
           </p>}

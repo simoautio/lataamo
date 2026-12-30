@@ -24,6 +24,35 @@ try {
   snapshot.telemetry.vehicle_soc_estimated_pct = null;
   assert.doesNotMatch(render(VehicleSocBar), /estimated|19\.3/i);
   assert.match(render(WallReadings), /17%/);
+
+  const { PlanPanel } = await server.ssrLoadModule("/src/components/PlanPanel.tsx");
+  const panel = (telemetry, { plugged = true, ...plan } = {}) => renderToStaticMarkup(
+    createElement(PlanPanel, { onOpenPlanModal() {}, onUpdated() {}, snapshot: {
+      timestamp: "2026-12-29T10:11:00Z", mode: "smart", schedule_change: "", active_vehicle: { capacity_kwh: 77 },
+      charger: { vehicle_plugged: plugged }, telemetry,
+      plan: { generated_at: "2026-12-29T10:11:00Z", departure_at: "2026-12-30T05:00:00Z", target_type: "soc", target_value: 80,
+        amps_by_slot: {}, energy_by_slot: {}, grid_kwh: 0, expected_solar_kwh: 0, strategy: "cheapest", ...plan },
+    } }));
+  const assumed = { vehicle_soc_pct: null, vehicle_soc_source: "assumed", vehicle_soc_assumed_pct: 12 };
+  assert.match(panel(assumed), /<strong[^>]*>80%.*Battery level now.*value="".*empty 77 kWh battery/);
+  assert.doesNotMatch(panel(assumed), /12%|cannot reach/);
+  assert.match(panel(assumed, { deadline_warning: true, shortfall_kwh: 9 }), /An empty battery cannot reach the target/);
+  assert.match(panel(assumed, { plugged: false }), /enter the level once the car is plugged in/);
+  assert.doesNotMatch(panel(assumed, { plugged: false }), /<input/);
+  assert.doesNotMatch(panel(assumed, { target_type: "kwh", target_value: 20 }), /<input/);
+  assert.doesNotMatch(panel({ vehicle_soc_pct: 17 }), /<input/);
+  const entered = { vehicle_soc_pct: null, vehicle_soc_source: "entered", vehicle_soc_base_pct: 40, vehicle_soc_estimated_pct: 45.23 };
+  assert.match(panel(entered), /≈45\.2% → 80%.*value="40".*Entered 40%, now an estimated 45\.2%/);
+  assert.match(panel({ ...entered, vehicle_soc_base_pct: 45.5 }), /value="45\.5"/);
+  assert.match(panel({ ...entered, vehicle_soc_source: "last" }), /value="".*last reading was 40%/);
+  // The percentage limit needs the car's own reading, so the energy limit stays in use.
+  snapshot.telemetry = entered;
+  assert.match(render(VehicleSocBar), /Energy limit/);
+
+  const { describeEvent } = await server.ssrLoadModule("/src/i18n/events.ts");
+  const event = (metadata) => describeEvent({ event_type: "battery_entered", metadata, reason: "" }, true, "fi-FI").text;
+  assert.equal(event({ soc: 45 }), "Syötetty 45 %");
+  assert.match(event({ soc: null }), /tyhjä akku/);
 } finally {
   await server.close();
 }

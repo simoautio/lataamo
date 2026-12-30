@@ -304,7 +304,7 @@ export function LoadpointCard({
             zone={timeZone} onUpdated={onUpdated} />
         ) : savedMode === "pv" ? (
           settings && <SolarPanel settings={settings} snapshot={snapshot} prices={prices} />
-        ) : <PlanPanel stale={stale} snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} />)}
+        ) : <PlanPanel stale={stale} snapshot={snapshot} timeZone={timeZone} onOpenPlanModal={onOpenPlanModal} onUpdated={onUpdated} />)}
         {!wall && snapshot.current_estimate && !snapshot.plan?.departure_at && (
           <div className="evcc-inset mt-3 rounded-xl px-3 py-1">
             <PlanningPower estimate={snapshot.current_estimate} timeZone={timeZone} />

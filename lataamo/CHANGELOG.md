@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.34.0
+- Percentage goals now work with cars that report no battery level. The plan on the dashboard and in the editor shows **Battery level now**. Enter the percentage from the car after plugging in. Lataamo adds the energy delivered since and keeps the level until you unplug or the car reports a new reading.
+- If you leave the field empty, Lataamo assumes the battery was empty at plug-in and allows time to charge up to the target. The schedule is then longer than needed and the price estimate is too high. Set a charge limit in the car and check the usable battery capacity under **Settings → Cars**. The assumption never triggers the minimum charge level.
+- If the car's reading disappears during a session, charging continues from the last known level. You can correct it in the same field.
+- When the car refuses offered current for 15 minutes after taking at least 0.5 kWh, the goal counts as reached. An entered or last known level must also be within 10 percentage points of the goal. This needs a charger that reports when the car has stopped charging.
+- A new alert asks for the battery level when an empty battery could not be charged by departure.
+- New plans and charging routines start from an 80% target even when the battery level is missing. You can still choose kWh.
+- Update the Lataamo app to 0.34.0. The Home Assistant integration has no functional changes in this version.
+
 ## 0.33.2
 - Open a session under **Sessions** to see the whole charge. Charts show measured and requested power, the other house load, the car's battery level against the target and the electricity price. Reduced power and the departure are marked. **What happened** explains plan changes, reduced power, alerts and missed goals.
 - Detailed curves are recorded from this version on. Earlier sessions show power and price only.

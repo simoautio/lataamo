@@ -143,7 +143,9 @@ def departure_risk(snap: LiveSnapshot) -> str | None:
     elif snap.target_current_a > 0 and (car.waiting_for_power_s or 0) >= 180 and car.power_w == 0:
         return "charger_waiting"
     if plan.deadline_warning:
-        return "deadline_warning"
+        # The shortfall may only come from assuming an empty battery.
+        assumed = plan.target_type == PlannerTargetType.SOC and snap.telemetry.vehicle_soc_source == "assumed"
+        return "departure_soc" if assumed else "deadline_warning"
     if near and snap.power_estimate and snap.power_estimate.schedule_risk:
         return "departure_power"
     return None

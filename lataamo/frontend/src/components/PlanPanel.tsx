@@ -2,6 +2,7 @@ import { useState } from "react";
 import { PriceCertainty } from "./PlanCostSummary";
 import { PlanProgress } from "./PlanProgress";
 import { CalendarClock, ChevronDown, CircleCheck, Pencil } from "lucide-react";
+import { BatteryLevelInput } from "./BatteryLevelInput";
 import { formatTime, formatVehicleSoc } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
@@ -14,11 +15,13 @@ export function PlanPanel({
   stale = false,
   timeZone,
   onOpenPlanModal,
+  onUpdated,
 }: {
   snapshot: LiveSnapshot;
   stale?: boolean;
   timeZone?: string;
   onOpenPlanModal: () => void;
+  onUpdated: (next: LiveSnapshot) => void;
 }) {
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
@@ -107,6 +110,7 @@ export function PlanPanel({
           <div className="absolute -inset-y-0.5 w-0.5 rounded-full bg-[var(--evcc-text)]" style={{ left: plan.target_value + "%" }} />
         </div>
       )}
+      {plan.target_type === "soc" && snapshot.telemetry?.vehicle_soc_source && <BatteryLevelInput snapshot={snapshot} onUpdated={onUpdated} />}
       <ScheduleTiming plan={plan} timeZone={timeZone} estimate={snapshot.current_estimate} />
       {plan.routine_changed && <p>{fi ? "Vain tätä lähtöä on muutettu. Viikkorutiini jatkuu normaalisti." : "This departure was changed. The weekly routine resumes afterwards."}</p>}
       <PlanNotices plan={plan} smart={smart} shadow={snapshot.shadow_mode} />

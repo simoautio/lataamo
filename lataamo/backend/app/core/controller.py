@@ -57,7 +57,7 @@ from app.core.prediction import Profiles, estimate_efficiency, power_observation
 from app.core.pricing import HISTORY_DAYS
 from app.core.recent_power import RecentPower
 from app.core.schedule import schedule_state
-from app.core.soc import SocTracker, update_soc
+from app.core.soc import SocTracker, known_level, update_soc
 from app.core.state_machine import ControlStateMachine
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
@@ -666,6 +666,30 @@ class ChargingController:
                 updated.charger.phases_configured = phases_configured
             return await self._save(updated)
 
+    @property
+    def _session_kwh(self) -> float:
+        return self._active_session.total_kwh + self._pending_sample_kwh if self._active_session else 0.0
+
+    async def set_vehicle_soc(self, soc_pct: float | None) -> None:
+        """Use an entered battery level until the car reports one or is unplugged. None assumes an empty battery."""
+        async with self._tick_lock:
+            vehicle = self.settings.get_active_vehicle()
+            snap = self._last_snapshot
+            if vehicle.id == "guest":
+                raise HTTPException(422, "Choose a saved vehicle")
+            if self._active_session is None or not snap or not snap.charger.vehicle_plugged:
+                raise HTTPException(409, "Plug in the vehicle first")
+            if snap.telemetry.vehicle_soc_pct is not None:
+                raise HTTPException(409, "The car already reports its battery level")
+            self._soc_tracker = known_level(vehicle, self.clock.now(), self._session_kwh, soc_pct)
+            await self.repo.save_soc_tracker(self._active_session.id, self._soc_payload())
+            await self._record_event(
+                "battery_entered",
+                "Battery level cleared, assuming an empty battery at plug-in" if soc_pct is None
+                else f"Battery level entered: {soc_pct:g} %",
+                {"soc": soc_pct},
+            )
+
     async def update_planner(
         self,
         planner_enabled: bool | None = None,
@@ -1178,7 +1202,7 @@ class ChargingController:
                 settings.model_copy(update={"smart": smart}),
                 self._price_slots,
                 session_kwh,
-                telemetry.planning_soc_pct,
+                telemetry.goal_soc_pct,
                 phases,
                 solar,
                 house_by_slot=house,
@@ -1237,6 +1261,8 @@ class ChargingController:
                                 "No power draw. Check the charger status and car timer."),
             "departure_load": ("Lataus voi myöhästyä. Tarkista talon kuorma ja laturin tila.",
                                "Charging may finish late. Check house load and charger status."),
+            "departure_soc": ("Syötä akun varaus. Tyhjää akkua ei ehdi ladata tavoitteeseen.",
+                              "Enter the battery level. An empty battery cannot reach the target in time."),
             "departure_power": ("Latausteho ei ehkä riitä. Aloita aikaisemmin.",
                                 "Charging may be too slow. Start earlier."),
             "deadline_warning": ("Tarkista lataussuunnitelma.", "Check the charging plan."),
@@ -1323,11 +1349,7 @@ class ChargingController:
                 )
                 current_price = self._current_price_slot(now)
 
-            session_kwh = (
-                (self._active_session.total_kwh + self._pending_sample_kwh)
-                if self._active_session
-                else 0.0
-            )
+            session_kwh = self._session_kwh
 
             phases = self.settings.charger.phases_configured or charger.active_phases
             await self.current_learning.refresh(self.settings, phases, now)
@@ -1349,6 +1371,8 @@ class ChargingController:
             self._soc_tracker = update_soc(
                 previous_tracker, self.settings, telemetry, charger, self.effective_efficiency,
                 preheating=bool(goal and goal.preheating_at(now) and self.effective_mode == ChargeMode.SMART),
+                session_kwh=session_kwh,
+                goal_pct=goal.target_value if goal and goal.target_type == PlannerTargetType.SOC else None,
             )
             plan: ChargePlan | None = None
             self.recent_power.observe(

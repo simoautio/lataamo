@@ -78,6 +78,11 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ vehicle_id }),
     }),
+  setVehicleSoc: (soc_pct: number | null) =>
+    apiFetch<LiveSnapshot>("./api/vehicle/soc", {
+      method: "POST",
+      body: JSON.stringify({ soc_pct }),
+    }),
   updateVehicleLimits: (payload: {
     limit_soc_pct?: number;
     min_soc_pct?: number;

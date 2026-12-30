@@ -123,6 +123,10 @@ export interface SiteTelemetry {
   battery_soc_pct: number | null;
   vehicle_soc_pct: number | null;
   vehicle_soc_estimated_pct?: number | null;
+  /** How the level is known while the car reports none. */
+  vehicle_soc_source?: "entered" | "last" | "assumed" | null;
+  vehicle_soc_base_pct?: number | null;
+  vehicle_soc_assumed_pct?: number | null;
   vehicle_soc_updated_at: string | null;
   vehicle_target_soc_pct: number | null;
   vehicle_range_km: number | null;

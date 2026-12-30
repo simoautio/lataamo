@@ -22,7 +22,8 @@ export function VehicleSocBar({
   const fi = lang === "fi";
   const vehicle = snapshot.active_vehicle;
   const { vehicle_soc_pct: reported, vehicle_soc_estimated_pct: estimate, vehicle_soc_updated_at: updated } = snapshot.telemetry;
-  const soc = estimate ?? reported;
+  // Lataamo's percentage limit follows the car's own reading only.
+  const soc = reported == null ? null : estimate ?? reported;
   const minutes = updated ? Math.max(0, Math.floor((Date.parse(snapshot.timestamp) - Date.parse(updated)) / 60000)) : 0;
   const rangeKm = snapshot.telemetry.vehicle_range_km;
   const isCharging = snapshot.control_state === "charging" && snapshot.charger.power_w > 50;

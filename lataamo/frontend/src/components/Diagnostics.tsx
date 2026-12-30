@@ -15,7 +15,7 @@ const tone = (error: boolean) => error
 
 export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen?: () => void }) {
   const prominent = snapshot.alerts.filter(a =>
-    a.severity === "error" || a.code === "charger_waiting" || a.code === "departure_load" || a.code === "deadline_warning" ||
+    a.severity === "error" || a.code === "charger_waiting" || a.code === "departure_load" || a.code === "deadline_warning" || a.code === "departure_soc" ||
     (a.code === "price_missing" && snapshot.mode === "smart")
   );
   const first = prominent[0];

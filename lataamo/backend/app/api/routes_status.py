@@ -93,6 +93,10 @@ class PlannerUpdateRequest(BaseModel):
     guest_departure_time: str | None = None
 
 
+class VehicleSocRequest(BaseModel):
+    soc_pct: float | None = Field(ge=0, le=100)
+
+
 class PlannerPreviewRequest(BaseModel):
     auto_margin: bool | None = None
     target_type: PlannerTargetType = PlannerTargetType.SOC
@@ -252,6 +256,13 @@ async def patch_vehicle_limits(body: VehicleLimitsRequest, request: Request) -> 
         min_current_a=body.min_current_a,
         phases_configured=body.phases_configured,
     )
+    return visible_snapshot(request, await controller.run_once())
+
+
+@router.post("/vehicle/soc", response_model=LiveSnapshot)
+async def set_vehicle_soc(body: VehicleSocRequest, request: Request) -> LiveSnapshot:
+    controller = request.app.state.controller
+    await controller.set_vehicle_soc(body.soc_pct)
     return visible_snapshot(request, await controller.run_once())
 
 

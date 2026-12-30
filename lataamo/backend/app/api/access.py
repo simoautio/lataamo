@@ -44,6 +44,7 @@ USER_ROUTES = {
     ("POST", "/api/access"),
     ("POST", "/api/vehicle/select"),
     ("PATCH", "/api/vehicle/limits"),
+    ("POST", "/api/vehicle/soc"),
     ("POST", "/api/planner"),
     ("POST", "/api/planner/preview"),
     ("PUT", "/api/schedule"),

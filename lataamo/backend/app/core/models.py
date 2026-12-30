@@ -537,6 +537,11 @@ class SiteTelemetry(BaseModel):
     vehicle_soc_pct: float | None = None
     vehicle_soc_updated_at: datetime | None = None
     vehicle_soc_estimated_pct: float | None = Field(default=None, ge=0, le=100)
+    # Set only while the car reports no level: entered by the user, continued from the last
+    # reading, or assumed empty at plug-in. An assumption is for departure goals only.
+    vehicle_soc_source: Literal["entered", "last", "assumed"] | None = None
+    vehicle_soc_base_pct: float | None = None
+    vehicle_soc_assumed_pct: float | None = Field(default=None, ge=0, le=100)
     vehicle_target_soc_pct: float | None = None
     vehicle_range_km: float | None = None
     vehicle_odometer_km: float | None = None
@@ -551,6 +556,11 @@ class SiteTelemetry(BaseModel):
         if self.vehicle_soc_estimated_pct is not None:
             return self.vehicle_soc_estimated_pct
         return self.vehicle_soc_pct
+
+    @property
+    def goal_soc_pct(self) -> float | None:
+        known = self.planning_soc_pct
+        return self.vehicle_soc_assumed_pct if known is None else known
 
 
 class ChargerState(BaseModel):

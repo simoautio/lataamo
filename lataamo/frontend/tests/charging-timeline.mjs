@@ -29,7 +29,11 @@ try {
     settings: { site:{timezone:"Europe/Helsinki"}, smart:{...smart,...overrides}, vehicles:[] }, snapshot, startRoutines,
   }));
   assert.match(editor({telemetry:{vehicle_soc_pct:45}}), /60%.*80%.*90%.*100%.*Departure.*More options/);
-  assert.match(editor({telemetry:{}}), /value="kwh" selected=.*value="20"/);
+  assert.match(editor({telemetry:{}}), /value="soc" selected=.*value="80"/);
+  const unknown = { charger: {vehicle_plugged:true}, active_vehicle: {capacity_kwh:77}, telemetry: {vehicle_soc_source:"assumed"} };
+  assert.match(editor(unknown), /Target %.*Battery level now.*empty 77 kWh battery.*Departure/);
+  assert.doesNotMatch(editor(unknown, {planner_target_type:"kwh"}), /Battery level now/);
+  assert.doesNotMatch(editor({telemetry:{vehicle_soc_pct:45}}), /Battery level now/);
   assert.match(editor({telemetry:{}}, {planner_enabled:true}), /value="soc" selected=.*value="80"/);
   assert.match(editor({plan:{...plan, source_plan_id:"wk",target_type:"soc",target_value:90}}), /This departure only.*value="90".*type="time"/);
   assert.match(editor({}, {}, true), /Weekdays.*Weekends/);

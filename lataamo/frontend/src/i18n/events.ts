@@ -44,9 +44,13 @@ export function describeEvent(
       return { tone: has(m.short_kwh) ? "bad" : "info", label, text: [
         by, ...(list ? [`${fi ? "Lataus" : "Charging"} ${list}`] : []),
         ...(has(m.short_kwh) ? [fi ? `Tavoitteesta uhkaa puuttua ${num(m.short_kwh)} kWh` : `${num(m.short_kwh)} kWh may be missing`] : []),
+        ...(m.battery_assumed && !m.reached ? [fi ? "Akun varausta ei tiedetty, joten oletuksena on tyhjä akku" : "Battery level unknown, so an empty battery is assumed"] : []),
         ...(m.slowdown ? [fi ? "Laskettu viime aikojen hitaammalla teholla" : "Based on the recent lower power"] : []),
       ].join(". ") + "." };
     }
+    case "battery_entered":
+      return { tone: "info", label: fi ? "Akun varaus" : "Battery level", text: typeof m.soc === "number"
+        ? `${fi ? "Syötetty" : "Entered"} ${num(m.soc, 0)} %` : fi ? "Tyhjennetty. Oletuksena on tyhjä akku." : "Cleared. An empty battery is assumed." };
     case "power_reduced":
       return { tone: "bad", label: fi ? "Teho rajoittui" : "Power reduced", text: [
         fi ? `${num(m.power_kw)} kW, kun odotus oli ${num(m.expected_kw)} kW` : `${num(m.power_kw)} kW instead of ${num(m.expected_kw)} kW`,

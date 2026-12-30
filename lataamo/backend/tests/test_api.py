@@ -461,6 +461,9 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
         assert client.post("/api/temporary", json={"action": "other"}).status_code == 422
         assert client.post("/api/planner", json={"planner_target_value": 75}).status_code == 200
         assert client.patch("/api/vehicle/limits", json={"limit_soc_pct": 70}).status_code == 200
+        # Allowed for household users. The simulator already reports a level.
+        assert client.post("/api/vehicle/soc", json={"soc_pct": 50}).status_code == 409
+        assert client.post("/api/vehicle/soc", json={"soc_pct": 101}).status_code == 422
         for path in ["settings", "settings/export.json", "logs", "diagnostics/report", "home-assistant"]:
             assert client.get(f"/api/{path}").status_code == 403
         for path in ["settings/ocpp/command", "settings/ha/entities", "battery/settings", "simulator"]:

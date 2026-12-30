@@ -102,8 +102,8 @@ try {
   assert.doesNotMatch(html, /Preview only/);
   assert.match(render({}, false), /Preview only/);
   assert.match(render({ energy_by_slot: {} }), /Target reached/);
-  const warning = render({ energy_by_slot: {}, deadline_warning: true, message: "SoC unavailable" });
-  assert.match(warning, /SoC unavailable/);
+  const warning = render({ energy_by_slot: {}, deadline_warning: true, message: "Battery level unavailable" });
+  assert.match(warning, /Battery level unavailable/);
   assert.doesNotMatch(warning, /Target reached|€/);
 
   const { LoadpointCard } = await server.ssrLoadModule("/src/components/LoadpointCard.tsx");
@@ -207,6 +207,11 @@ try {
   const wall = { ...defaults, layout: "wall" };
   const screen = dashboard(charging, {}, wall);
   assert.match(primaryModes(screen), />Smart<.*>Solar</s);
+  // Every mode, Timer included, stays large enough to read and tap on a wall display.
+  const modeButton = (html, label) => html.match(new RegExp(`<button[^>]*>(?:(?!</button>).)*>${label}</span></button>`, "s"))?.[0] ?? "";
+  for (const label of ["Off", "Smart", "Solar", "Now", "Timer"])
+    assert.match(modeButton(screen, label), /min-h-16[^"]*sm:min-h-20 sm:text-lg/, label);
+  assert.doesNotMatch(modeButton(dashboard(), "Timer"), /min-h-16/);
   assert.match(screen, /4.1 kW/);
   assert.match(screen, /42%/);
   assert.doesNotMatch(screen, /Saved \(30d\)|Charging schedule|type="range"/);
@@ -226,8 +231,8 @@ try {
   const fault = dashboard({ control_state: "fault", reason_code: "charger_fault" });
   assert.match(fault, /Charger reported hardware fault/);
   assert.doesNotMatch(fault, /Ready by/);
-  const blocked = dashboard({ mode: "now" }, { grid_kwh: 0, expected_solar_kwh: 0, energy_by_slot: {}, deadline_warning: true, message: "SoC unavailable" });
-  assert.match(blocked, /SoC unavailable/);
+  const blocked = dashboard({ mode: "now" }, { grid_kwh: 0, expected_solar_kwh: 0, energy_by_slot: {}, deadline_warning: true, message: "Battery level unavailable" });
+  assert.match(blocked, /Battery level unavailable/);
   assert.doesNotMatch(blocked, /Ready by|Target reached/);
   const { formatStatusReason, formatChargerStatus } = await server.ssrLoadModule("/src/i18n/formatReason.ts");
   const minimum = {

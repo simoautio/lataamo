@@ -28,6 +28,9 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
         level=getattr(logging, runtime_config.log_level.upper(), logging.INFO),
         format="%(asctime)s %(levelname)s [%(name)s] %(message)s",
     )
+    # One line per Home Assistant request would bury the charging history in the add-on log.
+    for name in ("httpx", "httpcore"):
+        logging.getLogger(name).setLevel(logging.WARNING)
     root_logger = logging.getLogger()
     if memory_log_handler not in root_logger.handlers:
         root_logger.addHandler(memory_log_handler)
@@ -70,6 +73,7 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
         app.state.db = db
         app.state.controller = controller
         await controller.start()
+        await controller.record_start(app.version)
         try:
             app.state.integration_key = await register_integration(path.with_name("integration.key"))
             yield

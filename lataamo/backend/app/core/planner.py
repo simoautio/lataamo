@@ -414,7 +414,7 @@ def _build_plan(
                 target_type=goal.target_type,
                 target_value=goal.target_value,
                 deadline_warning=True,
-                message="Vehicle SoC unavailable. Select a kWh goal.",
+                message="Vehicle battery level unavailable. Select a kWh goal.",
             )
     elif goal.target_type == PlannerTargetType.HOURS:
         # Hours of charging at full power, expressed as battery-side energy.

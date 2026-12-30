@@ -23,6 +23,7 @@ from app.core.energy_accounting import (
     attribute_energy_sample,
     compute_immediate_baseline_cost,
 )
+from app.core.journal import Journal, settings_changes, settings_summary
 from app.core.models import (
     AppSettings,
     ChargeMode,
@@ -131,6 +132,7 @@ class ChargingController:
         self.profiles = Profiles()
         self.current_learning = CurrentLearning(repo)
         self.recent_power = RecentPower()
+        self.journal = Journal()
         self._profile_hour: datetime | None = None
         self._efficiency: EfficiencyEstimate | None = None
         self._last_record = None
@@ -206,7 +208,11 @@ class ChargingController:
             self.trigger_tick()
             return
         await self.repo.upsert_price_slots(slots)
+        known = max((s.slot_end for s in self._price_slots), default=None)
         await self._reload_price_cache()
+        latest = max((s.slot_end for s in self._price_slots), default=None)
+        if latest and latest != known:
+            logger.info("Prices known until %s", latest.astimezone(ZoneInfo(self.settings.site.timezone)))
         self.trigger_tick()
 
     async def _reload_price_cache(self) -> None:
@@ -494,7 +500,10 @@ class ChargingController:
             or new_settings.smart.active_vehicle_id != self.settings.smart.active_vehicle_id
         )
         previous_driver = self.active_driver
+        changes = settings_changes(self.settings, new_settings)
         self.settings = await self.repo.save_settings(new_settings)
+        if changes:
+            await self._record_event("settings_changed", "Settings changed: " + "; ".join(changes)[:2000])
         if reset_access and new_settings.smart.require_approval:
             previous_driver.access.reset()
             self.active_driver.access.reset()
@@ -782,6 +791,34 @@ class ChargingController:
             snap.active_session.total_kwh if snap and snap.active_session else 0,
             preview=True,
         )
+
+    async def _record_event(self, kind: str, text: str, metadata: dict | None = None, level=logging.INFO) -> None:
+        """Log and store an explanation. A full disk must not stop charging control."""
+        logger.log(level, text)
+        try:
+            await self.repo.add_control_event(
+                timestamp=self.clock.now(), event_type=kind, from_state="", to_state="",
+                reason=text, metadata=metadata,
+            )
+        except Exception:
+            logger.exception("Cannot store event %s", kind)
+
+    async def record_start(self, version: str) -> None:
+        await self._record_event("started", f"Lataamo {version} started")
+        for line in settings_summary(self.settings):
+            logger.info(line)
+
+    async def _record_journal(self, snapshot: LiveSnapshot, previous: LiveSnapshot | None) -> None:
+        try:
+            update = self.journal.observe(snapshot, previous, self.settings)
+            for event in update.events:
+                await self._record_event(event.kind, event.text, event.data, event.level)
+            for level, line in update.lines:
+                logger.log(level, line)
+            if update.points:
+                await self.repo.add_session_points(update.points)
+        except Exception:
+            logger.exception("Cannot record charging history")
 
     async def _control_loop(self) -> None:
         while not self._stop_event.is_set():
@@ -1573,6 +1610,7 @@ class ChargingController:
                     metadata={"alert_code": code, "severity": alert.severity, "since": alert.since.isoformat()},
                 )
             self._last_snapshot = snapshot
+            await self._record_journal(snapshot, previous)
 
             for cb in list(self._ws_subscribers):
                 try:

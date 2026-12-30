@@ -1,8 +1,10 @@
 from __future__ import annotations
 
 import asyncio
-from datetime import timedelta
+import re
+from datetime import datetime, timedelta
 from typing import Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import JSONResponse
@@ -23,6 +25,7 @@ from app.core.models import (
 )
 from app.core.planner import floor_to_slot
 from app.core.replay import replay
+from app.core.report import MAX_LOG_LINES, history_lines
 from app.integrations.mqtt_bridge import build_discovery_payloads, build_state_payload
 
 router = APIRouter(prefix="/api", tags=["status"])
@@ -345,6 +348,11 @@ async def diagnostics_report(request: Request) -> dict:
     settings = controller.settings
     snap = controller.last_snapshot
     now = controller.clock.now()
+    tz = ZoneInfo(settings.site.timezone)
+
+    def local(stamp: str) -> str:
+        return datetime.fromisoformat(stamp).astimezone(tz).strftime("%a %H:%M:%S")
+
     price_desc = (
         f"nordpool ({settings.tariff.nordpool_area})"
         if settings.tariff.price_source == "nordpool"
@@ -353,7 +361,8 @@ async def diagnostics_report(request: Request) -> dict:
         else f"ha ({settings.home_assistant.price_entity or 'none'})"
     )
     lines = [
-        f"Lataamo {request.app.version} · {now.isoformat()}",
+        f"Lataamo {request.app.version} · {now.astimezone(tz).isoformat(timespec='seconds')}"
+        f" · all times {settings.site.timezone}",
         f"Driver: {settings.charger.driver.value} · charge point id: {settings.charger.ocpp_charge_point_id}"
         f" · protocol: {settings.charger.ocpp_protocol} · pause: {settings.charger.ocpp_pause_strategy.value}"
         f" · auto start: {settings.charger.ocpp_auto_start} · shadow mode: {settings.smart.shadow_mode}"
@@ -409,17 +418,25 @@ async def diagnostics_report(request: Request) -> dict:
             + (f" · issue: {s.issue}" if s.issue else "")
             for s in snap.telemetry.sensor_health
         )
+    lines += await history_lines(controller)
     ocpp_log = diag.pop("logs", [])
     lines += ["", "== OCPP state =="]
     lines += [f"{k}: {v}" for k, v in diag.items() if v is not None]
     lines += ["", "== OCPP messages (oldest first) =="]
     lines += [
-        f"{e['timestamp']} [{e['direction'].upper()}] {e['action']} {e['summary']}"
+        f"{local(e['timestamp'])} [{e['direction'].upper()}] {e['action']} {e['summary']}"
         for e in reversed(ocpp_log)
     ]
-    lines += ["", "== Application log (oldest first) =="]
+    # The session tables above already hold the periodic status lines. Keep the report short enough to paste.
+    entries = [e for e in memory_log_handler.list_entries(limit=2000) if not e["message"].startswith("Status: ")]
+    lines += ["", f"== Application log, latest {min(len(entries), MAX_LOG_LINES)} of {len(entries)} lines (oldest first) =="]
     lines += [
-        f"{e['timestamp']} [{e['category'].upper()}] {e['level']} {e['message']}"
-        for e in reversed(memory_log_handler.list_entries(limit=2000))
+        f"{local(e['timestamp'])} [{e['category'].upper()}] {e['level']} {e['message']}"
+        for e in reversed(entries[:MAX_LOG_LINES])
     ]
-    return {"text": "\n".join(lines)}
+    # Stored explanations and driver fields use UTC. Convert them so every time in the report compares directly.
+    text = re.sub(
+        r"\b\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:\+00:00|Z)(?!\d)",
+        lambda m: local(m[0]), "\n".join(lines[1:]),
+    )
+    return {"text": f"{lines[0]}\n{text}"}

@@ -26,6 +26,7 @@ from app.db.models import (
     ControlEventRow,
     CurrentSampleRow,
     PriceSlotRow,
+    SessionPointRow,
     SessionSampleRow,
     SettingsRow,
     SiteSampleRow,
@@ -527,7 +528,9 @@ class Repository:
             )
             return [
                 {
+                    "id": r.id,
                     "timestamp": (_ensure_utc(r.timestamp) or datetime.now(UTC)).isoformat(),
+                    "interval_s": r.interval_s,
                     "ev_kwh_delta": round(r.ev_kwh_delta, 4),
                     "solar_kwh_delta": round(r.solar_kwh_delta, 4),
                     "grid_kwh_delta": round(r.grid_kwh_delta, 4),
@@ -539,6 +542,25 @@ class Repository:
                 }
                 for r in result.scalars().all()
             ]
+
+    async def add_session_points(self, points: list[dict[str, Any]]) -> None:
+        async with self.db.session_factory() as session:
+            session.add_all(SessionPointRow(**point) for point in points)
+            await session.commit()
+
+    async def get_session_points(self, session_id: int, since: datetime | None = None) -> list[dict[str, Any]]:
+        columns = [c for c in SessionPointRow.__table__.columns if c.name not in ("id", "session_id")]
+        query = select(*columns).where(SessionPointRow.session_id == session_id).order_by(SessionPointRow.id)
+        if since:
+            query = query.where(SessionPointRow.timestamp >= _ensure_utc(since))
+        async with self.db.session_factory() as session:
+            rows = (await session.execute(query)).mappings()
+            return [{**row, "timestamp": _ensure_utc(row["timestamp"]).isoformat()} for row in rows]
+
+    async def get_session(self, session_id: int) -> SessionSummary | None:
+        async with self.db.session_factory() as session:
+            row = await session.get(ChargingSessionRow, session_id)
+            return _row_to_session_summary(row) if row else None
 
     async def get_lifetime_stats(
         self, since_utc: datetime | None = None, vehicle_id: str | None = None
@@ -680,11 +702,23 @@ class Repository:
             )
             await session.commit()
 
-    async def list_control_events(self, limit: int = 100) -> list[ControlEventRecord]:
+    async def control_events_between(
+        self, start: datetime, end: datetime, limit: int = 500
+    ) -> list[ControlEventRecord]:
+        """The latest events of a period, oldest first."""
+        found = await self.list_control_events(limit, start, end)
+        return found[::-1]
+
+    async def list_control_events(
+        self, limit: int = 100, start: datetime | None = None, end: datetime | None = None
+    ) -> list[ControlEventRecord]:
+        query = select(ControlEventRow).order_by(desc(ControlEventRow.timestamp), desc(ControlEventRow.id))
+        if start:
+            query = query.where(ControlEventRow.timestamp >= _ensure_utc(start))
+        if end:
+            query = query.where(ControlEventRow.timestamp <= _ensure_utc(end))
         async with self.db.session_factory() as session:
-            result = await session.execute(
-                select(ControlEventRow).order_by(desc(ControlEventRow.timestamp)).limit(limit)
-            )
+            result = await session.execute(query.limit(limit))
             rows = result.scalars().all()
             return [
                 ControlEventRecord(

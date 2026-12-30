@@ -7,6 +7,7 @@ import { ModalShell } from "./ModalShell";
 import { Diagnostics } from "../Diagnostics";
 import { CopyReportButton } from "../settings/CopyReportButton";
 import { alertMessage } from "../../i18n/alerts";
+import { describeEvent } from "../../i18n/events";
 import type { useFaultNotifications } from "../../api/useFaultNotifications";
 import type { AppSettings, LiveSnapshot, ControlEventRecord } from "../../types/api";
 
@@ -34,7 +35,7 @@ export function EventsModal({
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      setEvents(await api.getEvents(80));
+      setEvents(await api.getEvents(200));
       setFailed(false);
     } catch {
       setFailed(true);
@@ -171,7 +172,9 @@ export function EventsModal({
               };
               const resolved = ev.event_type === "alert_resolved";
               const code = ev.metadata.alert_code;
-              const state = resolved ? "vehicle_full" : code ? "fault" : ev.to_state;
+              const described = code || access ? null : describeEvent(ev, fi, locale, timeZone);
+              const state = resolved ? "vehicle_full" : code ? "fault"
+                : described ? { good: "charging", bad: "enable_pending", info: "" }[described.tone] : ev.to_state;
               return (
                 <div
                   key={ev.id}
@@ -182,7 +185,7 @@ export function EventsModal({
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(state)}`}>
                         {access ? (fi ? "Lukitus" : "Charging access") : resolved ? (fi ? "Poistunut" : "Resolved")
-                          : code ? (fi ? "Hälytys" : "Alert") : ev.to_state.replace(/_/g, " ")}
+                          : code ? (fi ? "Hälytys" : "Alert") : described ? described.label : ev.to_state.replace(/_/g, " ")}
                       </span>
                       <span className="font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
                         {formatTime(ev.timestamp, locale, timeZone, {
@@ -195,7 +198,7 @@ export function EventsModal({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[var(--evcc-text)]">
-                      {access && fi ? labels[ev.to_state] : typeof code === "string" ? alertMessage(code, fi)[0] : ev.reason}
+                      {access && fi ? labels[ev.to_state] : typeof code === "string" ? alertMessage(code, fi)[0] : described ? described.text : ev.reason}
                     </p>
                   </div>
                 </div>

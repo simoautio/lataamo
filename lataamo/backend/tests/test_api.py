@@ -641,3 +641,41 @@ def test_readiness_uses_actual_charging_state_and_limits(tmp_path, monkeypatch):
         assert not plan_on_track(snap, cfg)
         snap.control_state = ControlState.VEHICLE_FULL
         assert not plan_on_track(snap, cfg)
+
+
+def test_session_history_and_report_explain_a_charge(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+        client.post("/api/mode", json={"mode": "now"})
+        client.post("/api/battery/settings", json={"buffer_start_soc_pct": 95})
+        session = client.get("/api/sessions").json()["sessions"][0]
+        history = client.get(f"/api/sessions/{session['id']}/history").json()
+        assert history["points"] and {"power_w", "requested_w", "soc_pct", "price_c_kwh"} <= set(history["points"][0])
+        kinds = [e["event_type"] for e in history["events"]]
+        assert "settings_changed" in kinds
+        assert history["events"] == sorted(history["events"], key=lambda e: (e["timestamp"], e["id"]))
+        assert client.get("/api/sessions/999999/history").status_code == 404
+
+        text = client.get("/api/diagnostics/report").json()["text"]
+        for heading in ("== Settings ==", "== Plan now ==", f"== Session #{session['id']} ·",
+                        "== Events, last 72 h", "== Prices c/kWh"):
+            assert heading in text
+        assert "active_mode: smart → now" in text and "kW avg (min–max)" in text
+        assert "+00:00" not in text.split("\n", 1)[1]
+
+
+def test_history_failure_never_stops_charging_control(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr(runtime_config, "password", "test")
+    app = create_app(db_path=tmp_path / "test.db", enable_ocpp=False)
+    with TestClient(app) as client:
+        client.auth = ("lataamo", "test")
+
+        async def full_disk(*args, **kwargs):
+            raise OSError("disk full")
+
+        monkeypatch.setattr(app.state.controller.repo, "add_session_points", full_disk)
+        monkeypatch.setattr(app.state.controller.journal, "observe", lambda *args: 1 / 0)
+        status = client.post("/api/mode", json={"mode": "now"}).json()
+        assert status["control_state"] == "charging" and status["target_current_a"] >= 6

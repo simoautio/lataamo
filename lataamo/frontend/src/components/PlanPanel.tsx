@@ -117,7 +117,7 @@ export function PlanPanel({
         {fi ? "Aiemmissa latauksissa auto on tarvinnut enemmän aikaa." : "Past charges suggest the car may need more time."}
       </p>}
       {onTrack && <p className="flex items-center gap-1.5 font-medium text-emerald-700 dark:text-emerald-300">
-        <CircleCheck className="size-4" />{fi ? "Lataus valmistuu arviolta ajoissa" : "On track to finish before departure"}
+        <CircleCheck className="size-4" />{fi ? "Lataus ehtii valmistua ennen lähtöä" : "On track to finish before departure"}
       </p>}
       <dl className="grid grid-cols-3 gap-2">
         {[

@@ -545,7 +545,7 @@ export function LoadpointCard({
 
               <label className="flex flex-col gap-2">
                 <span className="flex justify-between text-[var(--evcc-muted)]">
-                  <span>{fi ? "Vähimmäisvaraus (Min SoC)" : "Emergency Min SoC"}</span>
+                  <span>{fi ? "Vähimmäisvaraus" : "Minimum charge"}</span>
                   <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
                     {minSoc.value}%
                   </strong>
@@ -658,8 +658,8 @@ function ChargingModes({ mode, busy, wall, noMeter, onChange }: {
   const button = (id: ChargeMode) => {
     const Icon = icons[id];
     const active = mode === id;
-    const layout = id === "schedule" ? "mx-auto mt-1 min-h-10 px-4"
-      : wall ? "min-h-16 flex-col sm:min-h-20 sm:text-lg"
+    const layout = wall ? `min-h-16 flex-col sm:min-h-20 sm:text-lg ${id === "schedule" ? "mx-auto mt-1 px-8" : ""}`
+      : id === "schedule" ? "mx-auto mt-1 min-h-10 px-4"
       : "min-h-12 flex-col gap-1 py-1.5 sm:flex-row sm:gap-1.5 sm:px-1 sm:text-[13px]";
     return (
       <button

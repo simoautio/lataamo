@@ -220,13 +220,13 @@ export function formatStatusReason(
     case "mode_off":
       return "Charging disabled (Off)";
     case "limit_soc_reached":
-      return `Target SoC limit reached (${p.limit_soc ?? 80}%)`;
+      return `Target battery level reached (${p.limit_soc ?? 80}%)`;
     case "limit_energy_reached":
       return `Session energy limit reached (${p.limit_kwh ?? 0} kWh)`;
     case "sensor_stale":
       return `Grid meter stale (${p.age_s ?? 0}s) — failsafe ${p.failsafe_a ?? 0} A`;
     case "charging_min_soc":
-      return `Min SoC priority (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) · ${current}`;
+      return `Minimum charge (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) · ${current}`;
     case "charging_battery_boost":
       return `Battery Boost active (home battery ${p.battery_soc ?? 0}%) · ${current}`;
     case "charging_battery_buffer":

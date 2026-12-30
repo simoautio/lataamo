@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.33.2
+- Open a session under **Sessions** to see the whole charge. Charts show measured and requested power, the other house load, the car's battery level against the target and the electricity price. Reduced power and the departure are marked. **What happened** explains plan changes, reduced power, alerts and missed goals.
+- Detailed curves are recorded from this version on. Earlier sessions show power and price only.
+- **Copy all** now creates a report that explains problems on its own. It includes charging settings, the plan, prices, recent events and up to four sessions from the last 72 hours per quarter. The history survives a restart. Passwords, tokens and server addresses are left out.
+- The add-on log records plan changes, reduced power with the current the charger offered, setting changes and whether the goal was ready at departure.
+- The price and charging plan charts each have their own legend and time axis. The layer buttons are gone, and prices use a color of their own.
+- Texts say battery level or battery % instead of SoC. The **Timer** button on the wall display is full size again.
+- Update the Lataamo app to 0.33.2. The Home Assistant integration has no functional changes in this version.
+
 ## 0.33.1
 - **Solar** is now next to **Smart** on the Lataamo dashboard and the Home Assistant card. Switch between them with one tap. The main row shows **Off**, **Smart**, **Solar** and **Now** above the charging plan.
 - Select **Timer** directly below the main row. Charging rules, saved plans and limits stay the same.

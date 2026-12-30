@@ -60,7 +60,7 @@ def user_route(conn: HTTPConnection) -> bool:
     return (method, path) in USER_ROUTES or (
         method == "GET" and (path in {"/", "/index.html", "/favicon.png"}
                              or path.startswith("/assets/")
-                             or bool(re.fullmatch(r"/api/sessions/[0-9]+/samples", path)))
+                             or bool(re.fullmatch(r"/api/sessions/[0-9]+/(samples|history)", path)))
     )
 
 

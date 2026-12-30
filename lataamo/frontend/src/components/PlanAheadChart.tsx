@@ -266,17 +266,6 @@ export function PlanAheadChart({
 
   const [picked, setPicked] = useState<number | null>(null);
   const [choice, setChoice] = useState<"15m" | "1h" | null>(defaultResolution ?? null);
-  const [layerPrefs, setLayerPrefs] = useState<{
-    solar: boolean;
-    house: boolean | null;
-    soc: boolean;
-    feedin: boolean;
-  }>({
-    solar: true,
-    house: null,
-    soc: true,
-    feedin: false,
-  });
 
   const has15m = useMemo(() => hasSubHourlyPrices(prices.slots), [prices.slots]);
   const mode: "15m" | "1h" = choice ?? (has15m ? "15m" : "1h");
@@ -344,23 +333,12 @@ export function PlanAheadChart({
     (hasSolar || Boolean(prices.solar_forecast_enabled)) &&
     bars.some((b) => b.feedin !== null && Math.abs(b.feedin - b.total) >= 0.05);
 
-  const showSolar = hasSolar && layerPrefs.solar;
-  const showHouse = hasHouseData && (layerPrefs.house ?? hasDynamicHouse);
-  const showSoc = hasAnySoc && layerPrefs.soc;
-  const showFeedin = hasFeedin && layerPrefs.feedin;
-
   const showPowerBand =
     hasSolar || hasPlannedPower || hasVehicleSoc || hasBatterySoc || hasDynamicHouse;
-  const showSocAxis = showPowerBand && showSoc;
 
   // Band 1 scale (Price)
   const known = bars.filter((b) => b.known);
-  const priceSeries = [
-    ...bars.map((b) => b.total),
-    ...(showFeedin
-      ? bars.map((b) => b.feedin).filter((v): v is number => v !== null)
-      : []),
-  ];
+  const priceSeries = bars.map((b) => b.total);
   const top = Math.max(10, ...priceSeries);
   const bottom = Math.min(0, ...priceSeries);
   const span = top - bottom;
@@ -369,9 +347,9 @@ export function PlanAheadChart({
 
   // Band 2 scale (Power in kW)
   const maxPowerRaw = Math.max(
-    showSolar ? Math.max(0, ...bars.map((b) => b.solarKw)) : 0,
+    hasSolar ? Math.max(0, ...bars.map((b) => b.solarKw)) : 0,
     hasPlannedPower ? Math.max(0, ...bars.map((b) => b.plannedKw)) : 0,
-    showHouse ? Math.max(0, ...houseVals) : 0,
+    hasDynamicHouse ? Math.max(0, ...houseVals) : 0,
   );
   const maxKw = niceCeilKw(maxPowerRaw);
   const kwTicks = [maxKw, maxKw / 2, 0];
@@ -442,25 +420,23 @@ export function PlanAheadChart({
     Boolean(prices.solar_forecast_enabled) &&
     (prices.today_solar_kwh > 0 || prices.tomorrow_solar_kwh > 0);
 
-  // SVG coordinates (1000 wide × 100 tall for Band 1 overlay, 1000 × 112 for Band 2)
+  // SVG coordinates for Band 2 (1000 × 112)
   const SVG_W = 1000;
-  const BAND1_H = 100;
   const BAND2_H = 112;
   const slotCenterX = (k: number) => ((k + 0.5) / bars.length) * SVG_W;
   const kwToY = (kw: number) => BAND2_H - (Math.min(maxKw, Math.max(0, kw)) / maxKw) * (BAND2_H - 8) - 2;
   const socToY = (soc: number) => BAND2_H - (Math.min(100, Math.max(0, soc)) / 100) * (BAND2_H - 10) - 4;
-  const priceToY = (p: number) => BAND1_H - ((p - bottom) / span) * BAND1_H;
 
-  const solarPoints = showSolar
+  const solarPoints = hasSolar
     ? bars.map((b, k) => ({ x: slotCenterX(k), y: kwToY(b.solarKw) }))
     : [];
-  const housePath = showHouse
+  const housePath = hasDynamicHouse
     ? polylinePath(
         bars.map((b, k) => (b.houseKw !== null ? { x: slotCenterX(k), y: kwToY(b.houseKw) } : null)),
       )
     : "";
   const vehicleSocPath =
-    showSoc && hasVehicleSoc
+    hasVehicleSoc
       ? polylinePath(
           bars.map((b, k) =>
             b.vehicleSoc !== null ? { x: slotCenterX(k), y: socToY(b.vehicleSoc) } : null,
@@ -468,18 +444,13 @@ export function PlanAheadChart({
         )
       : "";
   const batterySocPath =
-    showSoc && hasBatterySoc
+    hasBatterySoc
       ? polylinePath(
           bars.map((b, k) =>
             b.batterySoc !== null ? { x: slotCenterX(k), y: socToY(b.batterySoc) } : null,
           ),
         )
       : "";
-  const feedinPath = showFeedin
-    ? polylinePath(
-        bars.map((b, k) => (b.feedin !== null ? { x: slotCenterX(k), y: priceToY(b.feedin) } : null)),
-      )
-    : "";
 
   const activeX = ((index + 0.5) / bars.length) * 100;
 
@@ -510,50 +481,6 @@ export function PlanAheadChart({
       : `Prices are known until ${dayTime(lastKnownEnd)}. After that the price is an estimate.`;
   }
 
-  const toggleChips: Array<{
-    id: "solar" | "house" | "soc" | "feedin";
-    active: boolean;
-    label: string;
-    dot: string;
-    onToggle: () => void;
-  }> = [];
-  if (hasSolar) {
-    toggleChips.push({
-      id: "solar",
-      active: showSolar,
-      label: fi ? "Aurinko" : "Solar",
-      dot: "bg-amber-400",
-      onToggle: () => setLayerPrefs((p) => ({ ...p, solar: !p.solar })),
-    });
-  }
-  if (hasHouseData && showPowerBand) {
-    toggleChips.push({
-      id: "house",
-      active: showHouse,
-      label: fi ? "Talo" : "House",
-      dot: "bg-slate-400",
-      onToggle: () => setLayerPrefs((p) => ({ ...p, house: !(p.house ?? hasDynamicHouse) })),
-    });
-  }
-  if (hasAnySoc) {
-    toggleChips.push({
-      id: "soc",
-      active: showSoc,
-      label: "SoC",
-      dot: "bg-sky-400",
-      onToggle: () => setLayerPrefs((p) => ({ ...p, soc: !p.soc })),
-    });
-  }
-  if (hasFeedin) {
-    toggleChips.push({
-      id: "feedin",
-      active: showFeedin,
-      label: fi ? "Myynti" : "Export",
-      dot: "bg-amber-500",
-      onToggle: () => setLayerPrefs((p) => ({ ...p, feedin: !p.feedin })),
-    });
-  }
-
   const priceHeight = expanded ? "h-[clamp(10rem,26dvh,23rem)]"
     : compact ? "h-28" : embedded ? "h-36" : "h-36 min-[68rem]:h-[clamp(9rem,24dvh,15rem)]";
   const powerHeight = expanded ? "h-[clamp(9rem,23dvh,20rem)]"
@@ -581,78 +508,79 @@ export function PlanAheadChart({
   const expandLabel = expanded
     ? (fi ? "Pienennä kaavio" : "Collapse chart")
     : (fi ? "Suurenna kaavio" : "Expand chart");
+  const timeAxis = (
+    <div className="flex gap-2">
+      <div className="w-9 shrink-0" />
+      <div className="relative h-4 flex-1 font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
+        {bars.map((bar, k) => {
+          const { hour, minute } = localParts(bar.start, tz);
+          const step = mode === "15m" ? 3 : 6;
+          if (minute !== 0 || hour % step !== 0) return null;
+          return (
+            <span
+              key={bar.start}
+              className={`absolute -translate-x-1/2 whitespace-nowrap ${hour % (step * 2) === 0 ? "" : "max-[480px]:hidden"}`}
+              style={{ left: `${((k + 0.5) / bars.length) * 100}%` }}
+            >
+              {hour === 0 ? stamp(bar.start, { weekday: "short" }) : String(hour).padStart(2, "0")}
+            </span>
+          );
+        })}
+      </div>
+      {hasAnySoc && <div className="w-8 shrink-0" />}
+    </div>
+  );
+  const legendClass = "flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-[var(--evcc-muted)]";
   const content = (
     <div className={wrapperClass}>
-      <div className={`flex items-center justify-between gap-2 ${expanded ? "sticky top-0 z-10 bg-[var(--evcc-surface)] py-2" : ""}`}>
-        <div className="flex flex-wrap items-baseline gap-x-2">
+      <div className={`flex flex-wrap items-center gap-2 ${expanded ? "sticky top-0 z-10 bg-[var(--evcc-surface)] py-2" : ""}`}>
+        <div className="flex min-w-48 flex-1 flex-wrap items-baseline gap-x-2">
           <h2 className="text-base font-semibold tracking-tight">{titleText}</h2>
           <span className="text-caption text-[var(--evcc-muted)]">
             {fi ? "Osto, sis. siirto ja verot" : "Buy, incl. transfer and tax"}
           </span>
         </div>
-        <button
-          type="button"
-          ref={expanded ? undefined : expandButton}
-          aria-label={expandLabel}
-          title={expandLabel}
-          onClick={() => expanded ? dialog.current?.close() : setReservedHeight(container.current?.offsetHeight ?? 0)}
-          className="evcc-inset grid size-10 shrink-0 place-items-center rounded-xl hover:border-emerald-500"
-        >
-          {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
-        </button>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        {toggleChips.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1" role="group" aria-label={fi ? "Kaavion tasot" : "Chart layers"}>
-            {toggleChips.map((chip) => (
+        <div className="ml-auto flex items-center gap-2">
+          <div
+            role="group"
+            aria-label={fi ? "Hintakaavion tarkkuus" : "Price chart resolution"}
+            className="evcc-inset inline-flex rounded-lg p-0.5 text-caption font-semibold"
+          >
+            {(
+              [
+                { id: "15m", label: "15 min" },
+                { id: "1h", label: "48 h" },
+              ] as const
+            ).map((opt) => (
               <button
-                key={chip.id}
+                key={opt.id}
                 type="button"
-                data-layer-toggle={chip.id}
-                aria-pressed={chip.active}
-                onClick={chip.onToggle}
-                className={`inline-flex items-center min-h-9 gap-1.5 rounded-lg border px-2 text-caption font-medium transition ${
-                  chip.active
-                    ? "border-[var(--evcc-border)] bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs"
-                    : "border-transparent bg-transparent text-[var(--evcc-muted)] opacity-60 hover:opacity-100"
+                data-resolution={opt.id}
+                aria-pressed={mode === opt.id}
+                onClick={() => {
+                  setChoice(opt.id);
+                  setPicked(null);
+                }}
+                className={`min-h-8 rounded-md px-3 transition ${
+                  mode === opt.id
+                    ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs ring-1 ring-[var(--evcc-border)]"
+                    : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
                 }`}
               >
-                <span className={`h-1.5 w-1.5 rounded-full ${chip.dot}`} />
-                {chip.label}
+                {opt.label}
               </button>
             ))}
           </div>
-        )}
-
-        <div
-          role="group"
-          aria-label={fi ? "Hintakaavion tarkkuus" : "Price chart resolution"}
-          className="evcc-inset inline-flex rounded-lg p-0.5 text-caption font-semibold"
-        >
-          {(
-            [
-              { id: "15m", label: "15 min" },
-              { id: "1h", label: "48 h" },
-            ] as const
-          ).map((opt) => (
-            <button
-              key={opt.id}
-              type="button"
-              data-resolution={opt.id}
-              aria-pressed={mode === opt.id}
-              onClick={() => {
-                setChoice(opt.id);
-                setPicked(null);
-              }}
-              className={`min-h-8 rounded-md px-3 transition ${
-                mode === opt.id
-                  ? "bg-[var(--evcc-surface)] text-[var(--evcc-text)] shadow-xs ring-1 ring-[var(--evcc-border)]"
-                  : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
-              }`}
-            >
-              {opt.label}
-            </button>
-          ))}
+          <button
+            type="button"
+            ref={expanded ? undefined : expandButton}
+            aria-label={expandLabel}
+            title={expandLabel}
+            onClick={() => expanded ? dialog.current?.close() : setReservedHeight(container.current?.offsetHeight ?? 0)}
+            className="evcc-inset grid size-10 shrink-0 place-items-center rounded-xl hover:border-emerald-500"
+          >
+            {expanded ? <Minimize2 className="size-4" /> : <Maximize2 className="size-4" />}
+          </button>
         </div>
       </div>
 
@@ -697,28 +625,28 @@ export function PlanAheadChart({
             </span>
           )}
 
-          {showSolar && shown.solarKw >= 0.05 && (
+          {hasSolar && shown.solarKw >= 0.05 && (
             <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
               <Sun className="size-3" />
               {shown.solarKw.toFixed(1)} kW
             </span>
           )}
 
-          {showHouse && shown.houseKw !== null && (
+          {hasDynamicHouse && shown.houseKw !== null && (
             <span className="inline-flex items-center gap-1 text-[var(--evcc-muted)]">
               <Home className="size-3" />
               {shown.houseKw.toFixed(1)} kW
             </span>
           )}
 
-          {showSoc && shown.vehicleSoc !== null && (
+          {hasAnySoc && shown.vehicleSoc !== null && (
             <span className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400">
               <BatteryCharging className="size-3.5" />
               {Math.round(shown.vehicleSoc)}%
             </span>
           )}
 
-          {showSoc && shown.batterySoc !== null && (
+          {hasAnySoc && shown.batterySoc !== null && (
             <span className="inline-flex items-center gap-1 font-medium text-violet-600 dark:text-violet-400">
               {fi ? "Akku" : "Bat"} {Math.round(shown.batterySoc)}%
             </span>
@@ -760,7 +688,7 @@ export function PlanAheadChart({
       </div>
 
       {/* BAND 1: Electricity Price & Planned Charging Windows */}
-      <div className="space-y-7 pt-3">
+      <div className="space-y-2 pt-3">
         <div className="flex gap-2">
           <div className="relative w-9 shrink-0 text-right font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
             {ticks.map((tick) => (
@@ -833,7 +761,7 @@ export function PlanAheadChart({
                   ? "bg-sky-500"
                   : bar.planned
                     ? "bg-emerald-500"
-                    : "bg-slate-500/80 dark:bg-slate-500/75";
+                    : "bg-indigo-500";
                 return (
                   <button
                     key={bar.start}
@@ -865,24 +793,6 @@ export function PlanAheadChart({
               })}
             </div>
 
-            {/* Optional sell / export price overlay */}
-            {showFeedin && feedinPath && (
-              <svg
-                viewBox={`0 0 ${SVG_W} ${BAND1_H}`}
-                preserveAspectRatio="none"
-                className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-              >
-                <path
-                  d={feedinPath}
-                  fill="none"
-                  stroke="#f59e0b"
-                  strokeWidth="1.5"
-                  strokeDasharray="4 3"
-                  vectorEffect="non-scaling-stroke"
-                />
-              </svg>
-            )}
-
             {/* Departure vertical marker */}
             {departurePct !== null && (
               <div
@@ -901,12 +811,41 @@ export function PlanAheadChart({
             )}
           </div>
 
-          {showSocAxis && <div className="w-8 shrink-0" />}
+          {hasAnySoc && <div className="w-8 shrink-0" />}
         </div>
+        {timeAxis}
+        <div className={legendClass} data-legend="price">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-sm bg-indigo-500" />
+            {fi ? "Sähkön hinta" : "Electricity price"}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-sm bg-emerald-500" />
+            {fi ? "Suunniteltu lataus" : "Planned charging"}
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-sm bg-sky-500" />
+            {fi ? "Nyt" : "Now"}
+          </span>
+          {hasEstimates && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-sm bg-indigo-500/40" />
+              {fi ? "Hinta-arvio" : "Estimated price"}
+            </span>
+          )}
+          {departurePct !== null && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2.5 border-l-2 border-dashed border-rose-500" />
+              {fi ? "Lähtö" : "Departure"}
+            </span>
+          )}
+        </div>
+      </div>
 
-        {/* BAND 2: Power Forecast (Solar, Planned EV kW, House) & SoC Trajectory */}
-        {showPowerBand && (
-          <div className="flex gap-2 pt-1" data-power-band="true">
+      {/* BAND 2: Power Forecast (Solar, Planned EV kW, House) & SoC Trajectory */}
+      {showPowerBand && (
+        <div className="space-y-2 pt-4" data-power-band="true">
+          <div className="flex gap-2">
             {/* Left Y-axis: kW */}
             <div className="relative w-9 shrink-0 text-right font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
               {kwTicks.map((tick) => (
@@ -973,7 +912,7 @@ export function PlanAheadChart({
                 </defs>
 
                 {/* Solar prediction filled area + stroke */}
-                {showSolar && solarPoints.length > 0 && (
+                {hasSolar && solarPoints.length > 0 && (
                   <g data-series="solar">
                     <path d={areaPath(solarPoints, kwToY(0))} fill={`url(#${solarGradientId})`} />
                     <path
@@ -1028,7 +967,7 @@ export function PlanAheadChart({
                 )}
 
                 {/* House baseload dashed curve */}
-                {showHouse && housePath && (
+                {hasDynamicHouse && housePath && (
                   <path
                     data-series="house"
                     d={housePath}
@@ -1041,7 +980,7 @@ export function PlanAheadChart({
                 )}
 
                 {/* Target SoC reference line */}
-                {showSoc && hasVehicleSoc && effectiveTargetSoc !== null && (
+                {hasVehicleSoc && effectiveTargetSoc !== null && (
                   <line
                     x1={0}
                     x2={SVG_W}
@@ -1056,7 +995,7 @@ export function PlanAheadChart({
                 )}
 
                 {/* Home battery SoC curve */}
-                {showSoc && batterySocPath && (
+                {batterySocPath && (
                   <path
                     data-series="battery-soc"
                     d={batterySocPath}
@@ -1069,7 +1008,7 @@ export function PlanAheadChart({
                 )}
 
                 {/* Vehicle SoC curve */}
-                {showSoc && vehicleSocPath && (
+                {vehicleSocPath && (
                   <path
                     data-series="vehicle-soc"
                     d={vehicleSocPath}
@@ -1082,7 +1021,7 @@ export function PlanAheadChart({
               </svg>
 
               {/* Active EV SoC dot (HTML circle so it never stretches with viewBox aspect ratio) */}
-              {showSoc && shown.vehicleSoc !== null && (
+              {hasAnySoc && shown.vehicleSoc !== null && (
                 <span
                   className="pointer-events-none absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-[var(--evcc-surface)] bg-sky-500 shadow-xs"
                   style={{
@@ -1102,7 +1041,7 @@ export function PlanAheadChart({
             </div>
 
             {/* Right Y-axis: SoC % */}
-            {showSocAxis && (
+            {hasAnySoc && (
               <div className="relative w-8 shrink-0 text-left font-mono text-caption text-sky-600/90 tabular-nums dark:text-sky-400/90">
                 {[100, 50, 0].map((pct) => (
                   <span
@@ -1116,90 +1055,47 @@ export function PlanAheadChart({
               </div>
             )}
           </div>
-        )}
-      </div>
-
-      {/* Shared X-axis labels */}
-      <div className="flex gap-2">
-        <div className="w-9 shrink-0" />
-        <div className="relative h-4 flex-1 font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
-          {bars.map((bar, k) => {
-            const { hour, minute } = localParts(bar.start, tz);
-            const step = mode === "15m" ? 3 : 6;
-            if (minute !== 0 || hour % step !== 0) return null;
-            return (
-              <span
-                key={bar.start}
-                className={`absolute -translate-x-1/2 whitespace-nowrap ${hour % (step * 2) === 0 ? "" : "max-[480px]:hidden"}`}
-                style={{ left: `${((k + 0.5) / bars.length) * 100}%` }}
-              >
-                {hour === 0 ? stamp(bar.start, { weekday: "short" }) : String(hour).padStart(2, "0")}
+          {timeAxis}
+          <div className={legendClass} data-legend="power">
+            {hasPlannedPower && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-emerald-500" />
+                {fi ? "Latausteho" : "Charging power"}
               </span>
-            );
-          })}
+            )}
+            {hasPlannedSolar && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-sm bg-lime-500" />
+                {fi ? "Aurinkolataus" : "Solar charging"}
+              </span>
+            )}
+            {hasSolar && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-2 w-2 rounded-full bg-amber-400" />
+                {fi ? "Aurinkoennuste" : "Solar forecast"}
+              </span>
+            )}
+            {hasDynamicHouse && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 border-t border-dashed border-slate-400" />
+                {fi ? "Talon kulutus" : "House load"}
+              </span>
+            )}
+            {hasVehicleSoc && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="h-0.5 w-3 rounded bg-sky-500" />
+                {fi ? "Auton akku (%)" : "Car battery (%)"}
+              </span>
+            )}
+            {hasBatterySoc && (
+              <span className="inline-flex items-center gap-1.5">
+                <span className="w-3 border-t-2 border-dashed border-violet-500" />
+                {fi ? "Kotiakku (%)" : "Home battery (%)"}
+              </span>
+            )}
+          </div>
         </div>
-        {showSocAxis && <div className="w-8 shrink-0" />}
-      </div>
-
-      {/* Unified Legend */}
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-caption text-[var(--evcc-muted)]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-emerald-500" />
-          {fi ? "Suunniteltu lataus" : "Planned charging"}
-        </span>
-        {hasPlannedSolar && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-sm bg-lime-500" />
-            {fi ? "Aurinkolataus" : "Solar charging"}
-          </span>
-        )}
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2 w-2 rounded-sm bg-sky-500" />
-          {fi ? "Nyt" : "Now"}
-        </span>
-        {showSolar && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-full bg-amber-400" />
-            {fi ? "Aurinkoennuste" : "Solar forecast"}
-          </span>
-        )}
-        {showHouse && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 border-t border-dashed border-slate-400" />
-            {fi ? "Talon kulutus" : "House load"}
-          </span>
-        )}
-        {showSoc && hasVehicleSoc && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-0.5 w-3 rounded bg-sky-500" />
-            {fi ? "Auton SoC" : "EV SoC"}
-          </span>
-        )}
-        {showSoc && hasBatterySoc && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 border-t-2 border-dashed border-violet-500" />
-            {fi ? "Kotiakku" : "Home battery"}
-          </span>
-        )}
-        {showFeedin && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="w-3 border-t border-dashed border-amber-500" />
-            {fi ? "Myyntihinta" : "Export price"}
-          </span>
-        )}
-        {departurePct !== null && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2.5 border-l-2 border-dashed border-rose-500" />
-            {fi ? "Lähtö" : "Departure"}
-          </span>
-        )}
-        {hasEstimates && (
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-sm bg-slate-400/40" />
-            {fi ? "Arvio" : "Estimate"}
-          </span>
-        )}
-      </div>
+      )}
 
       {notice && (
         <p

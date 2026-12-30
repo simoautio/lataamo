@@ -14,6 +14,7 @@ import type {
   PricesResponse,
   SetupHints,
   RepeatingPlan,
+  SessionHistoryData,
   SessionSample,
   SessionSummary,
   SessionsResponse,
@@ -166,6 +167,8 @@ export const api = {
     }),
   getSessionSamples: (id: number) =>
     apiFetch<SessionSample[]>(`./api/sessions/${id}/samples`),
+  getSessionHistory: (id: number) =>
+    apiFetch<SessionHistoryData>(`./api/sessions/${id}/history`),
   exportSessionsCsvUrl: (period = "all", vehicle_id = "all") =>
     apiUrl(
       `./api/sessions/export.csv?period=${encodeURIComponent(period)}&vehicle_id=${encodeURIComponent(vehicle_id)}`

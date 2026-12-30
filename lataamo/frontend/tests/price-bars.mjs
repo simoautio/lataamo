@@ -149,8 +149,17 @@ try {
   assert.match(richHtml, /data-series="battery-soc"/);
   assert.match(richHtml, /Plan ahead, 24 h \(15 min\)/);
   assert.match(richHtml, /Solar charging/);
-  assert.match(richHtml, /data-layer-toggle="solar"/);
-  assert.match(richHtml, /data-layer-toggle="soc"/);
+  // Each chart explains its own colors directly below it. There are no layer toggles.
+  assert.doesNotMatch(richHtml, /data-layer-toggle|Chart layers/);
+  const legend = (html, name) =>
+    html.match(new RegExp(`data-legend="${name}".*?</div>`))?.[0].replace(/<[^>]+>/g, "|") ?? "";
+  assert.match(legend(richHtml, "price"), /Electricity price.*Planned charging.*Now.*Departure/);
+  assert.doesNotMatch(legend(richHtml, "price"), /Solar|House|battery/);
+  assert.match(legend(richHtml, "power"), /Charging power.*Solar charging.*Solar forecast.*House load.*Car battery \(%\).*Home battery \(%\)/);
+  assert.ok(richHtml.indexOf('data-legend="price"') < richHtml.indexOf('data-power-band="true"'));
+  assert.ok(richHtml.indexOf('data-legend="power"') > richHtml.indexOf('data-power-band="true"'));
+  assert.equal(legend(real, "power"), "");
+  assert.match(richHtml, /rounded-sm bg-indigo-500/);
   assert.match(richHtml, /aria-label="Expand chart"/);
   assert.match(richHtml, /role="slider".*aria-valuetext="[^"]*c\/kWh/);
 

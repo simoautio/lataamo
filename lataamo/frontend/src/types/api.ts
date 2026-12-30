@@ -256,7 +256,32 @@ export interface ControlEventRecord {
   from_state: string;
   to_state: string;
   reason: string;
-  metadata: Record<string, string | number | boolean | null>;
+  metadata: Record<string, unknown>;
+}
+
+/** Average power since the previous point, with the conditions during that interval. */
+export interface SessionPoint {
+  timestamp: string;
+  interval_s: number;
+  power_w: number;
+  requested_w: number | null;
+  target_a: number;
+  offered_a: number | null;
+  measured_a: number | null;
+  soc_pct: number | null;
+  house_w: number | null;
+  grid_w: number | null;
+  solar_w: number | null;
+  phase_peak_a: number | null;
+  price_c_kwh: number | null;
+  status: string;
+  state: string;
+  reason: string;
+}
+
+export interface SessionHistoryData {
+  points: SessionPoint[];
+  events: ControlEventRecord[];
 }
 
 export interface SessionSummary {

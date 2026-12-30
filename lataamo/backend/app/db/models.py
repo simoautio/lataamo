@@ -92,6 +92,33 @@ class SessionSampleRow(Base):
     mode: Mapped[str] = mapped_column(String(24), default="smart")
 
 
+class SessionPointRow(Base):
+    """Power and conditions during a session. Energy accounting stays in session_samples."""
+
+    __tablename__ = "session_points"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    session_id: Mapped[int] = mapped_column(
+        Integer, ForeignKey("charging_sessions.id", ondelete="CASCADE"), index=True
+    )
+    timestamp: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    interval_s: Mapped[float] = mapped_column(Float, default=0.0)
+    power_w: Mapped[float] = mapped_column(Float)
+    requested_w: Mapped[float] = mapped_column(Float)
+    target_a: Mapped[int] = mapped_column(Integer)
+    offered_a: Mapped[float | None] = mapped_column(Float)
+    measured_a: Mapped[float | None] = mapped_column(Float)
+    soc_pct: Mapped[float | None] = mapped_column(Float)
+    house_w: Mapped[float | None] = mapped_column(Float)
+    grid_w: Mapped[float | None] = mapped_column(Float)
+    solar_w: Mapped[float | None] = mapped_column(Float)
+    phase_peak_a: Mapped[float | None] = mapped_column(Float)
+    price_c_kwh: Mapped[float | None] = mapped_column(Float)
+    status: Mapped[str] = mapped_column(String(32))
+    state: Mapped[str] = mapped_column(String(32))
+    reason: Mapped[str] = mapped_column(String(64))
+
+
 class PriceSlotRow(Base):
     __tablename__ = "price_slots"
 

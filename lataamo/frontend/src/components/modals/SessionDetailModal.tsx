@@ -4,8 +4,9 @@ import { api } from "../../api/client";
 import { formatDuration, formatTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { PlanProgress } from "../PlanProgress";
+import { SessionCharts, SessionEvents } from "../SessionCharts";
 import { ModalShell } from "./ModalShell";
-import type { SessionSample, SessionSummary, VehicleProfile } from "../../types/api";
+import type { SessionHistoryData, SessionSample, SessionSummary, VehicleProfile } from "../../types/api";
 
 export function SessionDetailModal({
   canEdit,
@@ -24,8 +25,8 @@ export function SessionDetailModal({
 }) {
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
-  const [samples, setSamples] = useState<SessionSample[]>([]);
-  const [loadingSamples, setLoadingSamples] = useState(true);
+  const [history, setHistory] = useState<(SessionHistoryData & { samples: SessionSample[] }) | null>(null);
+  const [failed, setFailed] = useState(false);
   const [vehicleId, setVehicleId] = useState(session.vehicle_id || vehicles[0]?.id || "");
   const [odometer, setOdometer] = useState(
     session.odometer_km !== null ? String(Math.round(session.odometer_km)) : ""
@@ -37,28 +38,25 @@ export function SessionDetailModal({
 
   useEffect(() => {
     let active = true;
-    setLoadingSamples(true);
-    api
-      .getSessionSamples(session.id)
-      .then((res) => {
-        if (active) setSamples(res);
-      })
-      .catch(() => {
-        if (active) setSamples([]);
-      })
-      .finally(() => {
-        if (active) setLoadingSamples(false);
-      });
+    const load = async () => {
+      try {
+        const [data, samples] = await Promise.all([api.getSessionHistory(session.id), api.getSessionSamples(session.id)]);
+        if (active) setHistory({ ...data, samples });
+      } catch {
+        if (active) setFailed(true);
+      }
+    };
+    void load();
+    const timer = session.status === "active" ? window.setInterval(load, 60_000) : undefined;
     return () => {
       active = false;
+      window.clearInterval(timer);
     };
-  }, [session.id]);
+  }, [session.id, session.status]);
 
   const durationS = session.ended_at
     ? Math.max(0, (Date.parse(session.ended_at) - Date.parse(session.started_at)) / 1000)
     : Math.max(0, (Date.now() - Date.parse(session.started_at)) / 1000);
-
-  const maxSampleKwh = Math.max(0.05, ...samples.map((s) => s.ev_kwh_delta));
 
   const save = async () => {
     setSaving(true);
@@ -181,53 +179,20 @@ export function SessionDetailModal({
           </div>
         )}
 
-        {!loadingSamples && samples.length > 0 && <PlanProgress session={session} samples={samples} timeZone={timeZone} />}
+        {!history && failed ? (
+          <p role="alert" className="evcc-inset rounded-xl p-3.5 text-xs text-rose-500">
+            {fi ? "Latauksen historian haku epäonnistui. Avaa istunto uudelleen." : "Could not load the charge history. Open the session again."}
+          </p>
+        ) : !history ? (
+          <div className="evcc-inset rounded-xl py-6 text-center text-xs text-[var(--evcc-muted)]">…</div>
+        ) : (
+          <>
+            <SessionCharts session={session} points={history.points} samples={history.samples} events={history.events} timeZone={timeZone} />
+            <SessionEvents events={history.events} timeZone={timeZone} />
+          </>
+        )}
 
-        {/* Interval Breakdown Chart */}
-        <div className="evcc-inset rounded-xl p-3.5">
-          <div className="mb-2 flex items-center justify-between text-caption text-[var(--evcc-muted)]">
-            <span className="font-medium">
-              {fi ? "Latausprofiili (aurinko vs. verkko)" : "Charging Profile (solar vs. grid)"}
-            </span>
-            <span className="tabular-nums">
-              {samples.length} {fi ? "näytettä" : "samples"}
-            </span>
-          </div>
-          {loadingSamples ? (
-            <div className="py-6 text-center text-xs text-[var(--evcc-muted)]">…</div>
-          ) : samples.length === 0 ? (
-            <div className="py-6 text-center text-xs text-[var(--evcc-muted)]">
-              {fi ? "Ei tallennettuja näytteitä." : "No interval samples recorded."}
-            </div>
-          ) : (
-            <div className="flex h-24 items-end gap-[2px] border-b border-[var(--evcc-border)] pb-1">
-              {samples.slice(-96).map((s) => {
-                const solH = (s.solar_kwh_delta / maxSampleKwh) * 100;
-                const grdH = (s.grid_kwh_delta / maxSampleKwh) * 100;
-                return (
-                  <div
-                    key={s.id}
-                    className="flex h-full flex-1 flex-col justify-end overflow-hidden rounded-t-xs"
-                    title={`${formatTime(s.timestamp, locale, timeZone)} · ${s.ev_kwh_delta.toFixed(2)} kWh (${s.offered_current_a} A · ${s.total_price_c_kwh.toFixed(1)} c/kWh)`}
-                  >
-                    {grdH > 0 && (
-                      <div
-                        className="w-full bg-slate-400/90 dark:bg-slate-600"
-                        style={{ height: `${grdH}%` }}
-                      />
-                    )}
-                    {solH > 0 && (
-                      <div
-                        className="w-full bg-emerald-500"
-                        style={{ height: `${solH}%` }}
-                      />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-        </div>
+        {history && history.samples.length > 0 && <PlanProgress session={session} samples={history.samples} timeZone={timeZone} />}
 
         {canEdit && <>
         <div className="grid gap-3 sm:grid-cols-2">

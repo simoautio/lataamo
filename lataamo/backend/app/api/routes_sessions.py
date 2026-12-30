@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import Response
 from pydantic import BaseModel
 
+from app.api.access import restricted
 from app.db.repository import session_period_start
 
 router = APIRouter(prefix="/api/sessions", tags=["sessions"])
@@ -167,3 +168,21 @@ async def export_sessions_csv(
 async def get_session_samples(session_id: int, request: Request) -> list[dict]:
     repo = request.app.state.controller.repo
     return await repo.get_session_samples(session_id)
+
+
+@router.get("/{session_id}/history")
+async def get_session_history(session_id: int, request: Request) -> dict:
+    """Measured power, conditions and events for one session."""
+    controller = request.app.state.controller
+    session = await controller.repo.get_session(session_id)
+    if session is None:
+        raise HTTPException(status_code=404, detail="Session not found")
+    events = await controller.repo.control_events_between(
+        session.started_at, session.ended_at or controller.clock.now()
+    )
+    # Settings can name devices. Other household members only see what charging did.
+    hidden = {"settings_changed", "started"} if restricted(request) else set()
+    return {
+        "points": await controller.repo.get_session_points(session_id),
+        "events": [e.model_dump(mode="json") for e in events if e.event_type not in hidden],
+    }

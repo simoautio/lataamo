@@ -119,6 +119,10 @@ Tap the estimated plan cost to compare it with immediate charging, see the lates
 
 Select today, this week, this month or this year for a calendar period in the site time zone. Weeks start on Monday. Rolling 30-day and 365-day periods are also available. Totals and CSV filters use the session start time. The immediate grid comparison prices the same energy at full configured power from plug-in, using the fallback price for missing slots.
 
+Open a session to see how the charge went. **Charging power** compares measured and requested power and shows the other house load when a grid meter is connected. Separate charts show the car's battery level against the target and the electricity price for each quarter. Shaded areas mark reduced power, and a dashed red line marks the departure. Point at or touch a chart for exact values, including the current the charger offered and the car drew. **What happened** lists plan changes, reduced power, alerts and whether the goal was ready in time.
+
+Lataamo records a reading every minute while charging, every five minutes while the car waits and whenever the charging state changes. Sessions from earlier versions show power and price only. Deleting a session also deletes its curves.
+
 Open **Vehicle costs and comparison** for per-car totals. The cost per 100 km estimate uses charging costs from the first session with an odometer reading up to, but excluding, the last session with a reading. The last charge is for subsequent driving. A decreasing reading restarts the comparison. Guest sessions and cars without two increasing readings have no distance estimate. Charging elsewhere and differences in battery level affect this estimate.
 
 ## Charging diagnostics and alerts
@@ -281,7 +285,7 @@ Tests also cover protocol restrictions, authenticated WSS, stale readings, delay
 
 ## Upgrading to 0.3
 
-Back up the database before upgrading. Existing settings and session totals are retained. Historical meter overcounts cannot be reconstructed from the old totals. The new site history table starts empty.
+Back up the database before upgrading. Existing settings and session totals are retained. Historical meter overcounts cannot be reconstructed from the old totals. The new site history table starts empty. So does the table for session curves.
 
 - Open the add-on through Home Assistant Ingress. The direct HTTP port mapping has been removed. Standalone deployments require `LATAAMO_PASSWORD` and the username `lataamo`.
 - Credentials come back blank in Settings. Leave them blank to keep saved credentials for an unchanged destination. Re-enter them when changing the HA URL or MQTT broker identity.
@@ -327,7 +331,7 @@ If the charger stays locked or does not react:
 - Keep only **one** OCPP controller connected. If the charger used evcc before, remove the Lataamo address from evcc and stop evcc's charger, otherwise the two fight over the connection.
 - A charger that reports **Unavailable** is out of service or locked in its own app (myWallbox). With open access and automatic start enabled, Lataamo asks it to come back into service. If the charger refuses, the dashboard says so, and you need to unlock it in the app.
 - With firmware 6.x the charger can accept a start command without starting. Unplug the cable from the car and plug it in again; the dashboard shows this hint.
-- Open **Settings → Charger → OCPP** to see the charger's model, firmware, last status, the answers to the last commands and the reason of the last disconnect. **Copy all** (top right of the OCPP section and of Settings → Logs) copies one report with the charger state, every OCPP message and the application log, for a bug report.
+- Open **Settings → Charger → OCPP** to see the charger's model, firmware, last status, the answers to the last commands and the reason of the last disconnect. **Copy all** (top right of the OCPP section and of Settings → Logs) copies one report for troubleshooting. It covers the charger state, settings that affect charging, the current plan, prices, OCPP messages and the application log. For up to four sessions from the last 72 hours, it also shows power, battery level and house load per quarter, plus events such as reduced power, plan changes and missed departures. This history survives a restart. Passwords, tokens and server addresses are left out. Entity names, vehicle names and plan times can appear, so read the report before posting it publicly.
 
 ## Add-on Options
 

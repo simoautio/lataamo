@@ -125,7 +125,7 @@ export function BatteryModal({
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
             <span>
-              {fi ? "Kotiakun prioriteettiraja (Priority SoC)" : "Home Battery Priority SoC"}
+              {fi ? "Kotiakun prioriteettiraja" : "Home Battery Priority Level"}
             </span>
             <strong className="font-semibold">{priority}%</strong>
           </div>
@@ -147,7 +147,7 @@ export function BatteryModal({
 
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
-            <span>{fi ? "Puskuriraja (Buffer SoC)" : "EV Cloud-Buffer SoC"}</span>
+            <span>{fi ? "Puskuriraja" : "EV Cloud-Buffer Level"}</span>
             <strong className="font-semibold">{buffer}%</strong>
           </div>
           <input
@@ -169,7 +169,7 @@ export function BatteryModal({
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
             <span>
-              {fi ? "Puskurin käynnistysraja (Buffer Start SoC)" : "Buffer Start SoC"}
+              {fi ? "Puskurin käynnistysraja" : "Buffer Start Level"}
             </span>
             <strong className="font-semibold">
               {bufferStart > 0 ? `${bufferStart}%` : fi ? "Pois" : "Off"}
@@ -187,7 +187,7 @@ export function BatteryModal({
           <p className="text-caption text-[var(--evcc-muted)]">
             {fi
               ? "Kun kotiakku täyttyy tähän tasoon, aloita auton lataus kotiakusta aina puskurirajaan asti (0% = pois)."
-              : "When the home battery reaches this level, start EV charging down to Buffer SoC (0% = off)."}
+              : "When the home battery reaches this level, start EV charging down to the buffer level (0% = off)."}
           </p>
         </div>
 
@@ -206,7 +206,7 @@ export function BatteryModal({
         {boostActive && (
           <div className="evcc-inset space-y-2.5 rounded-xl p-4">
             <div className="flex justify-between font-medium tabular-nums">
-              <span>{fi ? "Akku-boostin alaraja" : "Battery Boost Minimum SoC"}</span>
+              <span>{fi ? "Akku-boostin alaraja" : "Battery Boost Minimum Level"}</span>
               <strong className="font-semibold">{boostMin}%</strong>
             </div>
             <input

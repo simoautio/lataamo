@@ -187,7 +187,7 @@ export function VehicleSocBar({
               <div
                 className="pointer-events-none absolute top-0 bottom-0 z-20 w-0.5 bg-rose-400"
                 style={{ left: `${minSoc}%` }}
-                title={`Min SoC ${minSoc}%`}
+                title={`${fi ? "Vähimmäisvaraus" : "Minimum charge"} ${minSoc}%`}
               />
             )}
 

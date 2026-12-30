@@ -639,7 +639,7 @@ export function ChargingPlanModal({
                   }}
                   className={inputCls}
                 >
-                  <option value="soc">SoC %</option>
+                  <option value="soc">{fi ? "Varaus (%)" : "Battery (%)"}</option>
                   <option value="kwh">kWh</option>
                 </select>
                 <input

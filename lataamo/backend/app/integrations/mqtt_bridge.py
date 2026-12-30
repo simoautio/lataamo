@@ -196,6 +196,28 @@ def build_discovery_payloads(settings: AppSettings) -> list[tuple[str, dict[str,
                 "icon": "mdi:home-battery",
             },
         ),
+        (
+            f"{prefix}/number/lataamo/battery_level_pct/config",
+            {
+                **{k: v for k, v in common("battery_level_pct", "Battery Level Now").items()
+                   if not k.startswith(("availability", "payload_"))},
+                # Only a missing or old car reading can be entered by hand.
+                "availability_mode": "all",
+                "availability": [
+                    {"topic": avail},
+                    {"topic": state_topic,
+                     "value_template": "{{ 'online' if value_json.battery_level_editable else 'offline' }}"},
+                ],
+                "value_template": "{{ value_json.battery_level_pct }}",
+                "command_topic": f"{base}/set/battery_level_pct",
+                "unit_of_measurement": "%",
+                "min": 0,
+                "max": 100,
+                "step": 1,
+                "mode": "box",
+                "icon": "mdi:battery-unknown",
+            },
+        ),
         # Binary Sensors
         (
             f"{prefix}/binary_sensor/lataamo/vehicle_connected/config",
@@ -438,6 +460,14 @@ def build_state_payload(snapshot: LiveSnapshot, settings: AppSettings) -> dict[s
             if snapshot.telemetry.vehicle_soc_pct is not None
             else None
         ),
+        "battery_level_pct": (
+            round(snapshot.telemetry.planning_soc_pct, 1)
+            if snapshot.telemetry.planning_soc_pct is not None
+            else None
+        ),
+        "battery_level_editable": bool(
+            snapshot.charger.vehicle_plugged and sess and snapshot.telemetry.vehicle_soc_source
+        ),
         "offered_current_a": snapshot.charger.offered_current_a,
         "target_current_a": snapshot.target_current_a,
         "active_price_c_kwh": (
@@ -554,6 +584,11 @@ class MqttBridge:
                 await controller.update_vehicle_limits(min_soc_pct=int(round(float(val))))
             elif subtopic == "limit_energy_kwh":
                 await controller.update_vehicle_limits(limit_energy_kwh=float(val))
+            elif subtopic == "battery_level_pct":
+                level = float(val)
+                if not 0 <= level <= 100:
+                    raise ValueError("Expected 0-100")
+                await controller.set_vehicle_soc(level)
             elif subtopic == "active_vehicle":
                 await controller.set_active_vehicle(val)
             elif subtopic == "phases":

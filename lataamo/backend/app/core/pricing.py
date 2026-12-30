@@ -46,6 +46,31 @@ def compute_feedin_c_kwh(spot_c_with_vat: float, tariff: TariffSettings) -> floa
     return round(base - tariff.feedin_deduction_c, 3)
 
 
+def reprice(slot: PriceSlot, old: AppSettings, new: AppSettings) -> PriceSlot | None:
+    """Apply changed fees, taxes and time zone to a stored market price.
+
+    None means the price belongs to another market or sensor, or was read in another unit.
+    """
+    was, tariff, tz_name = old.tariff, new.tariff, new.site.timezone
+    if slot.source == "nordpool":
+        same = (was.nordpool_area, was.currency) == (tariff.nordpool_area, tariff.currency)
+        usable, taxed_here = same and tariff.price_source != "home_assistant", True
+    else:
+        same = (
+            old.home_assistant.price_entity, old.site.timezone, was.ha_price_unit, was.ha_price_includes_vat,
+        ) == (new.home_assistant.price_entity, tz_name, tariff.ha_price_unit, tariff.ha_price_includes_vat)
+        usable, taxed_here = same and tariff.price_source != "nordpool", not tariff.ha_price_includes_vat
+    if not usable:
+        return None
+    vat = (100 + tariff.vat_percent) / (100 + was.vat_percent) if taxed_here else 1
+    spot = round(slot.spot_price_c_kwh * vat, 3)
+    fees = round(compute_fees_c_kwh(slot.slot_start, tariff, tz_name), 3)
+    return slot.model_copy(update={
+        "spot_price_c_kwh": spot, "fees_c_kwh": fees, "total_price_c_kwh": round(spot + fees, 3),
+        "feedin_price_c_kwh": compute_feedin_c_kwh(spot, tariff),
+    })
+
+
 class PriceForecast:
     """Estimate a missing quarter in local time. Estimates never enter the price cache."""
 

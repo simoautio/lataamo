@@ -76,6 +76,10 @@ def test_mqtt_state_payload_serialization() -> None:
     assert state["control_state"] == "charging"
     assert state["ev_power_w"] == 8280.0
     assert state["active_price_c_kwh"] == 5.5
+    assert state["battery_level_pct"] is None and state["battery_level_editable"] is False
+    entity = next(config for topic, config in build_discovery_payloads(settings) if "/battery_level_pct/" in topic)
+    # Home Assistant rejects a mix of the single and the list form.
+    assert "availability_topic" not in entity and len(entity["availability"]) == 2
 
 
 async def test_mqtt_commands_match_controller_signatures() -> None:
@@ -100,8 +104,12 @@ async def test_mqtt_commands_match_controller_signatures() -> None:
         ("active_vehicle", "guest"),
         ("phases", "1"),
         ("battery_boost", "ON"),
+        ("battery_level_pct", "45.5"),
+        ("battery_level_pct", "101"),
+        ("battery_level_pct", "nan"),
     ]:
         await bridge._handle_command(topic, payload)
+    controller.set_vehicle_soc.assert_awaited_once_with(45.5)
     controller.set_mode.assert_awaited_once_with(ChargeMode.NOW)
     controller.set_active_vehicle.assert_awaited_once_with("guest")
     controller.update_planner.assert_any_await(target_value=70.0)

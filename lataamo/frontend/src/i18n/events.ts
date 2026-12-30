@@ -50,7 +50,14 @@ export function describeEvent(
     }
     case "battery_entered":
       return { tone: "info", label: fi ? "Akun varaus" : "Battery level", text: typeof m.soc === "number"
-        ? `${fi ? "Syötetty" : "Entered"} ${num(m.soc, 0)} %` : fi ? "Tyhjennetty. Oletuksena on tyhjä akku." : "Cleared. An empty battery is assumed." };
+        ? `${fi ? "Syötetty" : "Entered"} ${num(m.soc, 0)} %${typeof m.old_reading === "number"
+          ? fi ? `. Auton vanha lukema oli ${num(m.old_reading, 0)} %.` : `. The car's old reading was ${num(m.old_reading, 0)} %.` : ""}`
+        : typeof m.old_reading === "number"
+          ? fi ? `Tyhjennetty. Auton lukema ${num(m.old_reading, 0)} % on taas käytössä.` : `Cleared. The car's reading of ${num(m.old_reading, 0)} % is used again.`
+          : fi ? "Tyhjennetty. Oletuksena on tyhjä akku." : "Cleared. An empty battery is assumed." };
+    case "battery_asked":
+      return { tone: "info", label: fi ? "Akun varaus" : "Battery level",
+        text: fi ? "Varausta kysyttiin puhelimeen lähetetyllä ilmoituksella." : "A phone notification asked for the level." };
     case "power_reduced":
       return { tone: "bad", label: fi ? "Teho rajoittui" : "Power reduced", text: [
         fi ? `${num(m.power_kw)} kW, kun odotus oli ${num(m.expected_kw)} kW` : `${num(m.power_kw)} kW instead of ${num(m.expected_kw)} kW`,

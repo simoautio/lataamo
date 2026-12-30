@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import logging
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -61,6 +62,18 @@ def _ensure_utc(dt: datetime | None) -> datetime | None:
     if dt.tzinfo is None:
         return dt.replace(tzinfo=UTC)
     return dt.astimezone(UTC)
+
+
+def _price_slot(row: PriceSlotRow) -> PriceSlot:
+    return PriceSlot(
+        slot_start=_ensure_utc(row.slot_start),
+        slot_end=_ensure_utc(row.slot_end),
+        spot_price_c_kwh=row.spot_price_c_kwh,
+        fees_c_kwh=row.fees_c_kwh,
+        total_price_c_kwh=row.total_price_c_kwh,
+        feedin_price_c_kwh=row.feedin_price_c_kwh or 0.0,
+        source=row.source,
+    )
 
 
 def _row_to_session_summary(row: ChargingSessionRow) -> SessionSummary:
@@ -267,9 +280,16 @@ class Repository:
             await session.execute(delete(PriceSlotRow).where(PriceSlotRow.slot_start < cutoff))
             await session.commit()
 
-    async def clear_price_slots(self) -> None:
+    async def update_price_slots(self, change: Callable[[PriceSlot], PriceSlot | None]) -> None:
+        """Rewrite every stored price. The change returns None for a price to delete."""
         async with self.db.session_factory() as session:
-            await session.execute(delete(PriceSlotRow))
+            for row in (await session.scalars(select(PriceSlotRow))).all():
+                slot = change(_price_slot(row))
+                if slot is None:
+                    await session.delete(row)
+                    continue
+                for key in ("spot_price_c_kwh", "fees_c_kwh", "total_price_c_kwh", "feedin_price_c_kwh"):
+                    setattr(row, key, getattr(slot, key))
             await session.commit()
 
     async def get_price_slots(self, start_utc: datetime, end_utc: datetime) -> list[PriceSlot]:
@@ -282,19 +302,7 @@ class Repository:
                 )
                 .order_by(PriceSlotRow.slot_start)
             )
-            rows = result.scalars().all()
-            return [
-                PriceSlot(
-                    slot_start=_ensure_utc(r.slot_start) or start_utc,
-                    slot_end=_ensure_utc(r.slot_end) or end_utc,
-                    spot_price_c_kwh=r.spot_price_c_kwh,
-                    fees_c_kwh=r.fees_c_kwh,
-                    total_price_c_kwh=r.total_price_c_kwh,
-                    feedin_price_c_kwh=r.feedin_price_c_kwh or 0.0,
-                    source=r.source,
-                )
-                for r in rows
-            ]
+            return [_price_slot(row) for row in result.scalars()]
 
     # ------------------------------------------------------------------
     # Charging Sessions

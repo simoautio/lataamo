@@ -2,9 +2,10 @@ from __future__ import annotations
 
 from typing import Literal
 
+import httpx
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import Response
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.api.access import restricted
 from app.core.models import AppSettings, ChargeMode, ChargerDriverType
@@ -173,6 +174,26 @@ async def autodetect_ha_entities(body: HaCredentialsRequest, request: Request) -
     ha_client = request.app.state.controller.ha_client
     suggestions = await ha_client.autodetect_entities(url=body.url, token=body.token)
     return {"suggestions": suggestions}
+
+
+@router.get("/ha/phones")
+async def list_phones(request: Request) -> dict:
+    try:
+        return {"phones": await request.app.state.controller.ha_client.list_phones()}
+    except (httpx.HTTPError, ValueError) as exc:
+        raise HTTPException(502, "Cannot read notify actions from Home Assistant") from exc
+
+
+class PhoneRequest(BaseModel):
+    service: str = Field(pattern=r"^notify\.[a-z0-9_]+$")
+
+
+@router.post("/ha/test-phone")
+async def test_phone(body: PhoneRequest, request: Request) -> dict:
+    controller = request.app.state.controller
+    text = ("Ilmoitukset toimivat. Napauta avataksesi Lataamon." if controller.settings.site.language == "fi"
+            else "Notifications work. Tap to open Lataamo.")
+    return {"ok": await controller.ha_client.notify_phone(body.service, "Lataamo", text, "lataamo_test")}
 
 
 @router.post("/ocpp/command")

@@ -286,4 +286,46 @@ scheduled["lock.autotalli_access"] = {
 timerCard.hass = { ...hassTagged, states: structuredClone(scheduled) };
 assert.match(timerCard.shadowRoot.innerHTML, /Salli lataus/);
 assert.doesNotMatch(timerCard.shadowRoot.innerHTML, /data-quick="charge_30"/);
+
+// The battery level can be entered when the car reports none or an old one.
+const manual = structuredClone(hassTagged.states);
+manual["sensor.autotalli_soc"].state = "unknown";
+manual["number.autotalli_level"] = { state: "unknown", attributes: { lataamo_key: "battery_level_pct" } };
+const manualPlan = manual["select.autotalli_tila"].attributes.lataamo_plan = {
+  target_type: "soc", target_value: 80, departure_at: "2026-12-29T06:15:00Z", battery_source: "assumed",
+};
+const levelCard = (change = () => {}, config = {}, prepare = () => {}) => {
+  const states = structuredClone(manual);
+  change(states, states["select.autotalli_tila"].attributes.lataamo_plan);
+  const el = new LataamoCard();
+  el.setConfig(config);
+  prepare(el);
+  el.hass = { ...hassTagged, states };
+  return el.shadowRoot.innerHTML;
+};
+const field = /data-ctrl="battery_level_pct"/;
+assert.match(levelCard(), field);
+assert.match(levelCard(), /Akun varaus nyt.*akku oletetaan tyhjäksi/s);
+assert.doesNotMatch(levelCard(), /soc-fill"/);
+const enteredLevel = levelCard((states, plan) => {
+  states["number.autotalli_level"].state = "47.3";
+  plan.battery_source = "entered";
+});
+assert.match(enteredLevel, /≈47%.*width:47\.3%.*syötetyn varauksen/s);
+assert.doesNotMatch(enteredLevel, /raja 80%|class="soc-limit-tick"/);
+const old = (states, plan) => {
+  states["sensor.autotalli_soc"].state = states["number.autotalli_level"].state = "62";
+  plan.battery_source = "outdated";
+};
+assert.match(levelCard(old), /62%.*raja 80%.*ei ole muuttunut.*Korjaa/s);
+assert.doesNotMatch(levelCard(old), field);
+assert.match(levelCard(old, {}, (el) => { el._levelOpen = true; }), field);
+for (const hide of [
+  (states) => { states["number.autotalli_level"].state = "unavailable"; },
+  (states) => { delete states["number.autotalli_level"]; },  // Older integration
+  (states, plan) => { plan.target_type = "kwh"; },
+  (states, plan) => { delete plan.departure_at; },
+]) assert.doesNotMatch(levelCard(hide), field);
+assert.doesNotMatch(levelCard(undefined, { compact: true }), field);
+assert.match(levelCard((states) => { delete states["select.autotalli_tila"].attributes.lataamo_plan; }), field);
 console.log("lataamo-card tests OK");

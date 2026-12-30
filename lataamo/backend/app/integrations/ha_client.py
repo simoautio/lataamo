@@ -23,7 +23,7 @@ from app.core.models import (
 )
 from app.integrations.price_parser import parse_ha_price_entity, parse_iso
 from app.integrations.solar_forecast_parser import parse_ha_solar_forecast_entity
-from app.integrations.supervisor import is_running_in_supervisor
+from app.integrations.supervisor import app_page, is_running_in_supervisor
 
 logger = logging.getLogger(__name__)
 
@@ -286,18 +286,21 @@ class HomeAssistantClient:
         ha = self._get_settings().home_assistant
         if not ha.url or not ha.token:
             return hints
-        config: dict[str, Any] = {}
-        try:
-            resp = await self._http.get(f"{ha.url.rstrip('/')}/api/config", headers=self._headers(ha.token), timeout=5)
-            resp.raise_for_status()
-            config = resp.json()
-        except Exception:
-            pass
+        config = await self._config()
         hints["time_zone"] = config.get("time_zone") or None
         if is_running_in_supervisor():
             url = await self._network_internal_url(ha.url, ha.token) or config.get("internal_url")
             hints["lan_host"] = (urlsplit(url).hostname if url else None) or None
         return hints
+
+    async def _config(self) -> dict[str, Any]:
+        ha = self._get_settings().home_assistant
+        try:
+            resp = await self._http.get(f"{ha.url.rstrip('/')}/api/config", headers=self._headers(ha.token), timeout=5)
+            resp.raise_for_status()
+            return resp.json()
+        except Exception:
+            return {}
 
     async def _network_internal_url(self, url: str, token: str) -> str | None:
         # Unverified whether the Supervisor proxy token may call the admin-only
@@ -547,7 +550,7 @@ class HomeAssistantClient:
             resp = await self._http.post(endpoint, headers=self._headers(ha.token), json=data)
             if resp.status_code not in (200, 201):
                 return False
-            if domain == "persistent_notification":
+            if domain in ("persistent_notification", "notify"):
                 return True
             entity = data["entity_id"]
             for delay in (0, 0.3, 0.7):
@@ -569,6 +572,33 @@ class HomeAssistantClient:
         except Exception as exc:
             logger.warning("HA service call %s.%s failed: %s", domain, service, exc)
             return False
+
+    async def list_phones(self) -> list[str]:
+        """Notify actions that can reach a phone: Companion apps first, then groups and others."""
+        ha = self._get_settings().home_assistant
+        if not ha.enabled or not ha.url or not ha.token:
+            return []
+        resp = await self._http.get(f"{ha.url.rstrip('/')}/api/services", headers=self._headers(ha.token))
+        resp.raise_for_status()
+        names = {name for item in resp.json() if item.get("domain") == "notify" for name in item.get("services", {})}
+        names -= {"notify", "send_message", "persistent_notification"}
+        return [f"notify.{name}" for name in sorted(names, key=lambda n: (not n.startswith("mobile_app_"), n))]
+
+    async def notify_phone(self, service: str, title: str, message: str, tag: str) -> bool:
+        """Notify a phone. Tapping opens Lataamo. A new message replaces the previous one with the same tag."""
+        page = await app_page(self._http, str((await self._config()).get("version") or ""))
+        sent = await self.call_service("notify", service.removeprefix("notify."), {
+            "title": title, "message": message,
+            # Android delays normal messages while the phone sleeps. iOS ignores ttl and priority.
+            "data": {"tag": tag, "ttl": 0, "priority": "high", **({"url": page, "clickAction": page} if page else {})},
+        })
+        if not sent:
+            logger.warning("Home Assistant did not accept a notification for %s", service)
+        return sent
+
+    async def clear_phone(self, service: str, tag: str) -> bool:
+        return await self.call_service(
+            "notify", service.removeprefix("notify."), {"message": "clear_notification", "data": {"tag": tag}})
 
     async def validate_connection_and_entities(
         self, url: str, token: str, entities: dict[str, str]

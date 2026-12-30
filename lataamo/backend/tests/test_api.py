@@ -353,7 +353,7 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             assert "supervisor-only" not in result.text
             data = result.json()
             assert data["entities"]["charging_access"]["platform"] == "lock"
-            assert len(data["entities"]) == 36
+            assert len(data["entities"]) == 37
             assert data["entities"]["temporary"]["options"] == ["cancel", "charge_30", "charge_60", "pause_30"]
             assert client.post("/api/temporary", json={"action": "cancel"}).status_code == 200
             assert data["entities"]["charging_problem"]["device_class"] == "problem"
@@ -362,6 +362,7 @@ def test_native_integration_discovery_and_access(tmp_path, monkeypatch):
             for path in ("settings", "logs", "status", "sessions"):
                 assert client.get(f"/api/{path}").status_code == 401
             assert client.post("/api/simulator", json={}).status_code == 401
+            assert client.post("/api/vehicle/soc", json={"soc_pct": 50}).status_code == 409  # Simulator reports a level
             assert client.post("/api/mode", json={"mode": "off"}).status_code == 200
             assert client.get("/api/home-assistant").json()["state"]["mode"] == "off"
     assert len(keys) == 2 and keys[0] == keys[1]
@@ -464,9 +465,9 @@ def test_ingress_dashboard_permissions(tmp_path, monkeypatch):
         # Allowed for household users. The simulator already reports a level.
         assert client.post("/api/vehicle/soc", json={"soc_pct": 50}).status_code == 409
         assert client.post("/api/vehicle/soc", json={"soc_pct": 101}).status_code == 422
-        for path in ["settings", "settings/export.json", "logs", "diagnostics/report", "home-assistant"]:
+        for path in ["settings", "settings/export.json", "settings/ha/phones", "logs", "diagnostics/report", "home-assistant"]:
             assert client.get(f"/api/{path}").status_code == 403
-        for path in ["settings/ocpp/command", "settings/ha/entities", "battery/settings", "simulator"]:
+        for path in ["settings/ocpp/command", "settings/ha/entities", "settings/ha/test-phone", "battery/settings", "simulator"]:
             assert client.post(f"/api/{path}", json={}).status_code == 403
         assert client.put("/api/settings", json={}).status_code == 403
         assert client.delete("/api/sessions/1").status_code == 403

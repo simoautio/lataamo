@@ -40,6 +40,9 @@ class SocTracker(BaseModel):
     meter_at: AwareDatetime
     transaction: str | None = None
     source: Literal["car", "entered", "assumed"] = "car"
+    # The old car reading the user corrected. Repeats of the same value are not news.
+    overridden_pct: float | None = None
+    asked: bool = False  # The phone has been asked for the level of this connection
     # The report was already old, so it must not be interpolated while it is live.
     outdated: bool = False
     session_kwh: float | None = None  # Delivered in this session when the level was known
@@ -180,6 +183,9 @@ def update_soc(
 
     now = telemetry.timestamp
     soc, stamp = telemetry.vehicle_soc_pct, telemetry.vehicle_soc_updated_at
+    if soc is not None and tracker and tracker.overridden_pct == soc:
+        telemetry.vehicle_soc_overridden_pct = soc
+        telemetry.vehicle_soc_pct = telemetry.vehicle_soc_updated_at = soc = None
     if soc is None:
         return _without_report(tracker, vehicle, telemetry, charger, efficiency, session_kwh, goal_pct)
     if settings.charger.driver == ChargerDriverType.MOCK or not entity:
@@ -204,6 +210,9 @@ def update_soc(
             reported_pct=soc, reported_at=stamp, meter_at=now, outdated=outdated,
             session_kwh=session_kwh,
         )
+    if outdated:
+        telemetry.vehicle_soc_source = "outdated"
+        telemetry.vehicle_soc_base_pct = soc
     if tracker.outdated:
         return tracker
     tracker.observe(settings, telemetry, charger, efficiency, preheating)

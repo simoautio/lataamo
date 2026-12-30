@@ -54,7 +54,7 @@ from app.core.planner import (
     resolve_departure_time,
 )
 from app.core.prediction import Profiles, estimate_efficiency, power_observation
-from app.core.pricing import HISTORY_DAYS
+from app.core.pricing import HISTORY_DAYS, reprice
 from app.core.recent_power import RecentPower
 from app.core.schedule import schedule_state
 from app.core.soc import SocTracker, known_level, update_soc
@@ -140,6 +140,9 @@ class ChargingController:
         self._notification_task: asyncio.Task | None = None
         self._notified_deadline: tuple[datetime, str] | None = None
         self._notify_after: datetime | None = None
+        self._phone_task: asyncio.Task | None = None
+        self._phone_after: datetime | None = None
+        self._phone_question = ""  # Phone that still shows the battery level question
         self._price_slots: list[PriceSlot] = []
         self._spot_feedin_by_slot: dict[datetime, float] = {}
         self._last_snapshot: LiveSnapshot | None = None
@@ -300,10 +303,11 @@ class ChargingController:
         if self.mqtt_bridge is not None:
             await self.mqtt_bridge.stop()
         await self.nordpool_client.stop()
-        if self._notification_task:
-            self._notification_task.cancel()
-            await asyncio.gather(self._notification_task, return_exceptions=True)
-            self._notification_task = None
+        for task in (self._notification_task, self._phone_task):
+            if task:
+                task.cancel()
+                await asyncio.gather(task, return_exceptions=True)
+        self._notification_task = self._phone_task = None
         await self.ha_client.stop()
         if self.ocpp_driver is not None:
             await self.ocpp_driver.stop()
@@ -500,7 +504,8 @@ class ChargingController:
             or new_settings.smart.active_vehicle_id != self.settings.smart.active_vehicle_id
         )
         previous_driver = self.active_driver
-        changes = settings_changes(self.settings, new_settings)
+        old_settings = self.settings
+        changes = settings_changes(old_settings, new_settings)
         self.settings = await self.repo.save_settings(new_settings)
         if changes:
             await self._record_event("settings_changed", "Settings changed: " + "; ".join(changes)[:2000])
@@ -548,16 +553,15 @@ class ChargingController:
             or old_zone != new_settings.site.timezone
             or old_charger.driver != new_settings.charger.driver
         ):
-            self._price_slots = []
             if (
                 new_settings.tariff != old_tariff
                 or old_zone != new_settings.site.timezone
                 or new_settings.home_assistant.price_entity != old_ha.price_entity
             ):
                 self._spot_feedin_by_slot = {}
-                await self.repo.clear_price_slots()
-            if self.demo or new_settings.tariff.price_source == "fixed":
-                await self._reload_price_cache()
+                # Forecasts learn from the stored market prices, so keep them when only fees change.
+                await self.repo.update_price_slots(lambda slot: reprice(slot, old_settings, new_settings))
+            await self._reload_price_cache()
             if not self.demo and (
                 new_settings.tariff.price_source == "nordpool"
                 or (
@@ -679,16 +683,25 @@ class ChargingController:
                 raise HTTPException(422, "Choose a saved vehicle")
             if self._active_session is None or not snap or not snap.charger.vehicle_plugged:
                 raise HTTPException(409, "Plug in the vehicle first")
-            if snap.telemetry.vehicle_soc_pct is not None:
+            told = snap.telemetry
+            if told.vehicle_soc_pct is not None and told.vehicle_soc_source != "outdated":
                 raise HTTPException(409, "The car already reports its battery level")
-            self._soc_tracker = known_level(vehicle, self.clock.now(), self._session_kwh, soc_pct)
+            # An old reading that was corrected before is missing from the telemetry.
+            old = told.vehicle_soc_overridden_pct if told.vehicle_soc_pct is None else told.vehicle_soc_pct
+            if soc_pct is None and old is not None:
+                self._soc_tracker = None
+                text = f"Battery level cleared, using the car's old reading {old:g} %"
+            else:
+                self._soc_tracker = known_level(vehicle, self.clock.now(), self._session_kwh, soc_pct)
+                self._soc_tracker.overridden_pct = old
+                self._soc_tracker.asked = True
+                text = ("Battery level cleared, assuming an empty battery at plug-in" if soc_pct is None
+                        else f"Battery level entered: {soc_pct:g} %")
+                if old is not None:
+                    text += f" (the car's old reading was {old:g} %)"
             await self.repo.save_soc_tracker(self._active_session.id, self._soc_payload())
-            await self._record_event(
-                "battery_entered",
-                "Battery level cleared, assuming an empty battery at plug-in" if soc_pct is None
-                else f"Battery level entered: {soc_pct:g} %",
-                {"soc": soc_pct},
-            )
+            await self._record_event("battery_entered", text, {"soc": soc_pct, "old_reading": old})
+        self.trigger_tick()
 
     async def update_planner(
         self,
@@ -1276,9 +1289,63 @@ class ChargingController:
         async def send():
             if await self.ha_client.call_service("persistent_notification", "create", payload):
                 self._notified_deadline = (departure, risk)
+                # The battery level question already covers this risk on the phone.
+                if ha.notify_service and risk != "departure_soc":
+                    await self.ha_client.notify_phone(
+                        ha.notify_service, payload["title"], payload["message"], "lataamo_deadline")
 
         self._notify_after = snap.timestamp + timedelta(minutes=5)
         self._notification_task = asyncio.create_task(send())
+
+    def _ask_level(self, snap: LiveSnapshot) -> None:
+        """Ask on the phone once per connection when a percentage goal has no battery level."""
+        if self._phone_task and not self._phone_task.done():
+            return
+        ha, plan, tracker = self.settings.home_assistant, snap.plan, self._soc_tracker
+        plugged = snap.charger.vehicle_plugged and self._active_session is not None
+        unknown = plugged and snap.telemetry.vehicle_soc_source == "assumed"
+        if self._phone_question:
+            if not unknown:
+                self._phone_task = asyncio.create_task(
+                    self.ha_client.clear_phone(self._phone_question, "lataamo_battery"))
+                self._phone_question = ""
+            return
+        if not (
+            unknown and tracker and not tracker.asked and ha.enabled and ha.notify_service
+            and snap.telemetry.ha_connected and snap.mode == ChargeMode.SMART and not snap.shadow_mode
+            and self.settings.charger.driver != ChargerDriverType.MOCK
+            and plan and plan.departure_at and plan.target_type == PlannerTargetType.SOC
+            and plan.target_kwh_remaining > 0
+        ) or (self._phone_after and snap.timestamp < self._phone_after):
+            return
+        # A car that normally reports its level may need a moment to wake up.
+        reports = self.settings.get_active_vehicle().soc_entity or ha.vehicle_soc_entity
+        if reports and snap.timestamp - self._active_session.started_at < timedelta(minutes=2):
+            return
+        session_id, service = self._active_session.id, ha.notify_service
+        fi = self.settings.site.language == "fi"
+        late = plan.deadline_warning
+        title = "Lataamo · Syötä akun varaus" if fi else "Lataamo · Enter the battery level"
+        if fi:
+            text = "Auto on kytketty, mutta sen varausta ei tiedetä. " + (
+                "Tyhjää akkua ei ehdi ladata tavoitteeseen ennen lähtöä." if late
+                else "Lataamo varaa aikaa tyhjän akun lataamiseen, kunnes syötät varauksen.")
+        else:
+            text = "The car is plugged in, but its battery level is unknown. " + (
+                "An empty battery cannot reach the target before departure." if late
+                else "Lataamo allows time for an empty battery until you enter the level.")
+
+        async def ask():
+            if not await self.ha_client.notify_phone(service, title, text, "lataamo_battery"):
+                return
+            tracker.asked = True
+            self._phone_question = service
+            if self._soc_tracker is tracker:
+                await self.repo.save_soc_tracker(session_id, self._soc_payload())
+            await self._record_event("battery_asked", "Asked for the battery level on the phone")
+
+        self._phone_after = snap.timestamp + timedelta(minutes=5)
+        self._phone_task = asyncio.create_task(ask())
 
     async def run_once(self) -> LiveSnapshot:
         async with self._tick_lock:
@@ -1621,6 +1688,7 @@ class ChargingController:
             snapshot.alerts = active_alerts(snapshot, self.settings, previous)
             snapshot.plan_on_track = plan_on_track(snapshot, self.settings)
             self._notify_risk(snapshot)
+            self._ask_level(snapshot)
             before = {a.code: a for a in previous.alerts} if previous else {}
             after = {a.code: a for a in snapshot.alerts}
             for code in sorted(before.keys() ^ after.keys()):

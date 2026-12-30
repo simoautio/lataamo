@@ -21,6 +21,29 @@ def is_running_in_supervisor() -> bool:
     return bool(os.environ.get("SUPERVISOR_TOKEN"))
 
 
+async def app_page(client: httpx.AsyncClient, ha_version: str) -> str | None:
+    """Path of the Lataamo page inside Home Assistant, or None outside the add-on."""
+    token = os.environ.get("SUPERVISOR_TOKEN")
+    if not token:
+        return None
+    try:
+        resp = await client.get(
+            "http://supervisor/addons/self/info", headers={"Authorization": f"Bearer {token}"}, timeout=5)
+        resp.raise_for_status()
+        info = resp.json()["data"]
+        slug = info["slug"]
+    except (httpx.HTTPError, ValueError, KeyError, TypeError) as exc:
+        logger.debug("Cannot read the add-on page path: %s", exc)
+        return None
+    if info.get("ingress_panel"):
+        return f"/{slug}"
+    try:
+        new_path = tuple(int(part) for part in ha_version.split(".")[:2]) >= (2026, 2)
+    except ValueError:
+        new_path = True
+    return f"/app/{slug}" if new_path else f"/hassio/ingress/{slug}"
+
+
 def load_addon_options(options_path: str | Path | None = None) -> dict[str, Any]:
     path = Path(options_path or os.environ.get("LATAAMO_HA_OPTIONS_PATH", "/data/options.json"))
     try:

@@ -241,6 +241,8 @@ class HomeAssistantSettings(BaseModel):
     solar_forecast_tomorrow_entity: str = ""
     co2_entity: str = ""
     notify_deadline: bool = False
+    # Companion app or notify group. Empty sends nothing to a phone.
+    notify_service: str = Field(default="", pattern=r"^(notify\.[a-z0-9_]+)?$")
     poll_fallback_s: int = Field(default=30, ge=5, le=300)
 
     @property
@@ -537,10 +539,12 @@ class SiteTelemetry(BaseModel):
     vehicle_soc_pct: float | None = None
     vehicle_soc_updated_at: datetime | None = None
     vehicle_soc_estimated_pct: float | None = Field(default=None, ge=0, le=100)
-    # Set only while the car reports no level: entered by the user, continued from the last
-    # reading, or assumed empty at plug-in. An assumption is for departure goals only.
-    vehicle_soc_source: Literal["entered", "last", "assumed"] | None = None
+    # Set only when the car has no recent reading: entered by the user, continued from the last
+    # reading, assumed empty at plug-in, or the car's own reading that has not changed for a while.
+    # An assumption is for departure goals only.
+    vehicle_soc_source: Literal["entered", "last", "assumed", "outdated"] | None = None
     vehicle_soc_base_pct: float | None = None
+    vehicle_soc_overridden_pct: float | None = None  # The old car reading an entered level replaces
     vehicle_soc_assumed_pct: float | None = Field(default=None, ge=0, le=100)
     vehicle_target_soc_pct: float | None = None
     vehicle_range_km: float | None = None

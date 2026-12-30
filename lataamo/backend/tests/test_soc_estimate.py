@@ -13,6 +13,7 @@ from app.core.models import (
     PlannerTargetType,
     PlanStrategy,
 )
+from app.core.soc import SocTracker
 from app.db.database import Database
 from app.db.repository import Repository
 from tests.test_planner import _make_slots
@@ -394,3 +395,78 @@ async def test_too_little_time_asks_for_the_level(unknown):
     await c.set_vehicle_soc(70)
     snap = await c.run_once()
     assert not snap.plan.deadline_warning and not snap.alerts
+
+
+@pytest.fixture
+async def old_reading(car):
+    """The car still reports 62 %, but the value is three hours old and wrong."""
+    c, meter = car
+    c.settings.smart.planner_target_value = 80
+    c.settings.smart.planner_departure_time = "16:00"
+    c._price_slots = _make_slots(NOW, [2] * 40)
+    report(c, 62, NOW - timedelta(hours=3))
+    yield c, meter
+
+
+async def test_fresh_reading_cannot_be_corrected(car):
+    c, _ = car
+    snap = await c.run_once()
+    assert snap.telemetry.vehicle_soc_source is None
+    with pytest.raises(HTTPException) as error:
+        await c.set_vehicle_soc(50)
+    assert error.value.status_code == 409
+
+
+async def test_old_reading_can_be_corrected(old_reading):
+    c, meter = old_reading
+    snap = await c.run_once()
+    assert (snap.telemetry.vehicle_soc_source, snap.telemetry.vehicle_soc_base_pct) == ("outdated", 62)
+    assert snap.plan.target_kwh_remaining == pytest.approx(0.18 * 77)  # Used as before until corrected
+    await c.set_vehicle_soc(40)
+    snap = await c.run_once()
+    assert snap.telemetry.vehicle_soc_source == "entered"
+    assert snap.telemetry.vehicle_soc_overridden_pct == 62
+    assert snap.plan.target_kwh_remaining == pytest.approx(0.4 * 77)
+    snap = await charge(c, meter, 30)
+    assert snap.telemetry.planning_soc_pct == pytest.approx(40 + 500 * c.effective_efficiency / 77, abs=0.3)
+
+
+async def test_correction_survives_repeats_of_the_old_value_and_a_restart(old_reading):
+    c, _ = old_reading
+    await c.run_once()
+    await c.set_vehicle_soc(40)
+    for value in ("unavailable", 62):  # A restarted Home Assistant repeats the old value as new.
+        c.clock.advance(60)
+        report(c, value)
+        assert (await c.run_once()).telemetry.vehicle_soc_source == "entered"
+    c._soc_tracker = SocTracker.model_validate_json(await c.repo.get_soc_tracker(c._active_session.id))
+    assert (await c.run_once()).telemetry.planning_soc_pct == pytest.approx(40)
+
+
+async def test_new_reading_replaces_a_correction(old_reading):
+    c, _ = old_reading
+    await c.run_once()
+    await c.set_vehicle_soc(40)
+    c.clock.advance(60)
+    report(c, 43)
+    snap = await c.run_once()
+    assert snap.telemetry.vehicle_soc_source is None
+    assert snap.telemetry.planning_soc_pct == 43
+
+
+async def test_clearing_a_correction_restores_the_reading(old_reading):
+    c, _ = old_reading
+    await c.run_once()
+    await c.set_vehicle_soc(40)
+    await c.run_once()
+    await c.set_vehicle_soc(None)
+    snap = await c.run_once()
+    assert (snap.telemetry.vehicle_soc_source, snap.telemetry.planning_soc_pct) == ("outdated", 62)
+
+
+async def test_old_full_reading_no_longer_blocks_charging_after_a_correction(old_reading):
+    c, _ = old_reading
+    report(c, 95, NOW - timedelta(hours=3))
+    assert (await c.run_once()).reason_code == "limit_soc_reached"
+    await c.set_vehicle_soc(40)
+    assert (await c.run_once()).target_current_a > 0

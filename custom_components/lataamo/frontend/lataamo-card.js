@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.34.0";
+const CARD_VERSION = "0.35.0";
 
 const PRIMARY_MODES = ["off", "smart", "pv", "now"];
 
@@ -36,6 +36,7 @@ const SUFFIX_HINTS = {
   next_planned_start: { domain: "sensor", suffixes: ["_next_planned_charge", "_next_planned_start"] },
   vehicle_soc_pct: { domain: "sensor", suffixes: ["_vehicle_soc", "_vehicle_soc_pct"] },
   solar_power_w: { domain: "sensor", suffixes: ["_solar_power", "_solar_power_w"] },
+  battery_level_pct: { domain: "number", suffixes: ["_battery_level_now", "_battery_level_pct"] },
 };
 
 const TEXT = {
@@ -53,6 +54,16 @@ const TEXT = {
       disconnected: "Ei yhteyttä",
     },
     battery: "Akku",
+    level: "Akun varaus nyt",
+    levelUse: "Käytä",
+    levelFix: "Korjaa",
+    levelError: "Anna luku väliltä 0–100.",
+    levelHelp: {
+      assumed: "Autolta ei saada varaustietoa. Jos et syötä sitä, akku oletetaan tyhjäksi.",
+      entered: "Arvio syötetyn varauksen ja ladatun energian perusteella.",
+      last: "Yhteys auton varaustietoon katkesi. Arvio viimeisestä lukemasta.",
+      outdated: "Auton lukema ei ole muuttunut puoleen tuntiin.",
+    },
     limit: "raja",
     session: "Istunto",
     nextCharge: "Seuraava",
@@ -107,6 +118,16 @@ const TEXT = {
       disconnected: "Offline",
     },
     battery: "Battery",
+    level: "Battery level now",
+    levelUse: "Use",
+    levelFix: "Correct",
+    levelError: "Enter a number from 0 to 100.",
+    levelHelp: {
+      assumed: "The car does not report its level. Unless you enter it, an empty battery is assumed.",
+      entered: "Estimated from the entered level and the energy delivered since.",
+      last: "The car stopped reporting its level. Estimated from the last reading.",
+      outdated: "The car's reading has not changed for half an hour.",
+    },
     limit: "limit",
     session: "Session",
     nextCharge: "Next charge",
@@ -457,6 +478,34 @@ const CARD_STYLES = `
     opacity: 0.55;
   }
 
+  .level-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 12px;
+  }
+  .level-row label {
+    font-weight: 600;
+  }
+  .level-row .ctrl-input {
+    width: 60px;
+    min-height: 34px;
+    text-align: right;
+    font-size: 14px;
+  }
+  .level-row .chip-btn {
+    min-height: 34px;
+    margin-left: 6px;
+  }
+  .level-help {
+    font-size: 11px;
+    color: var(--secondary-text-color);
+  }
+  .level-help[role="alert"] {
+    color: var(--error-color, #ef4444);
+  }
+
   /* Mode selector */
   .mode-picker {
     container-type: inline-size;
@@ -762,6 +811,8 @@ export class LataamoCard extends HTMLElement {
     this._config = { title: "Lataamo", compact: false, show_plan: true };
     this._hass = null;
     this._drawerOpen = false;
+    this._levelOpen = false;
+    this._levelError = false;
     this._pendingMode = null;
     this._pendingTimer = null;
   }
@@ -1012,21 +1063,56 @@ export class LataamoCard extends HTMLElement {
           ? "☀ PV"
           : "—";
 
+    // The entity is available only when the level can be entered. MQTT entities carry no plan details.
+    const level = st("battery_level_pct");
+    const levelSource = plan.battery_source || "";
+    const canEnterLevel = !compact && !!level && level.state !== "unavailable" && isConnected &&
+      (!st("mode")?.attributes?.lataamo_plan || (hasPlan && plan.target_type === "soc"));
+    const oldReading = levelSource === "outdated";
+    const levelHtml = canEnterLevel
+      ? `
+          <div class="soc-row">
+            <div class="level-row">
+              ${
+                oldReading && !this._levelOpen
+                  ? `<span class="level-help">${escapeHtml(t.levelHelp.outdated)}</span>
+                    <button type="button" class="chip-btn" data-action="fix-level">${escapeHtml(t.levelFix)}</button>`
+                  : `<label for="lataamo-level">${escapeHtml(t.level)}</label>
+                    <span>
+                      <input id="lataamo-level" class="ctrl-input" type="text" inputmode="decimal" autocomplete="off" data-ctrl="battery_level_pct" /> %
+                      <button type="button" class="chip-btn">${escapeHtml(t.levelUse)}</button>
+                    </span>`
+              }
+            </div>
+            ${
+              this._levelError
+                ? `<div class="level-help" role="alert">${escapeHtml(t.levelError)}</div>`
+                : t.levelHelp[levelSource] && !(oldReading && !this._levelOpen)
+                  ? `<div class="level-help">${escapeHtml(t.levelHelp[levelSource])}</div>`
+                  : ""
+            }
+          </div>
+        `
+      : "";
+
+    // Lataamo's percentage limit follows the car's own reading only.
+    const estimated = socPct === null && isConnected;
+    const shownSoc = estimated ? numVal(level, null) : socPct;
     const socHtml =
-      socPct !== null
+      shownSoc !== null
         ? `
           <div class="soc-row">
             <div class="soc-meta">
               <span class="soc-label">${escapeHtml(t.battery)}</span>
               <span class="soc-nums">
-                <strong>${Math.round(socPct)}%</strong>
-                ${limitSoc !== null ? `<span>→ ${escapeHtml(t.limit)} ${Math.round(limitSoc)}%</span>` : ""}
+                <strong>${estimated ? "≈" : ""}${Math.round(shownSoc)}%</strong>
+                ${limitSoc !== null && !estimated ? `<span>→ ${escapeHtml(t.limit)} ${Math.round(limitSoc)}%</span>` : ""}
               </span>
             </div>
             <div class="soc-track">
-              <div class="soc-fill" style="width:${Math.max(0, Math.min(100, socPct))}%"></div>
+              <div class="soc-fill" style="width:${Math.max(0, Math.min(100, shownSoc))}%"></div>
               ${
-                limitSoc !== null && limitSoc < 100
+                limitSoc !== null && limitSoc < 100 && !estimated
                   ? `<div class="soc-limit-tick" style="left:${Math.max(0, Math.min(100, limitSoc))}%"></div>`
                   : ""
               }
@@ -1209,6 +1295,7 @@ export class LataamoCard extends HTMLElement {
           </div>
 
           ${socHtml}
+          ${levelHtml}
 
           <div class="mode-picker">
             <div class="modes" role="group" aria-label="${t.chargingMode}">
@@ -1283,6 +1370,26 @@ export class LataamoCard extends HTMLElement {
         }
       });
     }
+
+    root.querySelector('[data-action="fix-level"]')?.addEventListener("click", () => {
+      this._levelOpen = true;
+      this._render();
+      this.shadowRoot.querySelector('[data-ctrl="battery_level_pct"]')?.focus();
+    });
+
+    // Enter and leaving the field both commit. Pressing the button leaves the field.
+    const levelInput = root.querySelector('[data-ctrl="battery_level_pct"]');
+    levelInput?.addEventListener("change", () => {
+      const text = levelInput.value.trim();
+      const value = Number(text.replace(",", "."));
+      this._levelError = text !== "" && !(value >= 0 && value <= 100);
+      if (text !== "" && !this._levelError) {
+        this._levelOpen = false;
+        this._call("number", "set_value", { entity_id: ids.battery_level_pct, value });
+      }
+      levelInput.blur();
+      this._render();
+    });
 
     const targetInput = root.querySelector('[data-ctrl="planner_target_value"]');
     if (targetInput && ids.planner_target_value) {

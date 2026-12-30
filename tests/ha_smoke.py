@@ -3,6 +3,7 @@
 import asyncio
 import json
 import os
+import signal
 import sys
 import tempfile
 from pathlib import Path
@@ -100,7 +101,19 @@ async def exercise(hass, url, token):
     assert entry.runtime_data.data["state"]["charging_access"] == "approved"
     if "--automations" in sys.argv:
         await exercise_approvals(hass, lock["entity_id"])
+    # The level can be entered only while the car reports none.
+    level = ids["battery_level_pct"]
+    assert hass.states.get(level).state == "unavailable"
+    os.kill(int(os.environ["LATAAMO_TEST_PID"]), signal.SIGUSR1)
+    async with asyncio.timeout(20):
+        while hass.states.get(level).state == "unavailable":
+            await entry.runtime_data.async_refresh()
+            await asyncio.sleep(0.1)
+    assert hass.states.get(level).state == "unknown"
+    assert hass.states.get(level).attributes["mode"] == "box"
+    assert hass.states.get(ids["mode"]).attributes["lataamo_plan"]["battery_source"] == "assumed"
     controls = {
+        "battery_level_pct": 45,
         "temporary": "charge_30",
         "mode": "off",
         "active_vehicle": "guest",
@@ -231,7 +244,7 @@ async def main():
         server = await asyncio.create_subprocess_exec(
             os.getenv("LATAAMO_TEST_PYTHON", backend / ".venv/bin/python"),
             "-c",
-            """import httpx, os, socket, sys, uvicorn
+            """import httpx, os, signal, socket, sys, uvicorn
 async def discovery(self, url, *, headers, json):
     assert url == "http://supervisor/discovery"
     print(json["config"]["token"], flush=True)
@@ -249,6 +262,13 @@ class TestServer(uvicorn.Server):
         controller = self.config.app.state.controller
         await controller.configure_access(True)
         controller.settings.site.language = "fi"
+        simulate = controller.mock_driver.build_simulated_telemetry
+        def without_level(*args):
+            telemetry = simulate(*args)
+            telemetry.vehicle_soc_pct = None
+            return telemetry
+        signal.signal(signal.SIGUSR1, lambda *_: setattr(
+            controller.mock_driver, "build_simulated_telemetry", without_level))
         await controller.run_once()
         print(sock.getsockname()[1], flush=True)
 
@@ -271,6 +291,7 @@ TestServer(uvicorn.Config(create_app(sys.argv[1], enable_ocpp=False), log_level=
             )
             port = int(await asyncio.wait_for(server.stdout.readline(), 15))
             assert not addon or token
+            os.environ["LATAAMO_TEST_PID"] = str(server.pid)
             hass = HomeAssistant(tmp)
             loader.async_setup(hass)
             hass.config.skip_pip = True

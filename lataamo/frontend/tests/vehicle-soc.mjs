@@ -45,6 +45,11 @@ try {
   assert.match(panel(entered), /≈45\.2% → 80%.*value="40".*Entered 40%, now an estimated 45\.2%/);
   assert.match(panel({ ...entered, vehicle_soc_base_pct: 45.5 }), /value="45\.5"/);
   assert.match(panel({ ...entered, vehicle_soc_source: "last" }), /value="".*last reading was 40%/);
+  assert.match(panel({ ...entered, vehicle_soc_overridden_pct: 62 }), /old reading was 62%.*Clear the field/);
+  const outdated = { vehicle_soc_pct: 62, vehicle_soc_source: "outdated", vehicle_soc_base_pct: 62, vehicle_soc_updated_at: "2026-12-29T07:11:00Z" };
+  assert.match(panel(outdated), /62% → 80%.*reading of 62% is 3 h old.*Correct<\/button>/);
+  assert.doesNotMatch(panel(outdated), /<input/);
+  assert.doesNotMatch(panel(outdated, { plugged: false }), /Correct<\/button>/);
   // The percentage limit needs the car's own reading, so the energy limit stays in use.
   snapshot.telemetry = entered;
   assert.match(render(VehicleSocBar), /Energy limit/);
@@ -53,6 +58,18 @@ try {
   const event = (metadata) => describeEvent({ event_type: "battery_entered", metadata, reason: "" }, true, "fi-FI").text;
   assert.equal(event({ soc: 45 }), "Syötetty 45 %");
   assert.match(event({ soc: null }), /tyhjä akku/);
+  assert.match(event({ soc: 45, old_reading: 62 }), /Syötetty 45 %. Auton vanha lukema oli 62 %/);
+  assert.match(event({ soc: null, old_reading: 62 }), /62 % on taas käytössä/);
+
+  const { HaConnection } = await server.ssrLoadModule("/src/components/settings/ConnectionsSection.tsx");
+  const connection = (notify_service) => renderToStaticMarkup(createElement(HaConnection, {
+    form: { ha_supervisor_managed: true, home_assistant: { enabled: true, notify_deadline: false, notify_service }, battery: {} },
+    patch() {}, entities: [], wizard: false, snapshot: null, onTested() {},
+  }));
+  assert.match(connection(""), /No phone notifications/);
+  assert.doesNotMatch(connection(""), /Send a test notification/);
+  // The saved phone stays selected even before Home Assistant answers.
+  assert.match(connection("notify.mobile_app_my_phone"), /selected="">my phone<.*Send a test notification/);
 } finally {
   await server.close();
 }

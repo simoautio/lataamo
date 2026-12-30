@@ -156,7 +156,7 @@ async def home_assistant(request: Request) -> dict:
     snapshot = await get_status(request)
     settings = request.app.state.controller.settings
     fields = {"name", "icon", "device_class", "state_class", "unit_of_measurement",
-              "options", "min", "max", "step", "pattern"}
+              "options", "min", "max", "step", "mode", "pattern"}
     entities = {}
     for topic, config in build_discovery_payloads(settings):
         _, platform, _, key, _ = topic.rsplit("/", 4)
@@ -180,6 +180,8 @@ async def home_assistant(request: Request) -> dict:
         "meter_stale": snapshot.charger.meter_stale,
         "limited": bool(snapshot.load_management),
         "reason": snapshot.reason_code,
+        # Set when the level can be entered by hand.
+        "battery_source": snapshot.telemetry.vehicle_soc_source if state["battery_level_editable"] else None,
     }
     if plan and plan.departure_at:
         summary.update(plan.model_dump(mode="json", include={

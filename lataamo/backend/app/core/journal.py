@@ -202,7 +202,7 @@ def _battery(snap: LiveSnapshot, digits: int = 1) -> str:
         return f"unknown, assumed {_number(t.vehicle_soc_assumed_pct, ' %', digits)}"
     text = _number(_soc(snap), " %", digits)
     if t.vehicle_soc_source:
-        source = "entered" if t.vehicle_soc_source == "entered" else "last reading"
+        source = {"entered": "entered", "last": "last reading", "outdated": "old reading"}[t.vehicle_soc_source]
         text += f" ({source} {_number(t.vehicle_soc_base_pct, ' %', 0)})"
     return text
 

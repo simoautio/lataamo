@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.35.0
+- Lataamo can ask for the battery level on your phone. Select a phone under **Settings → Connections → Phone for notifications** and use **Send a test notification** to check delivery. When a car that reports no level is plugged in and Smart has a percentage goal, you get one notification per connection. Tap it to open Lataamo. It disappears when the level is known or you unplug. Phones need the Home Assistant Companion app.
+- Warnings about a charging target at risk are also sent to the selected phone when **Notify if charging may miss departure** is on.
+- Enter the battery level on the Home Assistant card or with the new **Battery Level Now** entity. Both are available only while the level can be entered.
+- If the car's reading has not changed for 30 minutes, the plan shows its age. Select **Correct** to enter the right level. Lataamo ignores the old value until the car reports a different one or you unplug. Lataamo's own percentage limit does not stop charging during that time, so keep a limit set in the car.
+- Changing transfer fees, taxes, VAT, the supplier margin or the time zone no longer erases the 28-day price history used for forecasts. The stored prices are recalculated. A new price area, currency or price sensor still starts a new history.
+- Update both the Lataamo app and the Home Assistant integration to 0.35.0, restart Home Assistant Core and reload the dashboard.
+
 ## 0.34.0
 - Percentage goals now work with cars that report no battery level. The plan on the dashboard and in the editor shows **Battery level now**. Enter the percentage from the car after plugging in. Lataamo adds the energy delivered since and keeps the level until you unplug or the car reports a new reading.
 - If you leave the field empty, Lataamo assumes the battery was empty at plug-in and allows time to charge up to the target. The schedule is then longer than needed and the price estimate is too high. Set a charge limit in the car and check the usable battery capacity under **Settings → Cars**. The assumption never triggers the minimum charge level.

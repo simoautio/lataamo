@@ -3,18 +3,20 @@ import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import type { LiveSnapshot } from "../types/api";
 
-/** Ask for the battery level. Show only when vehicle_soc_source is set, so the car does not report it. An empty field means an empty battery. */
+/** Ask for the battery level. Show only when vehicle_soc_source is set, so the car has no recent reading. An empty field means the car's old reading, or an empty battery without one. */
 export function BatteryLevelInput({ snapshot, onUpdated }: {
   snapshot: LiveSnapshot;
   onUpdated: (next: LiveSnapshot) => void;
 }) {
   const { lang, locale } = useI18n();
   const fi = lang === "fi";
-  const { vehicle_soc_source: source, vehicle_soc_base_pct: base, vehicle_soc_estimated_pct: estimate } = snapshot.telemetry;
+  const { vehicle_soc_source: source, vehicle_soc_base_pct: base, vehicle_soc_estimated_pct: estimate,
+    vehicle_soc_overridden_pct: overridden, vehicle_soc_updated_at: updated } = snapshot.telemetry;
   const id = useId();
   const [draft, setDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [correcting, setCorrecting] = useState(false);
 
   const saved = source === "entered" && base != null ? base.toLocaleString(locale, { useGrouping: false }) : "";
   const value = draft ?? saved;
@@ -23,6 +25,8 @@ export function BatteryLevelInput({ snapshot, onUpdated }: {
   const now = estimate == null ? "—" : number(estimate);
   const known = base == null ? "—" : number(base);
   const capacity = number(snapshot.active_vehicle?.capacity_kwh ?? 0);
+  const age = updated ? Math.max(0, Math.round((Date.parse(snapshot.timestamp) - Date.parse(updated)) / 60000)) : 0;
+  const old = age < 60 ? `${age} min` : age < 48 * 60 ? `${Math.round(age / 60)} h` : `${Math.round(age / 1440)} ${fi ? "päivää" : "days"}`;
   const late = source === "assumed" && snapshot.plan?.target_type === "soc" && snapshot.plan.deadline_warning;
 
   const save = async () => {
@@ -41,6 +45,7 @@ export function BatteryLevelInput({ snapshot, onUpdated }: {
     try {
       onUpdated(await api.setVehicleSoc(level));
       setDraft(null);
+      setCorrecting(false);
     } catch {
       setError(fi ? "Tallennus epäonnistui. Tarkista, että auto on kytketty." : "Could not save. Check that the car is plugged in.");
     } finally {
@@ -49,12 +54,30 @@ export function BatteryLevelInput({ snapshot, onUpdated }: {
   };
 
   const help = source === "entered"
-    ? fi ? `Syötetty ${known} %, arvio nyt ${now} %.` : `Entered ${known}%, now an estimated ${now}%.`
+    ? (fi ? `Syötetty ${known} %, arvio nyt ${now} %.` : `Entered ${known}%, now an estimated ${now}%.`)
+      + (overridden == null ? "" : fi ? ` Auton vanha lukema oli ${number(overridden)} %. Se palaa käyttöön, jos tyhjennät kentän.`
+        : ` The car's old reading was ${number(overridden)}%. Clear the field to use it again.`)
     : source === "last"
       ? fi ? `Yhteys auton varaustietoon katkesi. Viimeisin lukema oli ${known} %, arvio nyt ${now} %.`
         : `The car stopped reporting its level. The last reading was ${known}%, now an estimated ${now}%.`
+      : source === "outdated"
+        ? fi ? `Auton lukema ${known} % on ${old} vanha. Korjaa se, jos varaus on muuttunut.`
+          : `The car's reading of ${known}% is ${old} old. Correct it if the level has changed.`
       : fi ? `Autolta ei saada varaustietoa. Jos kenttä on tyhjä, aika varataan tyhjän ${capacity} kWh:n akun lataamiseen.`
         : `The car does not report its level. If left empty, the plan allows time for an empty ${capacity} kWh battery.`;
+
+  // The car's reading is often still right while parked, so keep the field out of the way.
+  if (source === "outdated" && !correcting) {
+    return plugged && (
+      <div className="flex items-center justify-between gap-3 text-xs text-[var(--evcc-muted)]">
+        <p>{help}</p>
+        <button type="button" onClick={() => setCorrecting(true)}
+          className="min-h-10 shrink-0 rounded-lg border border-[var(--evcc-border-strong)] px-3 font-semibold text-[var(--evcc-text)]">
+          {fi ? "Korjaa" : "Correct"}
+        </button>
+      </div>
+    );
+  }
 
   return (
     <div className="space-y-1.5 rounded-xl border border-[var(--evcc-border-strong)] bg-[var(--evcc-surface)] px-3 py-2.5 text-xs">
@@ -62,7 +85,7 @@ export function BatteryLevelInput({ snapshot, onUpdated }: {
         <div className="flex flex-wrap items-center justify-between gap-2">
           <label htmlFor={id} className="text-sm font-semibold">{fi ? "Akun varaus nyt" : "Battery level now"}</label>
           <div className="flex items-center gap-2">
-            <input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} disabled={busy}
+            <input id={id} type="text" inputMode="decimal" autoComplete="off" value={value} disabled={busy} autoFocus={correcting}
               aria-describedby={id + "-help"} aria-invalid={Boolean(error)}
               onChange={e => { setDraft(e.target.value); setError(""); }}
               onClick={e => { if (draft === null) e.currentTarget.select(); }}

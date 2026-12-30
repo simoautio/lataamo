@@ -206,6 +206,12 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ url, token }),
     }),
+  listPhones: () => apiFetch<{ phones: string[] }>("./api/settings/ha/phones"),
+  testPhone: (service: string) =>
+    apiFetch<{ ok: boolean }>("./api/settings/ha/test-phone", {
+      method: "POST",
+      body: JSON.stringify({ service }),
+    }),
   ocppCommand: (action: string) =>
     apiFetch<{ ok: boolean; message: string; latency_ms?: number; result?: OcppResult }>("./api/settings/ocpp/command", {
       method: "POST",

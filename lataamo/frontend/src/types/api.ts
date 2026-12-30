@@ -123,9 +123,11 @@ export interface SiteTelemetry {
   battery_soc_pct: number | null;
   vehicle_soc_pct: number | null;
   vehicle_soc_estimated_pct?: number | null;
-  /** How the level is known while the car reports none. */
-  vehicle_soc_source?: "entered" | "last" | "assumed" | null;
+  /** How the level is known without a recent car reading. "outdated" is the car's own reading, unchanged for a while. */
+  vehicle_soc_source?: "entered" | "last" | "assumed" | "outdated" | null;
   vehicle_soc_base_pct?: number | null;
+  /** The old car reading an entered level replaces. */
+  vehicle_soc_overridden_pct?: number | null;
   vehicle_soc_assumed_pct?: number | null;
   vehicle_soc_updated_at: string | null;
   vehicle_target_soc_pct: number | null;
@@ -523,6 +525,8 @@ export interface AppSettings {
     solar_forecast_tomorrow_entity: string;
     co2_entity: string;
     notify_deadline: boolean;
+    /** Home Assistant notify action for a phone, such as notify.mobile_app_my_phone. Empty means none. */
+    notify_service: string;
     poll_fallback_s: number;
   };
   tariff: {

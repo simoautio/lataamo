@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { CheckCircle2, Sparkles, XCircle } from "lucide-react";
 import { api } from "../../api/client";
 import { useI18n } from "../../i18n/I18nContext";
@@ -8,6 +8,66 @@ import type { SectionProps } from "./useSettingsForm";
 import type { HaValidationResult, LiveSnapshot } from "../../types/api";
 
 const btnCls = "rounded-xl border px-3 py-1.5 text-xs font-semibold disabled:opacity-50";
+
+const phoneName = (service: string) => service.replace(/^notify\.(mobile_app_)?/, "").replace(/_/g, " ");
+
+function PhoneField({ value, onChange }: { value: string; onChange: (service: string) => void }) {
+  const fi = useI18n().lang === "fi";
+  const [phones, setPhones] = useState<string[] | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [result, setResult] = useState<boolean | null>(null);
+  useEffect(() => {
+    let active = true;
+    api.listPhones().then(r => active && setPhones(r.phones), () => active && setFailed(true));
+    return () => { active = false; };
+  }, []);
+
+  const send = async () => {
+    setSending(true);
+    setResult(null);
+    try {
+      setResult((await api.testPhone(value)).ok);
+    } catch {
+      setResult(false);
+    } finally {
+      setSending(false);
+    }
+  };
+  const options = [...new Set([...(value ? [value] : []), ...(phones ?? [])])];
+  const help = failed
+    ? fi ? "Puhelimia ei saatu haettua Home Assistantista." : "Could not load phones from Home Assistant."
+    : phones && !options.length
+      ? fi ? "Puhelimia ei löytynyt. Asenna Home Assistant -sovellus puhelimeen ja kirjaudu siihen."
+        : "No phones found. Install the Home Assistant app on a phone and sign in."
+      : fi ? "Lataamo pyytää syöttämään akun varauksen, kun auto kytketään eikä se kerro varaustaan."
+        : "Lataamo asks for the battery level when a car that does not report it is plugged in.";
+
+  return (
+    <div className="space-y-2">
+      <Field label={fi ? "Puhelin ilmoituksille" : "Phone for notifications"} help={help}>
+        <select value={value} className={inputCls} onChange={e => { setResult(null); onChange(e.target.value); }}>
+          <option value="">{fi ? "Ei puhelinilmoituksia" : "No phone notifications"}</option>
+          {options.map(service => <option key={service} value={service}>{phoneName(service)}</option>)}
+        </select>
+      </Field>
+      {value && (
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <button type="button" disabled={sending} onClick={send}
+            className={`${btnCls} border-sky-500/40 bg-sky-500/10 text-sky-600 hover:bg-sky-500/20 dark:text-sky-300`}>
+            {fi ? "Lähetä testi-ilmoitus" : "Send a test notification"}
+          </button>
+          {result !== null && (
+            <span role="status" className={result ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"}>
+              {result ? fi ? "Lähetetty. Tarkista puhelin." : "Sent. Check the phone."
+                : fi ? "Lähetys epäonnistui. Tarkista Home Assistantin yhteys." : "Could not send. Check the Home Assistant connection."}
+            </span>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export function HaConnection({ form, patch, entities, wizard, snapshot, onTested, onAutodetect }: SectionProps & {
   snapshot: LiveSnapshot | null;
@@ -81,10 +141,14 @@ export function HaConnection({ form, patch, entities, wizard, snapshot, onTested
     <div className="space-y-4">
       {(!wizard || !managed) && <CheckField {...t.fields.haEnabled} checked={ha.enabled}
         onChange={(v) => patch("home_assistant", { enabled: v })} />}
-      {!wizard && ha.enabled && <CheckField
-        label={fi ? "Ilmoita Home Assistantissa, jos lataustavoite on vaarassa" : "Notify Home Assistant if charging may miss departure"}
-        checked={ha.notify_deadline}
-        onChange={v => patch("home_assistant", { notify_deadline: v })} />}
+      {!wizard && ha.enabled && <>
+        <PhoneField value={ha.notify_service ?? ""} onChange={v => patch("home_assistant", { notify_service: v })} />
+        <CheckField
+          label={fi ? "Ilmoita, jos lataustavoite on vaarassa" : "Notify if charging may miss departure"}
+          help={fi ? "Ilmoitus näkyy Home Assistantissa ja valitussa puhelimessa." : "Shown in Home Assistant and on the selected phone."}
+          checked={ha.notify_deadline}
+          onChange={v => patch("home_assistant", { notify_deadline: v })} />
+      </>}
       {managed && (connected ? status : (
         <p className="text-sm text-[var(--evcc-muted)]">{t.setup.haManaged}</p>
       ))}

@@ -32,7 +32,7 @@ You need an administrator account and a supported host (`aarch64` or `amd64`). O
    https://github.com/simoautio/lataamo
    ```
 
-3. Close the dialog, refresh the store and search for **Lataamo EV Charger**. Select **Install**, then **Start**.
+3. Close the dialog, refresh the store and search for **Lataamo EV Charger**. Select **Install**, then **Start**. Home Assistant downloads a finished image, so nothing is compiled on your device.
 4. Choose **Open Web UI**. For everyday access, enable **Show in sidebar**. [Household access](lataamo/DOCS.md#household-access) includes charging controls for regular users.
 5. On a new installation you should see **Welcome**. Supervisor supplies the Home Assistant connection automatically. Continue to [first setup](#first-setup).
 

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.35.1
+- Home Assistant now downloads a finished Lataamo image. Earlier versions were compiled on your own device during every install and update, which could use up the memory of a small Raspberry Pi and make Home Assistant stop responding.
+- Every release image is built and started on both ARM (`aarch64`) and x86 (`amd64`) before it is published.
+- Settings, history and features are the same as in 0.35.0.
+
 ## 0.35.0
 - Lataamo can ask for the battery level on your phone. Select a phone under **Settings → Connections → Phone for notifications** and use **Send a test notification** to check delivery. When a car that reports no level is plugged in and Smart has a percentage goal, you get one notification per connection. Tap it to open Lataamo. It disappears when the level is known or you unplug. Phones need the Home Assistant Companion app.
 - Warnings about a charging target at risk are also sent to the selected phone when **Notify if charging may miss departure** is on.

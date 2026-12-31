@@ -65,12 +65,46 @@ jobs:
       - run: python tests/ha_smoke.py --addon
       - run: python tests/ha_smoke.py --automations
 
+  image:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the app image natively
+        run: |
+          version=$(python3 tests/release_version.py)
+          echo "IMAGE=ghcr.io/simoautio/lataamo:$version-${{ matrix.arch }}" >> "$GITHUB_ENV"
+          docker build lataamo \
+            --tag "ghcr.io/simoautio/lataamo:$version-${{ matrix.arch }}" \
+            --label "io.hass.type=addon" \
+            --label "io.hass.version=$version" \
+            --label "io.hass.arch=${{ matrix.arch }}" \
+            --label "org.opencontainers.image.source=https://github.com/simoautio/lataamo"
+      - run: tests/image_smoke.sh "$IMAGE"
+      - name: Upload the tested image
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker push "$IMAGE"
+
   release:
     if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
-    needs: [backend, frontend, integration]
+    needs: [backend, frontend, integration, image]
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/checkout@v4
       - name: Publish the app and integration together
@@ -79,6 +113,9 @@ jobs:
         run: |
           version=$(python3 tests/release_version.py)
           test "$GITHUB_REF_NAME" = "v$version"
+          image="ghcr.io/simoautio/lataamo:$version"
+          echo "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          docker buildx imagetools create -t "$image" "$image-amd64" "$image-aarch64"
           archive="lataamo-integration-v$version.zip"
           git archive --format=zip -o "$archive" HEAD custom_components/lataamo
           awk -v heading="## $version" '/^## / { if (found) exit; found = ($0 == heading); next } found' lataamo/CHANGELOG.md > notes.md

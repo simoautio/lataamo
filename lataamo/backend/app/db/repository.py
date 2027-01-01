@@ -18,6 +18,7 @@ from app.core.models import (
     CurrentProfile,
     CurrentSample,
     PriceSlot,
+    RfidTag,
     SessionSummary,
 )
 from app.core.pricing import KEEP_DAYS, MonthAverage
@@ -27,6 +28,7 @@ from app.db.models import (
     ControlEventRow,
     CurrentSampleRow,
     PriceSlotRow,
+    RfidTagRow,
     SessionPointRow,
     SessionSampleRow,
     SettingsRow,
@@ -730,6 +732,33 @@ class Repository:
             }
             for k, v in sorted(buckets.items())
         ]
+
+    # ------------------------------------------------------------------
+    # RFID tags
+    # ------------------------------------------------------------------
+    async def list_tags(self) -> list[RfidTag]:
+        async with self.db.session_factory() as session:
+            rows = await session.scalars(select(RfidTagRow))
+            return sorted((RfidTag(
+                id=r.id, name=r.name, tag_id=r.tag_id, reader_id=r.reader_id,
+                added_at=_ensure_utc(r.added_at), last_used_at=_ensure_utc(r.last_used_at),
+            ) for r in rows), key=lambda tag: tag.name.casefold())
+
+    async def add_tag(self, name: str, tag_id: str, reader_id: str, now: datetime) -> None:
+        async with self.db.session_factory() as session:
+            session.add(RfidTagRow(name=name, tag_id=tag_id, reader_id=reader_id, added_at=now))
+            await session.commit()
+
+    async def tag_used(self, tag: int, now: datetime) -> None:
+        async with self.db.session_factory() as session:
+            await session.execute(update(RfidTagRow).where(RfidTagRow.id == tag).values(last_used_at=now))
+            await session.commit()
+
+    async def delete_tag(self, tag: int) -> bool:
+        async with self.db.session_factory() as session:
+            result = await session.execute(delete(RfidTagRow).where(RfidTagRow.id == tag))
+            await session.commit()
+            return bool(result.rowcount)
 
     # ------------------------------------------------------------------
     # Control Audit Events

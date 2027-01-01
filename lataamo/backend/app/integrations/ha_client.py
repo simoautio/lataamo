@@ -177,7 +177,7 @@ def _categorize_entity(st: dict[str, Any]) -> list[str]:
 class HomeAssistantClient:
     """
     Async Home Assistant client combining:
-    - WebSocket API (`state_changed` subscription) for real-time sub-second updates
+    - WebSocket API (`state_changed` and `tag_scanned` subscriptions) for real-time sub-second updates
     - REST API for initial state bootstrap, entity picker, auto-detection, validation, and service calls
     """
 
@@ -186,10 +186,13 @@ class HomeAssistantClient:
         get_settings: Callable[[], AppSettings],
         on_urgent_update: Callable[[], Awaitable[None]] | None = None,
         on_prices_updated: Callable[[list[PriceSlot]], Awaitable[None]] | None = None,
+        on_tag_scanned: Callable[[str, str], None] | None = None,
     ) -> None:
         self._get_settings = get_settings
         self._on_urgent_update = on_urgent_update
         self._on_prices_updated = on_prices_updated
+        self._on_tag_scanned = on_tag_scanned
+        self._tag_events = "disconnected"
         self._states: dict[str, dict[str, Any]] = {}
         self._connected: bool = False
         self.disconnects = 0
@@ -200,6 +203,11 @@ class HomeAssistantClient:
     @property
     def connected(self) -> bool:
         return self._connected
+
+    @property
+    def tag_events(self) -> str:
+        """Home Assistant sends tag events only to administrators."""
+        return self._tag_events if self._connected else "disconnected"
 
     def start(self) -> None:
         self._stop_event.clear()
@@ -705,6 +713,10 @@ class HomeAssistantClient:
                     await ws.send(
                         json.dumps({"id": 1, "type": "subscribe_events", "event_type": "state_changed"})
                     )
+                    self._tag_events = "disconnected"
+                    await ws.send(
+                        json.dumps({"id": 2, "type": "subscribe_events", "event_type": "tag_scanned"})
+                    )
                     self._connected = True
                     backoff = 2.0
                     logger.info("Connected to Home Assistant WebSocket")
@@ -712,9 +724,14 @@ class HomeAssistantClient:
                     while not self._stop_event.is_set():
                         raw = await asyncio.wait_for(ws.recv(), timeout=ha.poll_fallback_s)
                         msg = json.loads(raw)
+                        if msg.get("type") == "result" and msg.get("id") == 2:
+                            self._tag_events = "ready" if msg.get("success") else "denied"
                         if msg.get("type") != "event":
                             continue
                         data = (msg.get("event") or {}).get("data") or {}
+                        if msg.get("id") == 2:
+                            self._handle_tag(data)
+                            continue
                         eid = data.get("entity_id")
                         new_state = data.get("new_state")
                         if not eid:
@@ -745,6 +762,11 @@ class HomeAssistantClient:
                 logger.warning("HA WebSocket disconnected (%s); reconnecting in %.0fs", exc, backoff)
                 await asyncio.sleep(backoff)
                 backoff = min(60.0, backoff * 2.0)
+
+    def _handle_tag(self, data: dict[str, Any]) -> None:
+        tag, reader = data.get("tag_id"), data.get("device_id")
+        if self._on_tag_scanned and all(isinstance(v, str) and 0 < len(v) <= 255 for v in (tag, reader)):
+            self._on_tag_scanned(tag, reader)
 
     def build_telemetry(self, now_utc: datetime, ev_power_w: float) -> SiteTelemetry:
         settings = self._get_settings()

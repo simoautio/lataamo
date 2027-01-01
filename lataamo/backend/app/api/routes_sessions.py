@@ -180,8 +180,8 @@ async def get_session_history(session_id: int, request: Request) -> dict:
     events = await controller.repo.control_events_between(
         session.started_at, session.ended_at or controller.clock.now()
     )
-    # Settings can name devices. Other household members only see what charging did.
-    hidden = {"settings_changed", "started"} if restricted(request) else set()
+    # Settings can name devices and tags can name people. Other household members only see what charging did.
+    hidden = {"settings_changed", "started", "charging_access"} if restricted(request) else set()
     return {
         "points": await controller.repo.get_session_points(session_id),
         "events": [e.model_dump(mode="json") for e in events if e.event_type not in hidden],

@@ -1,9 +1,11 @@
 """Run with Home Assistant Core installed and the backend development venv ready."""
 
 import asyncio
+import base64
 import json
 import os
 import signal
+import socket
 import sys
 import tempfile
 from pathlib import Path
@@ -101,6 +103,7 @@ async def exercise(hass, url, token):
     assert entry.runtime_data.data["state"]["charging_access"] == "approved"
     if "--automations" in sys.argv:
         await exercise_approvals(hass, lock["entity_id"])
+        await exercise_tags(hass, url, entry, lock["entity_id"])
     # The level can be entered only while the car reports none.
     level = ids["battery_level_pct"]
     assert hass.states.get(level).state == "unavailable"
@@ -228,6 +231,81 @@ async def exercise_approvals(hass, entity):
     assert await event("tag_scanned", device_id="known-reader", tag_id="family", unlock=True) == "unlocked"
     await hass.services.async_call("automation", "turn_off", {"entity_id": "all"}, blocking=True)
     print("Phone approval, stale notification, tag and reader checks passed.")
+
+
+async def exercise_tags(hass, url, entry, entity):
+    """Tags read by Home Assistant reach Lataamo, which decides whether they open the lock."""
+    from aiohttp import ClientSession
+    from homeassistant.components import tag
+    from homeassistant.setup import async_setup_component
+
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    assert await async_setup_component(hass, "http", {"http": {"server_host": "127.0.0.1", "server_port": port}})
+    for component in ("api", "websocket_api", "tag"):
+        assert await async_setup_component(hass, component, {}), component
+    await hass.http.start()
+    reader = device_registry.async_get(hass).async_get_or_create(
+        config_entry_id=entry.entry_id, identifiers={("test", "reader")}, name="Lataamo RFID"
+    ).id
+
+    auth = "Basic " + base64.b64encode(b"lataamo:test").decode()
+    async with ClientSession(headers={"Authorization": auth}) as session:
+        async def call(method, path, body=None, status=200):
+            async with session.request(method, f"{url}/api/{path}", json=body) as response:
+                assert response.status == status, (path, response.status, await response.text())
+                return await response.json()
+
+        async def until(ready, path="tags"):
+            async with asyncio.timeout(10):
+                while not ready(data := await call("GET", path)):
+                    await asyncio.sleep(0.05)
+            return data
+
+        async def connect(user):
+            refresh = await hass.auth.async_create_refresh_token(user, client_id="http://test")
+            settings = await call("GET", "settings")
+            settings["home_assistant"].update(
+                enabled=True, url=f"http://127.0.0.1:{port}", token=hass.auth.async_create_access_token(refresh))
+            settings["tariff"]["price_source"] = "fixed"  # Do not download real prices.
+            await call("PUT", "settings", settings)
+
+        async def state():
+            await entry.runtime_data.async_refresh()
+            return entry.runtime_data.data["state"]["charging_access"]
+
+        original = await call("GET", "settings")
+        admin, member = [  # Home Assistant makes the first user an administrator in any case.
+            await hass.auth.async_create_user(group, group_ids=[group]) for group in ("system-admin", "system-users")]
+        await connect(member)
+        await until(lambda data: data["reader"] == "denied")
+        await call("POST", "tags/learn", status=409)
+        await connect(admin)
+        await until(lambda data: data["reader"] == "ready")
+
+        await hass.services.async_call("lock", "lock", {"entity_id": entity}, blocking=True)
+        await call("POST", "tags/learn")
+        await tag.async_scan_tag(hass, "rdm6300-hex-0012AB34CD", reader)
+        found = await until(lambda data: data["learning"] and data["learning"]["hint"])
+        assert found["learning"]["hint"] == "34CD" and await state() == "pending"
+        [saved] = (await call("POST", "tags", {"name": "Family"}))["tags"]
+
+        await tag.async_scan_tag(hass, "rdm6300-hex-FFFFFFFFFF", reader)
+        await tag.async_scan_tag(hass, "rdm6300-hex-0012AB34CD", "phone")
+        await until(lambda events: events[0]["event_type"] == "tag_rejected", "events")
+        assert await state() == "pending"
+        await tag.async_scan_tag(hass, "rdm6300-hex-0012AB34CD", reader)
+        await until(lambda events: events[0]["metadata"] == {"tag": "Family"}, "events")
+        assert await state() == "approved" and hass.states.get(entity).state == "unlocked"
+
+        await call("DELETE", f"tags/{saved['id']}")
+        await call("PUT", "settings", original)
+        # Back in the simulator, whose car reports its battery level again.
+        await until(lambda data: not data["state"]["battery_level_editable"], "home-assistant")
+        await state()
+        await hass.services.async_call("lock", "unlock", {"entity_id": entity}, blocking=True)
+    print("Tags were added, recognized, rejected and removed through Home Assistant.")
 
 
 async def main():

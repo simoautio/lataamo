@@ -84,12 +84,29 @@ The lock controls Lataamo commands. Your station must report cable changes and e
 - **Home Assistant entities** — Use a charger switch or selector (`switch` or `select`) and a dedicated binary cable sensor with a reliable state change timestamp. It must stay on during pauses and turn off on unplug. A sensor indicating only power draw cannot distinguish a different car. A missing or unknown cable reading prevents approval.
 - **Test with your own car** — While locked, select **Now** and check the actual charger reading. Approve once and confirm power starts. Lock again and verify it stops. Unplug, reconnect and verify it stays stopped. Also check offline behavior with the controller disconnected. If power flows without permission, use the station’s own access controls and investigate before leaving it unattended.
 
-### Phone approval and external RFID readers
+### RFID tags
 
-Install the matching [native Home Assistant integration](https://github.com/simoautio/lataamo#native-home-assistant-integration). Copy the desired YAML file from the repository into `config/blueprints/automation/lataamo/` on Home Assistant. Reload automations, create an automation from the blueprint and select the **Charging access** lock. Test first in Demo.
+Tags are optional. Without them, you approve charging with **Allow charging**, or leave the lock off and charging needs no approval.
 
-- [Phone approval](../blueprints/automation/lataamo/approve_phone.yaml) — Enter the full notification action for a trusted phone, for example `notify.mobile_app_my_phone`. Customize the default Finnish prompt and button if needed. A new approval request sends a [Companion app notification](https://companion.home-assistant.io/docs/notifications/actionable-notifications/). The button expires after five minutes. It cannot grant access to a later connection. Check your phone's lock-screen action settings and approve only when you recognize the connection.
-- [External reader](../blueprints/automation/lataamo/approve_tag.yaml) — Use an RFID or NFC reader that sends Home Assistant [tag_scanned events](https://www.home-assistant.io/integrations/tag/). Check the event in Developer Tools, select the matching reader device and enter the exact tag ID. Create one automation per approved reader and tag pair. Plug in, wait for the pending request, then scan. Test an unknown tag as well. This works through Home Assistant. The charger’s built-in OCPP card reader cannot yet grant approval directly.
+Use a reader that sends Home Assistant [tag_scanned events](https://www.home-assistant.io/integrations/tag/), such as an ESPHome reader. Lataamo receives the tags through its Home Assistant connection. No automation is needed.
+
+1. Open **Settings → Charger → RFID tags** as an administrator and select **Add a tag**.
+2. Show the tag to the reader within a minute. Enter a name and select **Save the tag**.
+3. Enable the lock on the dashboard. Plug in and show the tag. It does the same as **Allow charging**. The selected mode decides when charging starts.
+
+- You can show a tag up to two minutes before plugging in. It approves one connection. Showing it again while charging changes nothing.
+- A tag works only with the reader it was added with. If you remove the reader from Home Assistant and add it again, add the tags again too.
+- **Remove** takes effect immediately for new approvals. Select **Lock now** if the tag has already approved the current connection.
+- **Activity & Alerts** shows the name of the tag that approved charging, and tags that were rejected. Lataamo shows only the last four characters of an ID. Tag IDs and names are left out of the copied diagnostics report.
+- If you run Lataamo outside Home Assistant, its access token must belong to an administrator. Home Assistant sends tag events only to administrators.
+
+If you already use the [tag reader blueprint](../blueprints/automation/lataamo/approve_tag.yaml), delete its automations after adding the tags to Lataamo. Otherwise they keep opening the lock even after you remove a tag. The charger's built-in card reader cannot grant approval directly. Tag IDs can be copied, so keep the station's own access control in use.
+
+### Phone approval
+
+Install the matching [native Home Assistant integration](https://github.com/simoautio/lataamo#native-home-assistant-integration). Copy the YAML file below from the repository into `config/blueprints/automation/lataamo/` on Home Assistant. Reload automations, create an automation from the blueprint and select the **Charging access** lock. Test first in Demo.
+
+[Phone approval](../blueprints/automation/lataamo/approve_phone.yaml) — Enter the full notification action for a trusted phone, for example `notify.mobile_app_my_phone`. Customize the default Finnish prompt and button if needed. A new approval request sends a [Companion app notification](https://companion.home-assistant.io/docs/notifications/actionable-notifications/). The button expires after five minutes. It cannot grant access to a later connection. Check your phone's lock-screen action settings and approve only when you recognize the connection.
 
 ## Dashboard
 

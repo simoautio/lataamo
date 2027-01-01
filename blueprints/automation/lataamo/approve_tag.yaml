@@ -3,6 +3,8 @@ blueprint:
   description: >
     Accept one specific tag from one reader reporting Home Assistant tag_scanned
     events. Plug in first. Create one automation per authorized tag and reader.
+    Newer Lataamo versions manage tags under Settings, Charger, RFID tags
+    without automations. Use only one of the two.
   domain: automation
   input:
     charging_lock:

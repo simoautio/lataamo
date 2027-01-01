@@ -172,7 +172,7 @@ export function EventsModal({
               };
               const resolved = ev.event_type === "alert_resolved";
               const code = ev.metadata.alert_code;
-              const described = code || access ? null : describeEvent(ev, fi, locale, timeZone);
+              const described = code ? null : describeEvent(ev, fi, locale, timeZone);
               const state = resolved ? "vehicle_full" : code ? "fault"
                 : described ? { good: "charging", bad: "enable_pending", info: "" }[described.tone] : ev.to_state;
               return (
@@ -198,7 +198,7 @@ export function EventsModal({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-[var(--evcc-text)]">
-                      {access && fi ? labels[ev.to_state] : typeof code === "string" ? alertMessage(code, fi)[0] : described ? described.text : ev.reason}
+                      {described ? described.text : access && fi ? labels[ev.to_state] : typeof code === "string" ? alertMessage(code, fi)[0] : ev.reason}
                     </p>
                   </div>
                 </div>

@@ -67,6 +67,7 @@ from app.core.recent_power import RecentPower
 from app.core.schedule import schedule_state
 from app.core.soc import SocTracker, known_level, update_soc
 from app.core.state_machine import ControlStateMachine
+from app.core.tags import TagAccess
 from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
 from app.drivers.mock import MockChargerDriver
@@ -129,6 +130,7 @@ class ChargingController:
             get_settings=lambda: self.settings,
             on_urgent_update=self._on_urgent_ha_update,
             on_prices_updated=self._on_prices_updated,
+            on_tag_scanned=self._on_tag_scanned,
         )
         self.nordpool_client = NordPoolClient(
             get_settings=lambda: self.settings,
@@ -141,6 +143,8 @@ class ChargingController:
         self.profiles = Profiles()
         self.current_learning = CurrentLearning(repo)
         self.recent_power = RecentPower()
+        self.tags = TagAccess(repo, self.clock.now, lambda: self._record_event(
+            "tag_rejected", "A tag was rejected because it has not been added with this reader"))
         self.journal = Journal()
         self._profile_hour: datetime | None = None
         self._efficiency: EfficiencyEstimate | None = None
@@ -212,6 +216,10 @@ class ChargingController:
         self._wake_event.set()
 
     async def _on_urgent_ha_update(self) -> None:
+        self.trigger_tick()
+
+    def _on_tag_scanned(self, tag_id: str, reader_id: str) -> None:
+        self.tags.scan(tag_id, reader_id)
         self.trigger_tick()
 
     async def _on_prices_updated(self, slots: list[PriceSlot]) -> None:
@@ -461,6 +469,7 @@ class ChargingController:
             self.settings = await self.repo.save_settings(updated)
             self.settings_revision = uuid4().hex
             self.active_driver.access.reset()
+            self.tags.cancel()
             self._temporary = None
             self.trigger_tick()
 
@@ -476,6 +485,7 @@ class ChargingController:
                     raise HTTPException(409, "Connection changed or cable not confirmed")
             else:
                 driver.access.reset()
+                self.tags.cancel()
                 self._temporary = None
             self.trigger_tick()
 
@@ -1449,6 +1459,7 @@ class ChargingController:
             self._ensure_vehicle_selected(charger)
             control = self.settings
             access = driver.access if smart.require_approval else None
+            opened_by = await self.tags.process(access)
             if self._temporary and (
                 now >= self._temporary.until or not self._can_override(charger)
                 or (access and not access.approved)
@@ -1729,7 +1740,8 @@ class ChargingController:
             )
             previous = self._last_snapshot
             if (previous and previous.access != snapshot.access) or (
-                snapshot.access == "pending" and (not previous or previous.connection_id != snapshot.connection_id)
+                snapshot.access in ("pending", "approved")
+                and (not previous or previous.connection_id != snapshot.connection_id)
             ):
                 await self.repo.add_control_event(
                     timestamp=now, event_type="charging_access",
@@ -1738,7 +1750,7 @@ class ChargingController:
                         "open": "Charging approval disabled", "locked": "Charging locked",
                         "pending": "Waiting for charging approval", "approved": "Charging approved for this connection",
                     }[snapshot.access],
-                    metadata={},
+                    metadata={"tag": opened_by} if opened_by else {},
                 )
             snapshot.load_management = load_management_hint(snapshot, self.settings, previous, self.effective_efficiency)
             await self.current_learning.observe(snapshot, self.settings)

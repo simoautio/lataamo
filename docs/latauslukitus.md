@@ -39,10 +39,21 @@ Asenna vastaava versio Lataamon Home Assistant ‑integraatiosta ja käynnistä 
 
 ## Erillinen RFID- tai NFC-lukija
 
-Tarvitset lukijan, joka lähettää Home Assistantiin `tag_scanned`-tapahtuman. Tarkista tapahtuma kehittäjätyökaluista. Tarvitset lukijan laitetunnuksen ja hyväksyttävän tunnisteen tarkan `tag_id`-arvon.
+Tagit ovat valinnaisia. Ilman niitä annat luvan painikkeella **Salli lataus**. Jos pidät lukituksen pois päältä, lupaa ei tarvita.
 
-1. Asenna [approve_tag.yaml](../blueprints/automation/lataamo/approve_tag.yaml) samaan kansioon kuin puhelinilmoituksen pohja ja lataa automaatiot uudelleen.
-2. Luo automaatio pohjasta **Lataamo · Approve charging with a trusted tag reader**. Valitse lukko, juuri kyseinen lukija sekä hyväksytty tunniste. Tee oma automaatio jokaiselle hyväksytylle lukijan ja tunnisteen yhdistelmälle.
-3. Kytke auto, odota lupapyyntöä ja näytä tunnistetta lukijalle. Tarkista myös, että vieras tunniste ei avaa lukkoa.
+Tagien käyttöön tarvitset lukijan, joka lähettää Home Assistantiin `tag_scanned`-tapahtuman, esimerkiksi ESPHome-lukijan. Lataamo saa tagit Home Assistant ‑yhteytensä kautta, joten automaatiota ei tarvita.
 
-Pidä Home Assistant ja tapahtumia lähettävät laitteet vain luotettujen käyttäjien hallinnassa. Tunnisteen ja lukijan tunnusten vertailu ei takaa kortin aitoutta.
+1. Avaa ylläpitäjänä **Asetukset → Laturi → RFID-tagit** ja valitse **Lisää tagi**.
+2. Näytä tagia lukijalle minuutin kuluessa. Kirjoita nimi ja valitse **Tallenna tagi**.
+3. Ota lukitus käyttöön etusivulta. Kytke auto ja näytä tagia. Tagi tekee saman kuin **Salli lataus**. Valittu lataustila päättää, milloin lataus alkaa.
+4. Tarkista myös, että vieras tagi ei avaa lukkoa.
+
+- Tagin voi näyttää myös enintään kaksi minuuttia ennen kaapelin kytkemistä. Lupa koskee yhtä kytkentää. Tagin näyttäminen uudelleen latauksen aikana ei muuta mitään.
+- Tagi toimii vain sillä lukijalla, jolla se lisättiin. Jos poistat lukijan Home Assistantista ja lisäät sen uudelleen, lisää myös tagit uudelleen.
+- **Poista** estää uudet hyväksynnät heti. Jos tagi on jo sallinut nykyisen kytkennän, valitse lisäksi **Lukitse nyt**.
+- **Tapahtumat & ilmoitukset** näyttää, kenen tagilla lataus sallittiin ja milloin tagi torjuttiin. Lataamo näyttää tunnisteesta vain neljä viimeistä merkkiä. Tunnisteet ja nimet jätetään pois kopioitavasta vikaraportista.
+- Jos käytät Lataamoa Home Assistantin ulkopuolella, sen käyttöoikeustunnuksen pitää olla ylläpitäjän. Home Assistant lähettää tagit vain ylläpitäjälle.
+
+**Jos käytössäsi on jo automaatio pohjasta approve_tag.yaml**, poista se, kun olet lisännyt tagit Lataamoon. Muuten automaatio avaa lukon myös sen jälkeen, kun olet poistanut tagin Lataamosta.
+
+Tunnisteen voi kopioida, joten tunnisteen ja lukijan vertailu ei takaa kortin aitoutta. Pidä Home Assistant ja lukijat vain luotettujen käyttäjien hallinnassa.

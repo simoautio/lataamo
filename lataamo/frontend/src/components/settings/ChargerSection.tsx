@@ -4,6 +4,7 @@ import { NumberField } from "../NumberField";
 import { Advanced, Card, Field, inputCls } from "./Field";
 import { chargerIssue, isSelector } from "./chargerSetup";
 import { OcppConnect, OcppSettings } from "./OcppSettings";
+import { RfidTags } from "./RfidTags";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings, LiveSnapshot } from "../../types/api";
 
@@ -148,6 +149,7 @@ export function ChargerSection({
       {issue && <p role="alert" className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">
         {t.setup.reasons[issue]}
       </p>}
+      {!wizard && choice !== "shadow" && <RfidTags snapshot={snapshot} timeZone={timeZone} />}
     </div>
   );
 }

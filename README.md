@@ -76,7 +76,7 @@ For scheduled charging, follow the five steps below. Select **Include grid meter
 | I want to… | On the dashboard |
 | --- | --- |
 | Charge for half an hour, then resume the current mode | Plug in, tap **Charge 30 min** and check the return mode. Tap **Cancel** to return early. |
-| Require approval for every plug-in | Choose **Access open → Enable lock**. [Set up phone approval or an external RFID reader](lataamo/DOCS.md#charging-access). |
+| Require approval for every plug-in | Choose **Access open → Enable lock**. Approve with **Allow charging**. [RFID tags and phone approval](lataamo/DOCS.md#rfid-tags) are optional. |
 | Reach a target by tomorrow morning | Open **Set schedule** from Off, enter the departure and target and choose **Save and activate Smart**. Check the planned start and finish. |
 | Finish earlier when the price difference is small | Open **More options** and choose **Cheapest → Departure buffer → Automatic**. [How the estimate works](lataamo/DOCS.md#comparing-departure-plans) |
 | Use different departures for two cars | Open **Settings → Charging routines** and add a weekly plan for each car. Select the correct car when you plug in. |

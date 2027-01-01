@@ -780,6 +780,15 @@ class SessionSummary(BaseModel):
     estimated_savings: float = 0.0
 
 
+class RfidTag(BaseModel):
+    id: int
+    name: str
+    tag_id: str
+    reader_id: str
+    added_at: datetime
+    last_used_at: datetime | None = None
+
+
 class ControlEventRecord(BaseModel):
     id: int
     timestamp: datetime

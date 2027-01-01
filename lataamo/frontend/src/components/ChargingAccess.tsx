@@ -81,8 +81,8 @@ export function ChargingAccess({ snapshot, admin, onUpdated }: {
     {dialog && admin && <ModalShell title={title} onClose={() => setDialog(null)}>
       <div className="space-y-3 text-sm">
         <p>{enable ? (fi
-          ? "Lataamo pyytää latausluvan aina, kun kytket auton. Käynnissä oleva lataus keskeytyy. Hyväksynnän jälkeen valittu lataustila jatkaa normaalisti."
-          : "Require approval each time a car connects. Charging pauses immediately. After approval, the selected mode resumes.")
+          ? "Lataamo pyytää latausluvan aina, kun kytket auton. Käynnissä oleva lataus keskeytyy. Annat luvan painikkeella Salli lataus. Sen jälkeen valittu lataustila jatkaa normaalisti. Halutessasi voit antaa luvan myös RFID-tagilla. Tagit lisätään kohdassa Asetukset → Laturi."
+          : "Require approval each time a car connects. Charging pauses immediately. Select Allow charging to approve. The selected mode then resumes. You can also use RFID tags if you like. Add them under Settings → Charger.")
           : (fi ? "Poistetaanko lukitus kaikilta tulevilta kytkennöiltä? Mikä tahansa auto voi silloin ladata valitun tilan mukaan."
             : "Disable approval for all future connections? Any car can then charge according to the selected mode.")}</p>
         <p className="evcc-inset rounded-xl p-3">{fi

@@ -48,6 +48,12 @@ export function describeEvent(
         ...(m.slowdown ? [fi ? "Laskettu viime aikojen hitaammalla teholla" : "Based on the recent lower power"] : []),
       ].join(". ") + "." };
     }
+    case "charging_access":
+      return m.tag ? { tone: "good", label: fi ? "Lukitus" : "Charging access",
+        text: fi ? `Lataus sallittu tagilla ${m.tag}` : `Charging approved with tag ${m.tag}` } : null;
+    case "tag_rejected":
+      return { tone: "bad", label: fi ? "Lukitus" : "Charging access", text: fi
+        ? "Tagi torjuttiin, koska sitä ei ole lisätty tällä lukijalla." : "A tag was rejected because it has not been added with this reader." };
     case "battery_entered":
       return { tone: "info", label: fi ? "Akun varaus" : "Battery level", text: typeof m.soc === "number"
         ? `${fi ? "Syötetty" : "Entered"} ${num(m.soc, 0)} %${typeof m.old_reading === "number"

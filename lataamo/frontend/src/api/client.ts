@@ -14,6 +14,7 @@ import type {
   PricesResponse,
   SetupHints,
   RepeatingPlan,
+  RfidTags,
   SessionHistoryData,
   SessionSample,
   SessionSummary,
@@ -64,6 +65,11 @@ export const api = {
     apiFetch<LiveSnapshot>("./api/access/settings", { method: "POST", body: JSON.stringify({ enabled }) }),
   setAccess: (action: "allow" | "lock", connection_id: string | null) =>
     apiFetch<LiveSnapshot>("./api/access", { method: "POST", body: JSON.stringify({ action, connection_id }) }),
+  getTags: () => apiFetch<RfidTags>("./api/tags"),
+  learnTag: () => apiFetch<RfidTags>("./api/tags/learn", { method: "POST" }),
+  stopLearning: () => apiFetch<RfidTags>("./api/tags/learn", { method: "DELETE" }),
+  saveTag: (name: string) => apiFetch<RfidTags>("./api/tags", { method: "POST", body: JSON.stringify({ name }) }),
+  removeTag: (id: number) => apiFetch<RfidTags>(`./api/tags/${id}`, { method: "DELETE" }),
   setTemporary: (action: TemporaryAction) =>
     apiFetch<LiveSnapshot>("./api/temporary", { method: "POST", body: JSON.stringify({ action }) }),
   updateSchedule: (windows: AppSettings["smart"]["schedule"], previous: AppSettings["smart"]["schedule"]) =>

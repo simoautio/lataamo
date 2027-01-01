@@ -10,7 +10,7 @@ export function setupSteps(includeEnergy: boolean): Step[] {
 }
 
 const keywords = {
-  charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow",
+  charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow rfid nfc tagi tagit tag reader lukija kortti avain latauslukitus lukitus lock access",
   grid: "teho kuormanhallinta anturi sulake verkko vaihevirrat virtaraja import export sensor power boost wallbox phase currents load management L1 L2 L3 ocpp",
   price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin kulutusvaikutus consumption effect",
   vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range suunnitteluteho latausteho maksimiteho opi enimmäislatausvirta maksimivirta learn maximum current planning power kW",

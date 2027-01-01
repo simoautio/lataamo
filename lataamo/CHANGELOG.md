@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.37.0
+- RFID tags can now approve charging. Add, name and remove tags under **Settings → Charger → RFID tags**. You need a reader that sends Home Assistant `tag_scanned` events, such as an ESPHome reader. No automation is needed.
+- Tags are optional. Without them, charging and the **Allow charging** button work as before. Tags matter only when the charging lock is enabled on the dashboard.
+- A tag approves one cable connection and does not change the charging mode. Show it after plugging in or up to two minutes before. It works only with the reader it was added with.
+- **Activity & Alerts** shows whose tag approved charging and when a tag was rejected. Only administrators can see tags and their names.
+- If you already use the tag reader blueprint, delete its automations after adding the tags to Lataamo. Otherwise they keep opening the lock even after you remove a tag.
+- Update the Lataamo app to 0.37.0. The Home Assistant integration has no functional changes in this version.
+
 ## 0.36.0
 - New contract type **Fixed + consumption effect** under **Settings → Electricity contract**, for fixed-price contracts that cost less or more depending on when you use electricity (*kulutusvaikutus*). Enter the contract's fixed price and your Nord Pool area. Lataamo downloads the earlier prices it needs.
 - Each kilowatt-hour costs the fixed price plus the spot price in that quarter minus the average spot price of the calendar month, plus grid transfer and electricity tax. Smart charging, the price chart, costs and savings all use this price.

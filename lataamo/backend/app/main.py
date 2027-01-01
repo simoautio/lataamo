@@ -11,7 +11,14 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import routes_prices, routes_sessions, routes_settings, routes_status, ws
+from app.api import (
+    routes_prices,
+    routes_sessions,
+    routes_settings,
+    routes_status,
+    routes_tags,
+    ws,
+)
 from app.api.access import authorized, restricted, user_route
 from app.config import runtime_config
 from app.core.controller import ChargingController
@@ -105,6 +112,7 @@ def create_app(db_path: Path | str | None = None, enable_ocpp: bool = True) -> F
     app.include_router(routes_prices.router)
     app.include_router(routes_sessions.router)
     app.include_router(routes_settings.router)
+    app.include_router(routes_tags.router)
     app.include_router(ws.router)
 
     # Serve built React frontend in production / Docker

@@ -258,6 +258,13 @@ export interface SessionSample {
   mode: string;
 }
 
+/** Tags that may approve charging. Only the end of each ID is shown. */
+export interface RfidTags {
+  tags: { id: number; name: string; hint: string; added_at: string; last_used_at: string | null }[];
+  learning: { until: string; hint: string | null; known: string | null } | null;
+  reader: "ready" | "disconnected" | "denied";
+}
+
 export interface ControlEventRecord {
   id: number;
   timestamp: string;

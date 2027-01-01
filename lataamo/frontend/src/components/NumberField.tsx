@@ -1,4 +1,5 @@
 import { useEffect, useState, type InputHTMLAttributes } from "react";
+import { useI18n } from "../i18n/I18nContext";
 
 type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | "type"> & {
   value: number;
@@ -7,13 +8,15 @@ type Props = Omit<InputHTMLAttributes<HTMLInputElement>, "value" | "onChange" | 
 
 /** Number input that keeps the typed text, accepts a decimal comma and ignores empty input. */
 export function NumberField({ value, onChange, onBlur, ...rest }: Props) {
-  const [text, setText] = useState(String(value));
-  useEffect(() => setText(String(value)), [value]);
+  const fi = useI18n().lang === "fi";
+  const shown = fi ? String(value).replace(".", ",") : String(value);
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
 
   const commit = () => {
     const parsed = Number(text.trim().replace(",", "."));
     if (text.trim() !== "" && Number.isFinite(parsed)) onChange(parsed);
-    else setText(String(value));
+    else setText(shown);
   };
 
   return (

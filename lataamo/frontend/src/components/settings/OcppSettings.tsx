@@ -1,13 +1,14 @@
 import { useState } from "react";
 import { Check, Copy, Terminal } from "lucide-react";
 import { api } from "../../api/client";
-import { formatDuration, formatTime, ocppAdviceText } from "../../i18n/formatReason";
+import { formatTime, ocppAdviceText } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { NumberField } from "../NumberField";
 import { Advanced, CheckField, Field, inputCls } from "./Field";
 import { validStationId } from "./chargerSetup";
 import { CopyReportButton } from "./CopyReportButton";
 import type { AppSettings, LiveSnapshot, OcppPauseStrategy } from "../../types/api";
+import { amps, duration } from "../../i18n/format";
 
 type Charger = AppSettings["charger"];
 
@@ -134,7 +135,6 @@ export function OcppSettings({
   const localTime = (value?: string | null) => value ? formatTime(value, locale, timeZone, {
     year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric",
   }) : "—";
-  const amps = (value?: number | null) => value == null ? "—" : value.toLocaleString(locale) + " A";
 
   return (
     <section className="evcc-card rounded-2xl p-5">
@@ -210,13 +210,13 @@ export function OcppSettings({
               [fi ? "Aloituskomento" : "Start command", diag.command_results?.RemoteStartTransaction?.status ?? diag.command_results?.RequestStartTransaction?.status],
               [fi ? "Viimeisin katkeaminen" : "Last disconnect", diag.last_disconnect ? `${localTime(diag.last_disconnect.at)} · ${diag.last_disconnect.code ?? "?"} ${diag.last_disconnect.reason}` : "—"],
               [fi ? "Sarjanumero" : "Serial number", diag.serial_number],
-              [fi ? "Yhteyden kesto" : "Uptime", formatDuration(diag.uptime_s ?? 0)],
+              [fi ? "Yhteyden kesto" : "Uptime", duration(diag.uptime_s ?? 0)],
               [fi ? "Uudelleenyhteydet" : "Reconnects", diag.reconnect_count],
               [fi ? "Viimeisin syke" : "Last heartbeat", localTime(diag.last_heartbeat_at)],
               [fi ? "Viimeisin mittaus" : "Last meter reading", localTime(diag.last_meter_at)],
-              [fi ? "Pyydetty virta" : "Requested current", amps(diag.requested_current_a)],
-              [fi ? "Vahvistettu virta" : "Acknowledged current", amps(diag.acknowledged_current_a)],
-              [fi ? "Mitattu virta" : "Measured current", amps(diag.measured_current_a)],
+              [fi ? "Pyydetty virta" : "Requested current", amps(diag.requested_current_a, fi)],
+              [fi ? "Vahvistettu virta" : "Acknowledged current", amps(diag.acknowledged_current_a, fi)],
+              [fi ? "Mitattu virta" : "Measured current", amps(diag.measured_current_a, fi)],
               [fi ? "Lataustapahtuma" : "Transaction", diag.transaction_id],
               [fi ? "Latausprofiili" : "Charging profile", diag.profile_status],
               [fi ? "Epäonnistuneet komennot" : "Command failures", diag.command_failures],

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -51,6 +51,22 @@ try {
       entities.forEach(({ entity_id }, i) => assert.ok(fields[i].includes(`value="${entity_id}"`), entity_id));
     }
   }
+
+  // The default name is shown in Finnish without changing the settings. The id is only in the advanced settings.
+  const { VehicleSection } = await server.ssrLoadModule("/src/components/settings/VehicleSection.tsx");
+  const { I18nProvider } = await server.ssrLoadModule("/src/i18n/I18nContext.tsx");
+  globalThis.window = { localStorage: { getItem: () => "fi" } };
+  const own = { ...newVehicle("My EV"), id: "default-ev", capacity_kwh: 64.5 };
+  let changed = 0;
+  const cards = renderToStaticMarkup(createElement(I18nProvider, null, createElement(VehicleSection, {
+    vehicles: [own], entities: [], patchVehicle() { changed++; }, setVehicles() { changed++; },
+  })));
+  assert.match(cards, /<input[^>]*value="Oma auto"/);
+  assert.doesNotMatch(cards, /My EV|\(default-ev\)/);
+  assert.match(cards, /Lisäasetukset.*Auton tunnus.*default-ev/);
+  assert.match(cards, /<input[^>]*value="64,5"/); // A decimal comma, as on the rest of the page.
+  assert.equal(own.name, "My EV");
+  assert.equal(changed, 0);
 } finally {
   await server.close();
 }

@@ -213,7 +213,7 @@ export function SetupWizard({ snapshot, onDone }: {
               <HaConnection {...sp} snapshot={snapshot}
                 onTested={(ok) => ok && void f.reloadEntities(form.home_assistant.url, form.home_assistant.token)} />
               {!form.ha_supervisor_managed && !form.home_assistant.enabled &&
-                <p className="ml-6 text-caption text-[var(--evcc-muted)]">{s.optionalHa}</p>}
+                <p className="text-caption text-[var(--evcc-muted)]">{s.optionalHa}</p>}
             </div>
             <p className="text-xs text-[var(--evcc-muted)]">{s.savingHint}</p>
           </>

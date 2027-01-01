@@ -6,7 +6,7 @@ import { Advanced, Card, CheckField, Field, inputCls } from "./Field";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings } from "../../types/api";
 
-/** True when a real charger is driven (not demo, not shadow mode). */
+/** True when a real charger is driven (not demo, not Monitoring only). */
 export function realCharger(form: AppSettings): boolean {
   return form.charger.driver !== "mock" && !form.smart.shadow_mode;
 }
@@ -64,7 +64,7 @@ export function GridSection({ form, patch, entities, wizard }: SectionProps) {
 
       {!wizard && form.charger.driver === "ocpp" && (
         <details className="space-y-3 border-t border-[var(--evcc-border)] pt-3">
-          <summary className="cursor-pointer text-sm font-semibold">
+          <summary className="disclosure text-sm font-semibold">
             {fi ? "Kuormanhallinta ja Power Boost" : "Load management and Power Boost"}
           </summary>
           <p className="text-xs text-[var(--evcc-muted)]">

@@ -12,8 +12,8 @@ Kun avaat Lataamon ensimmäistä kertaa, näet ohjatun käyttöönoton. Voit tut
 1. **Tervetuloa**. Valitse kieli ja latauspaikan aikavyöhyke. Suomessa se on `Europe/Helsinki`. Jos käytät Home Assistantin laturia tai antureita, tarkista yhteys. Erillisessä Docker-asennuksessa syötä Home Assistantin osoite ja käyttöoikeustunnus.
 2. **Laturi**. Valitse yhteystapa alla olevasta taulukosta. Tarkista virran ala- ja yläraja sekä vaiheiden määrä omasta asennuksestasi. Kun vaihdat demosta tai seurannasta oikean laturin ohjaukseen, Lataamo valitsee **Pois**-tilan ja voi keskeyttää käynnissä olevan latauksen.
 3. **Hinta**. Valitse pörssisähkö, kiinteä hinta, [kiinteä hinta kulutusvaikutuksella](#kiinteä-hinta-ja-kulutusvaikutus) tai Home Assistantin hinta-anturi. Suomen Nord Pool -hinta-alue on **FI**. Avaa **Siirto ja sähkövero** ja tarkista hinnat omalta laskultasi.
-4. **Auto**. Anna autolle nimi, akun käytettävissä oleva kapasiteetti ja latausraja. Jos valitset auton varaustason anturin, voit suunnitella latauksen prosentteina. Ilman varaustietoa käytä kilowattitunteja.
-5. **Yhteenveto**. Tarkista ensin varoitukset. **Muokkaa** vie suoraan haluamaasi vaiheeseen. Valitse lopuksi **Avaa kojelauta**.
+4. **Auto**. Anna autolle nimi, akun käytettävissä oleva kapasiteetti ja latausraja. Jos valitset auton akun varauksen anturin, voit suunnitella latauksen prosentteina. Ilman varaustietoa käytä kilowattitunteja.
+5. **Yhteenveto**. Tarkista ensin varoitukset. **Muokkaa** vie suoraan haluamaasi vaiheeseen. Valitse lopuksi **Avaa etusivu**.
 
 **Tallenna ja jatka** ottaa vaiheen käyttöön heti. Takaisin ja Ohita hylkäävät nykyisen vaiheen tallentamattomat muutokset. Kun päivität sivun samassa välilehdessä, pääset takaisin nykyiseen vaiheeseen tallennetuilla arvoilla.
 
@@ -40,13 +40,13 @@ Valitse **Älykäs** ja avaa **Aseta tavoite**. Valitse esimerkiksi **80 %** ja 
 
 Jos lähdet arkisin klo 7, avaa **Asetukset → Latausrutiinit**, lisää toistuva suunnitelma ja valitse **Arkipäivät**. Valitse auto, aika ja tavoite. Tallenna ja käytä **Älykäs**-tilaa. Kun haluat poiketa viikkoajasta, toimi näin.
 
-1. Paina kojelaudalla **Muuta seuraavaa lähtöä**. Tarkista auto ja päivä.
+1. Paina etusivulla **Muuta seuraavaa lähtöä**. Tarkista auto ja päivä.
 2. Valitse esimerkiksi **90 %** ja klo **8.15**. Paina **Muuta vain tämä lähtö**. Aiempi viikkoaika jää kyseiseltä autolta väliin samana päivänä.
 3. Voit perua muutoksen kohdasta **Palauta viikkoaika**. Seuraavana päivänä tavallinen rutiini jatkuu automaattisesti.
 
 Muut rutiinit ja erilliset kertalähdöt pysyvät voimassa. Aikaisin soveltuva lähtö on etusijalla. Käytä erillistä kertalähtöä lisämatkaan toisena päivänä. Vierasautolle valitaan edelleen tunnit.
 
-**Älykäs** ja **Aurinko** ovat vierekkäin kojelaudalla ja Home Assistantin kortissa. Voit vaihtaa niiden välillä yhdellä painalluksella. **Ajastus** löytyy suoraan valintarivin alta. Avaa **Latauksen lisätiedot** tarkistaaksesi esimerkiksi virrat ja latausrajan. Asetusten haku sanalla *maksimivirta* vie suoraan joko laturin tai auton virtarajaan. Auton **Automaattinen optimointi** yhdistää maksimivirran ja hyötysuhteen oppimisen sekä lataustehoennusteen. Voit valita toiminnot myös yksitellen kohdasta **Optimoinnin asetukset**. Lataustehon tilapäinen korjaus toimii valinnoista riippumatta.
+**Älykäs** ja **Aurinko** ovat vierekkäin etusivulla ja Home Assistantin kortissa. Voit vaihtaa niiden välillä yhdellä painalluksella. **Ajastus** löytyy suoraan valintarivin alta. Avaa **Latauksen lisätiedot** tarkistaaksesi esimerkiksi virrat ja latausrajan. Asetusten haku sanalla *maksimivirta* vie suoraan joko laturin tai auton virtarajaan. Auton **Automaattinen optimointi** yhdistää maksimivirran ja hyötysuhteen oppimisen sekä lataustehoennusteen. Voit valita toiminnot myös yksitellen kohdasta **Optimoinnin asetukset**. Lataustehon tilapäinen korjaus toimii valinnoista riippumatta.
 
 ## Lataamo-kortin kieli Home Assistantissa
 
@@ -70,13 +70,13 @@ Kolmivaihelatauksen lisätiedot saat kohdasta **Asetukset → Kodin energia → 
 
 Seuranta ei muuta laturin asetuksia tai latausvirtaa. Pidä laturin oma kuormanhallinta käytössä. Lataamo näyttää jäljellä olevan ajan nykyisellä teholla ja varoittaa, jos pitkään jatkuva rajoitus uhkaa lähtötavoitetta.
 
-## Kun auto päivittää varaustasoa harvoin
+## Kun auto päivittää varausta harvoin
 
-Tarkista kohdasta **Asetukset → Autot** auton varaustasoanturi ja akun käytettävissä oleva kapasiteetti. Lataamo arvioi varaustasoa automaattisesti latauksen aikana. Se käyttää laturin energiamittaria sekä asetettua tai lataushistoriasta opittua hyötysuhdetta. Jos laturilla on vain tehomittaus, Lataamo laskee energian tuoreista teholukemista lyhyillä mittausväleillä.
+Tarkista kohdasta **Asetukset → Autot** auton akun varausanturi ja akun käytettävissä oleva kapasiteetti. Lataamo arvioi varausta automaattisesti latauksen aikana. Se käyttää laturin energiamittaria sekä asetettua tai lataushistoriasta opittua hyötysuhdetta. Jos laturilla on vain tehomittaus, Lataamo laskee energian tuoreista teholukemista lyhyillä mittausväleillä.
 
 Esimerkiksi 77 kWh:n akulla ja 90 %:n hyötysuhteella 2,6 kWh:n lataus nostaa arvion 17 prosentista noin 20 prosenttiin. Kun vähimmäisvaraus on 20 %, älylataus palaa silloin normaaliin suunnitelmaan. Lataus voi jatkua, jos ajankohta kuuluu suunnitelmaan tai aurinkosähköä on tarjolla.
 
-Kojelaudalla **Arvio** tai **≈** merkitsee laskettua varaustasoa. Sen vieressä näet auton ilmoituksen ja tiedon iän Home Assistantissa. Uusi muuttunut prosenttilukema korjaa arviota myös alaspäin. Lataamo palauttaa arvion saman latauskerran aikana uudelleenkäynnistyksen jälkeen. Kaapelin irrotus päättää latauskerran.
+Etusivulla **Arvio** tai **≈** merkitsee laskettua varausta. Sen vieressä näet auton ilmoituksen ja tiedon iän Home Assistantissa. Uusi muuttunut prosenttilukema korjaa arviota myös alaspäin. Lataamo palauttaa arvion saman latauskerran aikana uudelleenkäynnistyksen jälkeen. Kaapelin irrotus päättää latauskerran.
 
 Lataamo aloittaa arvion enintään 30 minuuttia vanhasta lukemasta ja lopettaa sen kasvattamisen tunnin kuluttua lähtölukeman aikaleimasta. Ilman luotettavaa lähtölukemaa käytössä on auton ilmoittama prosentti, jos se on saatavilla. Suunnitelman esilämmityksen aikana arvio ei kasva. Auton itsenäinen lämmitys ja muut kulutuslaitteet voivat silti nostaa arviota todellista varausta suuremmaksi.
 
@@ -84,9 +84,9 @@ Lataamo aloittaa arvion enintään 30 minuuttia vanhasta lukemasta ja lopettaa s
 
 Avaa **Asetukset → Autot → Optimoinnin asetukset** ja valitse autolle **Opi enimmäislatausvirta**. Jätä **Suunnitteluteho (kW)** arvoon **0** ja tallenna. Oppiminen on oletuksena pois päältä. Ilman opittua arvoa Lataamo laskee tehon vaiheista, jännitteestä ja auton sekä laturin virtarajoista. Kolmella vaiheella, 230 voltilla ja 13 ampeerilla tulos on 8,97 kW.
 
-Kojelaudalla **Tavoite**-rivin alla näkyy ensin oppimisen eteneminen ja sitten **Arvioitu maksimiteho**. Avaa rivi nähdäksesi mittaushistorian. Jos auto ottaa toistuvasti 11 A ja mittari näyttää 7,5 kW, Lataamo varaa aikaa 7,5 kW:n mukaan. Se voi edelleen pyytää 13 A ja havaita tehon nousun.
+Etusivulla **Tavoite**-rivin alla näkyy ensin oppimisen eteneminen ja sitten **Arvioitu maksimiteho**. Avaa rivi nähdäksesi mittaushistorian. Jos auto ottaa toistuvasti 11 A ja mittari näyttää 7,5 kW, Lataamo varaa aikaa 7,5 kW:n mukaan. Se voi edelleen pyytää 13 A ja havaita tehon nousun.
 
-Lataamo käyttää havaintoja täydellä virtapyynnöllä. Se laskee vartille mediaanin kolmesta tuoreesta mittauksesta vähintään 30 sekunnin välein. Se ohittaa muun muassa tunnistetut kuormanhallinnan rajoitukset, esilämmityksen ja vähintään 90 prosentin varaustason, kun varaustaso tunnetaan. Jos laturi ilmoittaa vain tehon, Lataamo arvioi virran tehon, vaiheiden ja jännitteen perusteella.
+Lataamo käyttää havaintoja täydellä virtapyynnöllä. Se laskee vartille mediaanin kolmesta tuoreesta mittauksesta vähintään 30 sekunnin välein. Se ohittaa muun muassa tunnistetut kuormanhallinnan rajoitukset, esilämmityksen ja vähintään 90 prosentin varauksen, kun varaus tunnetaan. Jos laturi ilmoittaa vain tehon, Lataamo arvioi virran tehon, vaiheiden ja jännitteen perusteella.
 
 Neljän hyväksytyn vartin jälkeen Lataamo käyttää suurinta vähintään kahdessa vartissa saavutettua tasoa. Mukaan otetaan enintään 24 viimeisintä hyväksyttyä varttia 28 päivän ajalta samalle autolle, laturille, vaihemäärälle ja enimmäisvirran asetukselle. Jos kuormanhallinta rajoittaa kaikkia mittauksia eikä laturi ilmoita siitä, arvio voi jäädä matalaksi.
 
@@ -135,15 +135,15 @@ Kaavion viivoitetut pylväät ovat arvioita. Katkoviiva erottaa ne vahvistetuist
 
 Valitse yläpalkin teemavalikosta **Automaattinen**. Puhelimessa valinta löytyy kohdasta **Lisää → Teema**. Lataamo seuraa Home Assistantin vaaleaa tai tummaa tilaa heti. Erillisessä asennuksessa tai jos upotus ei välitä väritilaa, Lataamo seuraa selaimen asetusta.
 
-Voit myös valita tähän selaimeen **Vaalea** tai **Tumma**. Ylläpitäjä voi asettaa yhteisen oletuksen kohdassa **Asetukset → Ulkoasu → Oletusteema**. Valitse teemavalikosta oletukseksi merkitty vaihtoehto, kun haluat palata yhteiseen asetukseen.
+Voit myös valita tähän selaimeen **Vaalea** tai **Tumma**. Ylläpitäjä voi asettaa yhteisen oletuksen kohdassa **Asetukset → Yleiset → Oletusteema**. Valitse teemavalikosta oletukseksi merkitty vaihtoehto, kun haluat palata yhteiseen asetukseen.
 
-## Kojelaudan muokkaaminen
+## Etusivun muokkaaminen
 
-Avaa yläpalkista **Kojelaudan näkymä** tai puhelimessa **Lisää → Kojelaudan näkymä**. Valinnat tallentuvat tähän selaimeen, jos selain sallii tallennuksen.
+Avaa yläpalkista **Näkymä** tai puhelimessa **Lisää → Näkymä**. Valinnat tallentuvat tähän selaimeen, jos selain sallii tallennuksen.
 
 - **Tavallinen** näyttää laturin ohjaimet ja latausrajan suoraan.
 - **Tiivis** jättää enemmän tilaa kaaviolle. Napauta **Latausraja**-riviä, kun haluat säätää rajaa.
-- **Seinänäyttö** suurentaa lataustehon, varaustason ja ladatun energian. Voit vaihtaa lataustilaa ja hyväksyä latausluvan. Käytä yhteisellä tabletilla sopivilla käyttöoikeuksilla varustettua Home Assistant -tiliä. Näkymävalinta ei rajoita käyttöoikeuksia.
+- **Seinänäyttö** suurentaa lataustehon, varauksen ja ladatun energian. Voit vaihtaa lataustilaa ja hyväksyä latausluvan. Käytä yhteisellä tabletilla sopivilla käyttöoikeuksilla varustettua Home Assistant -tiliä. Näkymävalinta ei rajoita käyttöoikeuksia.
 
 Tavallisessa ja tiiviissä näkymässä voit piilottaa pikatoiminnot, latauskerran mittarit, säästöt ja kaavion erikseen. Hälytykset ja aktiivisen tauon peruutus pysyvät käytettävissä. Kun Home Assistant välittää korostusvärin, voit ottaa sen käyttöön tai pois samasta valikosta. **Palauta oletukset** palauttaa tämän selaimen näkymävalinnat. Latausasetukset säilyvät ennallaan.
 

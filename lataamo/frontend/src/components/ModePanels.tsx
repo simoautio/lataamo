@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import type { AppSettings, ChargingWindow, LiveSnapshot, PricesResponse } from "../types/api";
+import { amps, cents, kw, clock } from "../i18n/format";
 
 const weekdays = [0, 1, 2, 3, 4];
 const weekend = [5, 6];
@@ -60,7 +61,7 @@ export function SchedulePanel({ windows, zone, onUpdated, active, transition }: 
     </div>}
     {!draft && windows.map((w, i) => <div key={i} className="flex justify-between gap-2">
       <span>{presets.find(([, days]) => days.join() === w.weekdays.join())?.[0] ?? w.weekdays.map(d => names[d]).join(" ")}</span>
-      <strong className="whitespace-nowrap tabular-nums">{w.start}–{w.end}{w.end < w.start && " (+1)"}</strong>
+      <strong className="whitespace-nowrap tabular-nums">{clock(w.start, fi)}–{clock(w.end, fi)}{w.end < w.start && " (+1)"}</strong>
     </div>)}
     <p className="text-xs text-[var(--evcc-muted)]">{zone} · {fi
       ? "Lataa valittuina aikoina enimmäisvirralla hinnasta riippumatta. Valitse aloituspäivät."
@@ -121,7 +122,7 @@ export function cheapestHour(now: number, slots: PricesResponse["slots"]) {
 export function SolarPanel({ snapshot: s, settings, prices }: {
   snapshot: LiveSnapshot; settings: AppSettings; prices?: PricesResponse | null;
 }) {
-  const { lang, locale } = useI18n();
+  const { lang } = useI18n();
   const fi = lang === "fi";
   const c = settings.charger;
   const auto = c.solar_phase_switch && !c.phases_configured && c.default_phases === 3 && s.charger.phase_switch_supported;
@@ -129,22 +130,21 @@ export function SolarPanel({ snapshot: s, settings, prices }: {
   const min = Math.max(c.min_current_a, s.active_vehicle?.min_current_a ?? 0);
   const max = Math.min(c.max_current_a, s.active_vehicle?.max_current_a ?? c.max_current_a);
   const v = settings.site.nominal_voltage_v;
-  const fmt = (n: number) => n.toLocaleString(locale, { maximumFractionDigits: 2 });
   const sell = s.current_price?.feedin_price_c_kwh;
   const buy = cheapestHour(Date.parse(s.timestamp), prices?.slots ?? []);
   return <section className={panel}>
     <div className="flex justify-between gap-2">
       <strong>{fi ? "Aurinkoylijäämä" : "Solar surplus"}</strong>
-      <strong className="tabular-nums">{fmt((s.pv_surplus_w ?? 0) / 1000)} kW</strong>
+      <strong className="tabular-nums">{kw((s.pv_surplus_w ?? 0) / 1000, fi, 2)}</strong>
     </div>
-    <p>{min}–{max} A · {auto ? "1 ↔ 3" : phases} {fi ? (phases === 1 && !auto ? "vaihe" : "vaihetta") : (phases === 1 && !auto ? "phase" : "phases")}</p>
-    <p className="text-xs text-[var(--evcc-muted)]">{fi ? "Lataus alkaa, kun ylijäämää on vähintään" : "Charging starts with surplus of at least"} {fmt(min * v * (auto ? 1 : phases) / 1000)} kW.</p>
+    <p>{min}–{amps(max, fi)} · {auto ? "1 ↔ 3" : phases} {fi ? (phases === 1 && !auto ? "vaihe" : "vaihetta") : (phases === 1 && !auto ? "phase" : "phases")}</p>
+    <p className="text-xs text-[var(--evcc-muted)]">{fi ? "Lataus alkaa, kun ylijäämää on vähintään" : "Charging starts with surplus of at least"} {kw(min * v * (auto ? 1 : phases) / 1000, fi, 2)}.</p>
     {c.solar_phase_switch && !auto && <p className="text-xs text-[var(--evcc-muted)]">{fi
       ? "Vaiheenvaihto ei ole käytössä. Tarkista automaattinen vaihevalinta ja laturin tuki."
       : "Phase switching is inactive. Check automatic phase selection and charger support."}</p>}
     {s.current_price?.known !== false && sell != null && sell > 0 && sell > buy &&
       <p className="rounded-lg bg-amber-400/15 p-2 text-xs">{fi
-        ? `Myynti voi kannattaa. Nyt ${fmt(sell)} snt/kWh, edullisin tiedossa oleva ostotunti seuraavan 24 h aikana ${fmt(buy)} snt/kWh kuluineen. Lataus jatkuu ylijäämän mukaan.`
-        : `Selling may pay off. Export now at ${fmt(sell)} c/kWh vs the cheapest known hour in the next 24 h at ${fmt(buy)} c/kWh including fees. Charging still follows surplus.`}</p>}
+        ? `Myynti voi kannattaa. Nyt ${cents(sell, fi)}, edullisin tiedossa oleva ostotunti seuraavan 24 h aikana ${cents(buy, fi)} kuluineen. Lataus jatkuu ylijäämän mukaan.`
+        : `Selling may pay off. Export now at ${cents(sell, fi)} vs the cheapest known hour in the next 24 h at ${cents(buy, fi)} including fees. Charging still follows surplus.`}</p>}
   </section>;
 }

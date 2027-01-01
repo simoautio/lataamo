@@ -4,6 +4,7 @@ import { ModalShell } from "./ModalShell";
 import { PlanAheadChart } from "../PlanAheadChart";
 import { SolarAccuracy } from "../Predictions";
 import type { LiveSnapshot, PricesResponse } from "../../types/api";
+import { cents, kwh, num, perKwh } from "../../i18n/format";
 
 export function ForecastModal({
   snapshot,
@@ -27,11 +28,11 @@ export function ForecastModal({
 
   return (
     <ModalShell
-      title={fi ? "48h Hinta- ja aurinkoennuste" : "48h Price & Solar Forecast"}
+      title={fi ? "Ennuste" : "Forecast"}
       subtitle={
         fi
-          ? "Pörssisähkö (sis. siirto ja verot), myyntihinta ja ennustettu aurinkotuotto."
-          : "Dynamic electricity prices (incl. fees), export feed-in rate, and predicted solar output."
+          ? "Sähkön hinta siirtoineen ja veroineen, myyntihinta ja aurinkotuotto seuraavien 48 tunnin ajalta."
+          : "Electricity price with fees, export price and solar output for the next 48 hours."
       }
       onClose={onClose}
     >
@@ -45,13 +46,12 @@ export function ForecastModal({
             </div>
             <div className="mt-1.5 text-lg font-bold">
               {snapshot.current_price
-                ? `${snapshot.current_price.total_price_c_kwh.toFixed(1)} ${fi ? "snt" : "c"}`
+                ? cents(snapshot.current_price.total_price_c_kwh, fi)
                 : "—"}
             </div>
             {snapshot.current_price?.feedin_price_c_kwh !== undefined && (
               <div className="text-caption text-[var(--evcc-muted)]">
-                {fi ? "Myynti" : "Feed-in"}: {snapshot.current_price.feedin_price_c_kwh.toFixed(1)}{" "}
-                {fi ? "snt" : "c"}
+                {fi ? "Myynti" : "Feed-in"}: {cents(snapshot.current_price.feedin_price_c_kwh, fi)}
               </div>
             )}
           </div>
@@ -62,10 +62,10 @@ export function ForecastModal({
               {fi ? "Halvin / Kallein" : "Min / Max"}
             </div>
             <div className="mt-1.5 text-lg font-bold">
-              {minSlot ? `${minSlot.total_price_c_kwh.toFixed(1)}` : "—"} /{" "}
-              {maxSlot ? `${maxSlot.total_price_c_kwh.toFixed(1)}` : "—"}
+              {minSlot ? num(minSlot.total_price_c_kwh, fi) : "—"} /{" "}
+              {maxSlot ? num(maxSlot.total_price_c_kwh, fi) : "—"}
             </div>
-            <div className="text-caption text-[var(--evcc-muted)]">{fi ? "snt/kWh" : "c/kWh"}</div>
+            <div className="text-caption text-[var(--evcc-muted)]">{perKwh(fi)}</div>
           </div>
 
           <div className="evcc-inset rounded-xl p-3">
@@ -74,7 +74,7 @@ export function ForecastModal({
               {fi ? "Aurinko tänään" : "Solar today"}
             </div>
             <div className="mt-1.5 text-lg font-bold text-amber-500">
-              {(prices?.today_solar_kwh ?? 0).toFixed(1)} kWh
+              {kwh(prices?.today_solar_kwh ?? 0, fi)}
             </div>
             <div className="text-caption text-[var(--evcc-muted)]">
               {fi ? "ennuste" : "predicted"}
@@ -87,7 +87,7 @@ export function ForecastModal({
               {fi ? "Aurinko huomenna" : "Solar tomorrow"}
             </div>
             <div className="mt-1.5 text-lg font-bold text-amber-500">
-              {(prices?.tomorrow_solar_kwh ?? 0).toFixed(1)} kWh
+              {kwh(prices?.tomorrow_solar_kwh ?? 0, fi)}
             </div>
             {snapshot.telemetry.co2_g_kwh !== null && (
               <div className="text-caption text-[var(--evcc-muted)]">

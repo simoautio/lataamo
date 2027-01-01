@@ -1,5 +1,6 @@
 import type { Lang } from "./translations";
 import type { ChargerState, LiveSnapshot, SiteTelemetry } from "../types/api";
+import { amps, kwhUpTo, num, percent } from "./format";
 
 export function chargingAmps(charger: ChargerState): number | null {
   if (charger.meter_stale || !charger.connected) return null;
@@ -7,11 +8,10 @@ export function chargingAmps(charger: ChargerState): number | null {
 }
 
 export function formatVehicleSoc(telemetry: SiteTelemetry | undefined, locale: string): string {
+  const fi = locale.startsWith("fi");
   const estimate = telemetry?.vehicle_soc_estimated_pct;
-  if (estimate != null) {
-    return "≈" + estimate.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + "%";
-  }
-  return telemetry?.vehicle_soc_pct == null ? "" : Math.round(telemetry.vehicle_soc_pct) + "%";
+  if (estimate != null) return "≈" + percent(estimate, fi, 1);
+  return telemetry?.vehicle_soc_pct == null ? "" : percent(telemetry.vehicle_soc_pct, fi);
 }
 
 export function formatCountdown(seconds: number): string {
@@ -19,14 +19,6 @@ export function formatCountdown(seconds: number): string {
   const m = Math.floor(s / 60);
   const rem = s % 60;
   return `${m}:${rem.toString().padStart(2, "0")}`;
-}
-
-export function formatDuration(seconds: number): string {
-  const s = Math.max(0, Math.floor(seconds));
-  const h = Math.floor(s / 3600);
-  const m = Math.floor((s % 3600) / 60);
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
 }
 
 /** Plain-language hint for a charger problem the OCPP driver detected. */
@@ -53,16 +45,10 @@ export function ocppAdviceText(advice: string | null | undefined, fi: boolean): 
   }
 }
 
-export function formatPower(watts: number): string {
-  const abs = Math.abs(watts);
-  if (abs >= 1000) return `${(watts / 1000).toFixed(1)} kW`;
-  return `${Math.round(watts)} W`;
-}
-
 const chargerStatuses: Record<string, Record<Lang, string>> = {
   Available: { en: "Available", fi: "Vapaa" },
   Preparing: { en: "Preparing", fi: "Valmistellaan" },
-  Charging: { en: "Charging", fi: "Lataa" },
+  Charging: { en: "Charging", fi: "Ladataan" },
   SuspendedEV: { en: "Paused by car", fi: "Auto keskeytti" },
   SuspendedEVSE: { en: "Paused by charger", fi: "Laturi keskeytti" },
   Finishing: { en: "Finishing", fi: "Viimeistellään" },
@@ -90,20 +76,28 @@ export function formatTime(
   }
 }
 
+/** "29.12. klo 11.15" or "29 Dec, 11:15". */
+export function formatDayTime(
+  date: string | number | Date, locale: string, timeZone?: string, extra: Intl.DateTimeFormatOptions = {},
+): string {
+  return formatTime(date, locale, timeZone, {
+    day: "numeric", month: locale.startsWith("fi") ? "numeric" : "short", hour: "2-digit", minute: "2-digit", ...extra,
+  });
+}
+
 function currentText(snapshot: LiveSnapshot, lang: Lang, locale: string): string {
   const request = snapshot.target_current_a ?? snapshot.reason_params?.amps;
   if (request == null) return "—";
   const fi = lang === "fi";
   const label = snapshot.shadow_mode ? (fi ? "tavoite" : "target") : (fi ? "pyyntö" : "requested");
-  const requested = `${label} ${request} A`;
+  const requested = `${label} ${amps(Number(request), fi)}`;
   const c = snapshot.charger;
   if (!c?.connected || c.meter_stale || c.measured_current_a == null || snapshot.shadow_mode || snapshot.load_management) return requested;
-  const amps = (a: number) => a.toLocaleString(locale, { maximumFractionDigits: 1 }) + " A";
   const parts = [requested];
   if (c.reported_offer_a != null && Math.abs(Number(request) - c.measured_current_a) >= 1) {
-    parts.push((fi ? "tarjottu " : "offered ") + amps(c.reported_offer_a));
+    parts.push((fi ? "tarjottu " : "offered ") + amps(c.reported_offer_a, fi));
   }
-  parts.push((fi ? "toteutunut " : "actual ") + amps(c.measured_current_a));
+  parts.push((fi ? "toteutunut " : "actual ") + amps(c.measured_current_a, fi));
   return parts.join(" · ");
 }
 
@@ -116,6 +110,7 @@ export function formatStatusReason(
   locale: string,
   timeZone: string | undefined,
 ): string {
+  const fi = lang === "fi";
   const code = snapshot.reason_code;
   const current = currentText(snapshot, lang, locale);
   const p = snapshot.reason_params || {};
@@ -157,17 +152,17 @@ export function formatStatusReason(
       case "mode_off":
         return "Lataus estetty (Pois-tila)";
       case "limit_soc_reached":
-        return `Tavoitevaraus ${p.limit_soc ?? 80}% saavutettu`;
+        return `Tavoitevaraus ${percent(Number(p.limit_soc ?? 80), fi)} saavutettu`;
       case "limit_energy_reached":
-        return `Energiaraja ${p.limit_kwh ?? 0} kWh saavutettu`;
+        return `Energiaraja ${kwhUpTo(Number(p.limit_kwh ?? 0), fi)} saavutettu`;
       case "sensor_stale":
-        return `Verkkomittarin tieto vanhentunut (${p.age_s ?? 0}s) — turvavirta ${p.failsafe_a ?? 0} A`;
+        return `Verkkomittarin tieto vanhentunut (${p.age_s ?? 0} s) — turvavirta ${amps(Number(p.failsafe_a ?? 0), fi)}`;
       case "charging_min_soc":
-        return `Vähimmäisvaraus (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) · ${current}`;
+        return `Vähimmäisvaraus (${formatVehicleSoc(snapshot.telemetry, locale) || percent(Number(p.soc ?? 0), fi)} → ${percent(Number(p.min_soc ?? 0), fi)}) · ${current}`;
       case "charging_battery_boost":
-        return `Akku-boost aktiivinen (kotiakku ${p.battery_soc ?? 0}%) · ${current}`;
+        return `Lataus kotiakusta (${percent(Number(p.battery_soc ?? 0), fi)}) · ${current}`;
       case "charging_battery_buffer":
-        return `Kotiakun puskurilataus (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) · ${current}`;
+        return `Kotiakun puskurilataus (${percent(Number(p.battery_soc ?? 0), fi)} → ${percent(Number(p.buffer_soc ?? 80), fi)}) · ${current}`;
       case "charging_precondition":
         return `Esilämmitys ennen lähtöä (${p.minutes ?? 0} min) · ${current}`;
       case "charging_now":
@@ -179,19 +174,19 @@ export function formatStatusReason(
       case "charging_plan_slot":
         return `Suunnitelman mukainen lataus · ${current}`;
       case "charging_negative_feedin":
-        return `Negatiivinen myyntihinta (${p.feedin ?? 0} snt) • ladataan autoon`;
+        return `Negatiivinen myyntihinta (${num(Number(p.feedin ?? 0), fi)}\u00a0snt) • ladataan autoon`;
       case "charging_pv": {
-        const amps = Number(p.amps ?? 0);
-        const pvA = Number(p.pv_a ?? amps);
-        if (pvA > 0 && pvA + 0.2 < amps) {
+        const total = Number(p.amps ?? 0);
+        const pvA = Number(p.pv_a ?? total);
+        if (pvA > 0 && pvA + 0.2 < total) {
           return `Ladataan auringosta ja verkosta · ${current}`;
         }
         return `Ladataan aurinkosähköllä · ${current}`;
       }
       case "pv_enable_pending":
-        return `Aurinkoa riittävästi (${p.pv_a ?? 0} A) — käynnistyy ${cd}`;
+        return `Aurinkoa riittävästi (${amps(Number(p.pv_a ?? 0), fi)}) — käynnistyy ${cd}`;
       case "pv_disable_pending":
-        return `Pilvitauko (${p.pv_a ?? 0} A) — pidetään ${p.min_a ?? 6} A vielä ${cd}`;
+        return `Pilvitauko (${amps(Number(p.pv_a ?? 0), fi)}) — pidetään ${amps(Number(p.min_a ?? 6), fi)} vielä ${cd}`;
       case "pv_paused_deficit":
         return "Aurinkoylijäämä päättyi — odottaa aurinkoa";
       case "price_slot_ended":
@@ -201,7 +196,7 @@ export function formatStatusReason(
       case "standby_smart_waiting":
         return "Aurinkoylijäämää ei ole riittävästi. Aseta lähtöaika, jos haluat ajastaa latauksen.";
       case "standby_pv":
-        return `Aurinkoylijäämä ${p.pv_a ?? 0} A · tarvitaan ${p.min_a ?? 6} A`;
+        return `Aurinkoylijäämä ${amps(Number(p.pv_a ?? 0), fi)} · tarvitaan ${amps(Number(p.min_a ?? 6), fi)}`;
       default:
         return "Valmiustila";
     }
@@ -220,17 +215,17 @@ export function formatStatusReason(
     case "mode_off":
       return "Charging disabled (Off)";
     case "limit_soc_reached":
-      return `Target battery level reached (${p.limit_soc ?? 80}%)`;
+      return `Target battery level reached (${percent(Number(p.limit_soc ?? 80), fi)})`;
     case "limit_energy_reached":
-      return `Session energy limit reached (${p.limit_kwh ?? 0} kWh)`;
+      return `Session energy limit reached (${kwhUpTo(Number(p.limit_kwh ?? 0), fi)})`;
     case "sensor_stale":
-      return `Grid meter stale (${p.age_s ?? 0}s) — failsafe ${p.failsafe_a ?? 0} A`;
+      return `Grid meter stale (${p.age_s ?? 0} s) — failsafe ${amps(Number(p.failsafe_a ?? 0), fi)}`;
     case "charging_min_soc":
-      return `Minimum charge (${formatVehicleSoc(snapshot.telemetry, locale) || (p.soc ?? 0) + "%"} → ${p.min_soc ?? 0}%) · ${current}`;
+      return `Minimum charge (${formatVehicleSoc(snapshot.telemetry, locale) || percent(Number(p.soc ?? 0), fi)} → ${percent(Number(p.min_soc ?? 0), fi)}) · ${current}`;
     case "charging_battery_boost":
-      return `Battery Boost active (home battery ${p.battery_soc ?? 0}%) · ${current}`;
+      return `Battery Boost active (home battery ${percent(Number(p.battery_soc ?? 0), fi)}) · ${current}`;
     case "charging_battery_buffer":
-      return `Home battery buffer (${p.battery_soc ?? 0}% → ${p.buffer_soc ?? 80}%) · ${current}`;
+      return `Home battery buffer (${percent(Number(p.battery_soc ?? 0), fi)} → ${percent(Number(p.buffer_soc ?? 80), fi)}) · ${current}`;
     case "charging_precondition":
       return `Preconditioning before departure (${p.minutes ?? 0} min) · ${current}`;
     case "charging_now":
@@ -242,19 +237,19 @@ export function formatStatusReason(
     case "charging_plan_slot":
       return `Charging as scheduled · ${current}`;
     case "charging_negative_feedin":
-      return `Negative export price (${p.feedin ?? 0} c) — absorbing into EV`;
+      return `Negative export price (${num(Number(p.feedin ?? 0), fi)}\u00a0c) — absorbing into EV`;
     case "charging_pv": {
-      const amps = Number(p.amps ?? 0);
-      const pvA = Number(p.pv_a ?? amps);
-      if (pvA > 0 && pvA + 0.2 < amps) {
+      const total = Number(p.amps ?? 0);
+      const pvA = Number(p.pv_a ?? total);
+      if (pvA > 0 && pvA + 0.2 < total) {
         return `Charging from solar and grid · ${current}`;
       }
       return `Charging from solar · ${current}`;
     }
     case "pv_enable_pending":
-      return `Solar surplus ready (${p.pv_a ?? 0} A) — starting in ${cd}`;
+      return `Solar surplus ready (${amps(Number(p.pv_a ?? 0), fi)}) — starting in ${cd}`;
     case "pv_disable_pending":
-      return `Passing cloud (${p.pv_a ?? 0} A) — holding ${p.min_a ?? 6} A for ${cd}`;
+      return `Passing cloud (${amps(Number(p.pv_a ?? 0), fi)}) — holding ${amps(Number(p.min_a ?? 6), fi)} for ${cd}`;
     case "pv_paused_deficit":
       return "Solar surplus ended — waiting for sun";
     case "price_slot_ended":
@@ -264,7 +259,7 @@ export function formatStatusReason(
     case "standby_smart_waiting":
       return "Not enough solar surplus. Set a departure time to schedule charging.";
     case "standby_pv":
-      return `Solar surplus ${p.pv_a ?? 0} A · ${p.min_a ?? 6} A needed`;
+      return `Solar surplus ${amps(Number(p.pv_a ?? 0), fi)} · ${amps(Number(p.min_a ?? 6), fi)} needed`;
     default:
       return snapshot.reason || "Standby";
   }

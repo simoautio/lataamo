@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -39,14 +39,14 @@ try {
   // The breakdown shows the parts of the contract instead of a buying margin.
   const [bucket] = buildHourlyBuckets([0, 1, 2, 3].map((i) => slot(i)));
   const parts = text(PriceBreakdown, { fi: true, prices: { tariff, price_source: tariff.price_source }, slot: bucket });
-  assert.match(parts, /Kiinteä hinta 8\.00 Pörssihinta \+2\.00 Kuukauden keskihinta \(arvio\) −6\.00 Sähkönsiirto 4\.00 Sähkövero 3\.00 Ostohinta 11\.00/);
+  assert.match(parts, /Kiinteä hinta 8,00 Pörssihinta \+2,00 Kuukauden keskihinta \(arvio\) −6,00 Sähkönsiirto 4,00 Sähkövero 3,00 Ostohinta 11,00/);
   assert.doesNotMatch(parts, /marginaali 0\.45/);
   // The chart's summary keeps the energy price and the network fees apart.
   const chart = text(PlanAheadChart, { plan: null, prices: {
     tariff, price_source: tariff.price_source, timezone: "Europe/Helsinki", currency: "EUR",
     today_solar_kwh: 0, tomorrow_solar_kwh: 0, slots: Array.from({ length: 192 }, (_, i) => slot(i)),
   } });
-  assert.match(chart, /energia 4\.0 \+ 7\.0/);
+  assert.match(chart, /energia 4,0 \+ 7,0/);
 
   const form = {
     tariff, charger: { driver: "mock" }, home_assistant: { enabled: false, grid_meter_mode: "net", price_entity: "", co2_entity: "" },
@@ -59,9 +59,9 @@ try {
   assert.match(page, /Nord Pool -hinta-alue/);
   assert.match(page, /Puuttuvien hintojen käsittely/);
   assert.doesNotMatch(page, /Ostomarginaali/);
-  assert.match(page, /Nykyisellä pörssihinnalla · 8\.00 kiinteä \+ 2\.00 pörssi − 6\.00 kuukauden keskihinta \+ 4\.00 siirto \+ 3\.00 vero = 11\.00 snt\/kWh/);
+  assert.match(page, /Nykyisellä pörssihinnalla · 8,00 kiinteä \+ 2,00 pörssi − 6,00 kuukauden keskihinta \+ 4,00 siirto \+ 3,00 vero = 11,00 snt\/kWh/);
   // Without the month's average the numbers are only an example.
-  assert.match(settings({ currentPrice: { ...slot(0), month_average_c_kwh: null, source: "nordpool" } }), /Esimerkki · 8\.00 kiinteä \+ 6\.25 pörssi − 7\.50 kuukauden keskihinta/);
+  assert.match(settings({ currentPrice: { ...slot(0), month_average_c_kwh: null, source: "nordpool" } }), /Esimerkki · 8,00 kiinteä \+ 6,25 pörssi − 7,50 kuukauden keskihinta/);
   // Other contracts keep their own fields.
   const other = (price_source) => settings({ form: { ...form, tariff: { ...tariff, price_source } } });
   assert.match(other("nordpool"), /Nord Pool -hinta-alue.*Ostomarginaali/);

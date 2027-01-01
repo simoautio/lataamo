@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { plain, renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -55,7 +55,7 @@ try {
   assert.match(render(VehicleSocBar), /Energy limit/);
 
   const { describeEvent } = await server.ssrLoadModule("/src/i18n/events.ts");
-  const event = (metadata) => describeEvent({ event_type: "battery_entered", metadata, reason: "" }, true, "fi-FI").text;
+  const event = (metadata) => plain(describeEvent({ event_type: "battery_entered", metadata, reason: "" }, true, "fi-FI").text);
   assert.equal(event({ soc: 45 }), "Syötetty 45 %");
   assert.match(event({ soc: null }), /tyhjä akku/);
   assert.match(event({ soc: 45, old_reading: 62 }), /Syötetty 45 %. Auton vanha lukema oli 62 %/);

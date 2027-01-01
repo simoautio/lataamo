@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { plain, renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -126,7 +126,7 @@ try {
     },
   }));
   assert.match(dashboard({}, { configured_power_kw: 5.5, power_range_kw: [4.14, 8.97] }),
-    /Planning power.*5\.5 kW.*4\.14–8\.97 kW/);
+    /Planning power.*5\.5 kW.*4\.1–9\.0 kW/);
   const current = {
     peak_a: 11, peak_kw: 7.5, limit_a: 13, phases: 3,
     history: [11, 12, 11, 8].map((current_a, i) => ({
@@ -135,14 +135,14 @@ try {
   };
   const learned = dashboard({ plan_on_track:true, current_estimate: current, charger: {vehicle_plugged:true, connected:true, status:"SuspendedEVSE", protocol_version:"ocpp1.6"} }, { configured_power_kw: 7.5, learned_current_a: 11 });
   assert.match(learned, /42% → 80%.*Estimated maximum power.*7\.5 kW.*11 A.*Start.*Ready by/s);
-  assert.match(learned, /11 A.*12 A.*8\.28 kW.*8 A.*5\.52 kW/);
+  assert.match(learned, /11 A.*12 A.*8\.3 kW.*8 A.*5\.5 kW/);
   assert.match(dashboard({ telemetry: { vehicle_soc_pct: null },
     current_estimate: { ...current, peak_a: null, peak_kw: null, history: current.history.slice(0, 2) },
-  }, { configured_power_kw: 8.97 }), /8\.97 kW.*2\/4/);
+  }, { configured_power_kw: 8.97 }), /9\.0 kW.*2\/4/);
   assert.match(dashboard({ current_estimate: current, active_vehicle: { planning_power_kw: 6 } },
     { configured_power_kw: 6, power_source: "manual" }), /Manual planning power.*6 kW.*7\.5 kW/);
   const catchup = dashboard({}, { configured_power_kw: 7.5, learned_current_a: 11, recent_power_kw: 5.52 });
-  assert.match(catchup, /Estimated maximum power.*7\.5 kW.*5\.52 kW.*departure/s);
+  assert.match(catchup, /Estimated maximum power.*7\.5 kW.*5\.5 kW.*departure/s);
   assert.doesNotMatch(learned, /Charging has slowed/);
   const waiting = dashboard({ access: "pending", connection_id: "cable",
     charger: {connected: true, vehicle_plugged: true, power_w: 0, status: "Preparing"} });
@@ -167,7 +167,7 @@ try {
   assert.match(dashboard({ ...live, telemetry:{vehicle_target_soc_pct:60} }), /car.*60%/i);
   assert.doesNotMatch(dashboard(live, {deadline_warning:true,shortfall_kwh:2}), /On track/);
   assert.doesNotMatch(dashboard(), /On track/);
-  assert.match(summary, /Simulation mode/);
+  assert.match(summary, /Demo</);
   assert.match(summary, /42% → 80%/);
   assert.match(summary, /Start.*End.*Departure/);
   assert.doesNotMatch(summary, /Ready by/);
@@ -200,8 +200,8 @@ try {
     charger: { vehicle_plugged: true, protocol_version: "ocpp1.6", power_w: 4140, status: "Charging" },
     estimated_remaining_s: 7200,
   };
-  assert.doesNotMatch(dashboard(charging), /~2h 0m/);
-  assert.match(dashboard({ ...charging, mode: "now" }), /~2h 0m/);
+  assert.doesNotMatch(dashboard(charging), /~2 h 0 min/);
+  assert.match(dashboard({ ...charging, mode: "now" }), /~2 h 0 min/);
   assert.match(dashboard({ ...charging, charger: { ...charging.charger, power_w: 0 } }), /Waiting for charging to start/);
   assert.match(dashboard(charging), /Charging now.*Charging as scheduled/i);
   const { defaults, readView } = await server.ssrLoadModule("/src/dashboardView.ts");
@@ -238,7 +238,8 @@ try {
   const blocked = dashboard({ mode: "now" }, { grid_kwh: 0, expected_solar_kwh: 0, energy_by_slot: {}, deadline_warning: true, message: "Battery level unavailable" });
   assert.match(blocked, /Battery level unavailable/);
   assert.doesNotMatch(blocked, /Ready by|Target reached/);
-  const { formatStatusReason, formatChargerStatus } = await server.ssrLoadModule("/src/i18n/formatReason.ts");
+  const { formatStatusReason: statusReason, formatChargerStatus } = await server.ssrLoadModule("/src/i18n/formatReason.ts");
+  const formatStatusReason = (...args) => plain(statusReason(...args));
   const minimum = {
     reason_code: "charging_min_soc", reason_params: { amps: 13, soc: 19, min_soc: 20 },
     target_current_a: 13, charger: { connected: true, measured_current_a: 8, offered_current_a: 13 },

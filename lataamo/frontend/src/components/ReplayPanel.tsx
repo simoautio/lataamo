@@ -3,6 +3,7 @@ import { Check, History, X } from "lucide-react";
 import { api, type ReplayRun } from "../api/client";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
+import { num } from "../i18n/format";
 
 /** Compares what was charged with what the planner would have done, per recorded plan. */
 export function ReplayPanel({ timeZone }: { timeZone?: string }) {
@@ -47,7 +48,7 @@ export function ReplayPanel({ timeZone }: { timeZone?: string }) {
         {loading
           ? "…"
           : fi
-            ? "Vertaa toteumaa ja simulaatiota · 28 vrk"
+            ? "Vertaa toteumaa ja laskelmaa · 28 vrk"
             : "Compare observed and replayed charging · 28 days"}
       </button>
 
@@ -77,7 +78,7 @@ export function ReplayPanel({ timeZone }: { timeZone?: string }) {
                 </span>
                 {run.shadow && (
                   <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-caption font-medium text-amber-600 dark:text-amber-300">
-                    {fi ? "Varjotila" : "Shadow"}
+                    {fi ? "Vain seuranta" : "Monitoring only"}
                   </span>
                 )}
               </div>
@@ -106,11 +107,11 @@ export function ReplayPanel({ timeZone }: { timeZone?: string }) {
                     {[run.observed, run.simulated].map((r, k) => (
                       <tr key={k}>
                         <th className="py-1.5 pr-3 font-medium text-[var(--evcc-muted)]">
-                          {(fi ? ["Toteuma", "Simulaatio"] : ["Observed", "Replay"])[k]}
+                          {(fi ? ["Toteuma", "Laskelma"] : ["Observed", "Replay"])[k]}
                         </th>
                         {[r.kwh, r.solar, r.grid, r.cost, r.export, r.net].map((v, j) => (
                           <td key={j} className="py-1.5 pr-3 font-mono">
-                            {v.toFixed(2)}
+                            {num(v, fi, 2)}
                           </td>
                         ))}
                         <td className="py-1.5 pr-3 font-mono">

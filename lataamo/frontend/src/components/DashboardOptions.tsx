@@ -22,7 +22,7 @@ export function DashboardOptions({ view, change, onClose, saved, accent }: {
     ["savings", fi ? "Säästöt" : "Savings"],
     ["chart", fi ? "Hinta- ja latauskaavio" : "Price and charging chart"],
   ] as const;
-  return <ModalShell title={fi ? "Kojelaudan näkymä" : "Dashboard view"} onClose={onClose}
+  return <ModalShell title={fi ? "Näkymä" : "View"} onClose={onClose}
     subtitle={fi ? "Muutokset näkyvät heti tässä selaimessa." : "Changes apply immediately in this browser."}>
     <div className="space-y-4 text-sm">
       <div className="grid grid-cols-3 gap-1.5">
@@ -40,7 +40,7 @@ export function DashboardOptions({ view, change, onClose, saved, accent }: {
           : "Large readings and charging mode controls. Your card choices are kept for Standard and Compact."}</p>
       ) : (
         <fieldset>
-          <legend className="font-semibold">{fi ? "Näytä kojelaudalla" : "Show on dashboard"}</legend>
+          <legend className="font-semibold">{fi ? "Näytä etusivulla" : "Show on the Home page"}</legend>
           {cards.map(([name, label]) => (
             <label key={name} className="flex min-h-11 cursor-pointer items-center justify-between gap-2 border-b border-[var(--evcc-border)]">
               {label}

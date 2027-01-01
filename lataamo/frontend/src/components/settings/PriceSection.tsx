@@ -7,6 +7,7 @@ import { NumberField } from "../NumberField";
 import { Advanced, Card, CheckField, Field, inputCls } from "./Field";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings } from "../../types/api";
+import { clock, cents, num, percentUpTo, upTo } from "../../i18n/format";
 
 const HOURS = Array.from({ length: 24 }, (_, h) => h);
 const NORDPOOL_AREAS = [
@@ -34,11 +35,12 @@ const NORDPOOL_AREAS = [
 ];
 
 function HourSelect({ value, onChange }: { value: number; onChange: (h: number) => void }) {
+  const { lang } = useI18n();
   return (
     <select value={value} className={inputCls} onChange={(e) => onChange(Number(e.target.value))}>
       {HOURS.map((h) => (
         <option key={h} value={h}>
-          {String(h).padStart(2, "0")}:00
+          {clock(String(h).padStart(2, "0") + ":00", lang === "fi")}
         </option>
       ))}
     </select>
@@ -452,44 +454,44 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
               <div>
                 {fi ? "Ostohinta" : "Buy price"}
                 {needsNightHours ? ` (${fi ? "päivä" : "day"})` : ""}:{" "}
-                {fixedDayVat.toFixed(2)} + {tf.grid_transfer_day_c.toFixed(2)}{" "}
-                {fi ? "siirto" : "transfer"} + {tf.electricity_tax_c.toFixed(2)}{" "}
+                {num(fixedDayVat, fi, 2)} + {num(tf.grid_transfer_day_c, fi, 2)}{" "}
+                {fi ? "siirto" : "transfer"} + {num(tf.electricity_tax_c, fi, 2)}{" "}
                 {fi ? "vero" : "tax"} ={" "}
                 <strong className="text-[var(--evcc-text)]">
-                  {sampleBuyDay.toFixed(2)} {unit}
+                  {cents(sampleBuyDay, fi, 2)}
                 </strong>
               </div>
               {needsNightHours && (
                 <div>
-                  {fi ? "Ostohinta (yö)" : "Buy price (night)"}: {fixedNightVat.toFixed(2)} +{" "}
-                  {tf.grid_transfer_night_c.toFixed(2)} {fi ? "siirto" : "transfer"} +{" "}
-                  {tf.electricity_tax_c.toFixed(2)} {fi ? "vero" : "tax"} ={" "}
+                  {fi ? "Ostohinta (yö)" : "Buy price (night)"}: {num(fixedNightVat, fi, 2)} +{" "}
+                  {num(tf.grid_transfer_night_c, fi, 2)} {fi ? "siirto" : "transfer"} +{" "}
+                  {num(tf.electricity_tax_c, fi, 2)} {fi ? "vero" : "tax"} ={" "}
                   <strong className="text-[var(--evcc-text)]">
-                    {sampleBuyNight.toFixed(2)} {unit}
+                    {cents(sampleBuyNight, fi, 2)}
                   </strong>
                 </div>
               )}
             </div>
           ) : isEffect ? (
             <div>
-              {labelFor(liveAverage)} · {effectFixed.toFixed(2)} {fi ? "kiinteä" : "fixed"} + {effectSpot.toFixed(2)}{" "}
-              {fi ? "pörssi" : "spot"} − {effectAverage.toFixed(2)} {fi ? "kuukauden keskihinta" : "month's average"} +{" "}
-              {effectTransfer.toFixed(2)} {fi ? "siirto" : "transfer"} + {tf.electricity_tax_c.toFixed(2)}{" "}
+              {labelFor(liveAverage)} · {num(effectFixed, fi, 2)} {fi ? "kiinteä" : "fixed"} + {num(effectSpot, fi, 2)}{" "}
+              {fi ? "pörssi" : "spot"} − {num(effectAverage, fi, 2)} {fi ? "kuukauden keskihinta" : "month's average"} +{" "}
+              {num(effectTransfer, fi, 2)} {fi ? "siirto" : "transfer"} + {num(tf.electricity_tax_c, fi, 2)}{" "}
               {fi ? "vero" : "tax"} ={" "}
               <strong className="text-[var(--evcc-text)]">
-                {(effectFixed + effectSpot - effectAverage + effectTransfer + tf.electricity_tax_c).toFixed(2)} {unit}
+                {cents(effectFixed + effectSpot - effectAverage + effectTransfer + tf.electricity_tax_c, fi, 2)}
               </strong>
             </div>
           ) : (
             <div>
-              {sampleLabel} · {sampleSpotExVat.toFixed(2)} {fi ? "ilman ALV:tä" : "excl. VAT"} →{" "}
-              {(sampleSpotExVat * vatFactor).toFixed(2)} ({fi ? "ALV" : "VAT"}{" "}
-              {tf.vat_percent}%) + {tf.supplier_margin_c.toFixed(2)}{" "}
-              {fi ? "marg." : "margin"} + {(night ? tf.grid_transfer_night_c : tf.grid_transfer_day_c).toFixed(2)}{" "}
-              {fi ? "siirto" : "transfer"} + {tf.electricity_tax_c.toFixed(2)}{" "}
+              {sampleLabel} · {num(sampleSpotExVat, fi, 2)} {fi ? "ilman ALV:tä" : "excl. VAT"} →{" "}
+              {num(sampleSpotExVat * vatFactor, fi, 2)} ({fi ? "ALV" : "VAT"}{" "}
+              {percentUpTo(tf.vat_percent, fi)}) + {num(tf.supplier_margin_c, fi, 2)}{" "}
+              {fi ? "marg." : "margin"} + {num(night ? tf.grid_transfer_night_c : tf.grid_transfer_day_c, fi, 2)}{" "}
+              {fi ? "siirto" : "transfer"} + {num(tf.electricity_tax_c, fi, 2)}{" "}
               {fi ? "vero" : "tax"} ={" "}
               <strong className="text-[var(--evcc-text)]">
-                {(night ? sampleBuyNight : sampleBuyDay).toFixed(2)} {unit}
+                {cents(night ? sampleBuyNight : sampleBuyDay, fi, 2)}
               </strong>
             </div>
           )}
@@ -498,12 +500,12 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
 
       {wizard ? (
         <details className="evcc-inset rounded-xl px-4 py-3" open={hasFixedPrice && !sameFixed}>
-          <summary className="cursor-pointer text-sm font-medium">{t.settings.price.transferTitle}
+          <summary className="disclosure text-sm font-medium"><span>{t.settings.price.transferTitle}
             <span className="mt-1 block text-xs font-normal text-[var(--evcc-muted)]">
-              {sameTransfer ? tf.grid_transfer_day_c : (
-                <>{fi ? "Päivä" : "Day"} {tf.grid_transfer_day_c} · {fi ? "Yö" : "Night"} {tf.grid_transfer_night_c}</>
-              )} · {fi ? "Vero" : "Tax"} {tf.electricity_tax_c} {unit}
-            </span>
+              {sameTransfer ? upTo(tf.grid_transfer_day_c, fi) : (
+                <>{fi ? "Päivä" : "Day"} {upTo(tf.grid_transfer_day_c, fi)} · {fi ? "Yö" : "Night"} {upTo(tf.grid_transfer_night_c, fi)}</>
+              )} · {fi ? "Vero" : "Tax"} {upTo(tf.electricity_tax_c, fi)} {unit}
+            </span></span>
           </summary>
           <div className="mt-4">{transfer}</div>
         </details>
@@ -599,16 +601,16 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
           <div className="evcc-inset rounded-xl px-3.5 py-2.5 text-xs text-[var(--evcc-muted)] tabular-nums">
             {spotSell ? (
               <>
-                {sampleLabel} · {fi ? "Myynti" : "Export"} {sellBase.toFixed(2)} − {tf.feedin_deduction_c.toFixed(2)} ={" "}
+                {sampleLabel} · {fi ? "Myynti" : "Export"} {num(sellBase, fi, 2)} − {num(tf.feedin_deduction_c, fi, 2)} ={" "}
                 <strong className="text-[var(--evcc-text)]">
-                  {sampleSell.toFixed(2)} {unit}
+                  {cents(sampleSell, fi, 2)}
                 </strong>
               </>
             ) : (
               <>
                 {fi ? "Kiinteä myyntihinta" : "Fixed sell price"}:{" "}
                 <strong className="text-[var(--evcc-text)]">
-                  {sampleSell.toFixed(2)} {unit}
+                  {cents(sampleSell, fi, 2)}
                 </strong>
               </>
             )}

@@ -106,16 +106,22 @@ assert.equal(fallbackIds.solar_power_w, "sensor.lataamo_solar_power");
 const card = new LataamoCard();
 card.setConfig(LataamoCard.getStubConfig());
 card.hass = hassTagged;
-const htmlFi = card.shadowRoot.innerHTML;
+/** Numbers are joined to their units with a no-break space. Tests compare the text with ordinary spaces. */
+const plain = (html) => html.replace(/[\u00a0\u202f]/g, " ");
+const htmlFi = plain(card.shadowRoot.innerHTML);
+// The card writes numbers and names the way the app does.
+assert.doesNotMatch(htmlFi.split("</style>").pop(), /\d\.\d+ (kW|€|snt)|\d%[^;"]|Istunto/);
+assert.match(htmlFi, /Latauskerta/);
+assert.match(htmlFi, /☀ 3,4 kW/);
 assert.match(htmlFi, /Ladataan/);
-assert.match(htmlFi, /11\.0 kW/);
-assert.match(htmlFi, /64%/);
-assert.match(htmlFi, /raja 80%/);
-assert.match(htmlFi, /14\.2 kWh/);
-assert.match(htmlFi, /0\.68 €/);
-assert.match(htmlFi, /4\.8 snt\/kWh/);
-assert.match(htmlFi, /38% osuus/);
-assert.match(htmlFi, /07:00/);
+assert.match(htmlFi, /11,0 kW/);
+assert.match(htmlFi, /64 %/);
+assert.match(htmlFi, /raja 80 %/);
+assert.match(htmlFi, /14,2 kWh/);
+assert.match(htmlFi, /0,68 €/);
+assert.match(htmlFi, /4,8 snt\/kWh/);
+assert.match(htmlFi, /38 % osuus/);
+assert.match(htmlFi, /07\.00/);
 assert.match(htmlFi, /data-mode="smart"[^>]*aria-pressed="true"/);
 
 const primaryModes = html => html.match(/<div class="modes"[^>]*>(.*?)<\/div>/s)?.[1] ?? "";
@@ -130,31 +136,31 @@ weekly["select.autotalli_tila"].attributes.lataamo_plan = {
 const planned = new LataamoCard();
 planned.setConfig({});
 planned.hass = {...hassTagged, states:weekly};
-assert.match(planned.shadowRoot.innerHTML, /90%.*08[.:]15.*07[.:]30.*1,55.*0,72/s);
-assert.doesNotMatch(planned.shadowRoot.innerHTML, /07:00|toggle-plan/);
-assert.match(planned.shadowRoot.innerHTML, /Muutettu lähtö/);
+assert.match(plain(planned.shadowRoot.innerHTML), /90 %.*08[.:]15.*07[.:]30.*1,55.*0,72/s);
+assert.doesNotMatch(plain(planned.shadowRoot.innerHTML), /07:00|toggle-plan/);
+assert.match(plain(planned.shadowRoot.innerHTML), /Muutettu lähtö/);
 for (const [key, state] of [["select.autotalli_tila", "unavailable"], ["binary_sensor.autotalli_plug", "off"],
     ["sensor.autotalli_state", "vehicle_full"], ["sensor.autotalli_power", "0"]]) {
   const blocked = structuredClone(weekly);
   blocked[key].state = state;
   planned.hass = {...hassTagged, states:blocked};
-  assert.doesNotMatch(planned.shadowRoot.innerHTML, /Valmis arviolta/);
+  assert.doesNotMatch(plain(planned.shadowRoot.innerHTML), /Valmis arviolta/);
 }
 weekly["select.autotalli_tila"].attributes.lataamo_plan.on_track = false;
 planned.hass = {...hassTagged, states:weekly};
-assert.doesNotMatch(planned.shadowRoot.innerHTML, /Valmis arviolta/);
+assert.doesNotMatch(plain(planned.shadowRoot.innerHTML), /Valmis arviolta/);
 weekly["select.autotalli_tila"].attributes.lataamo_plan.deadline_warning = true;
 planned.hass = {...hassTagged, states:weekly};
-assert.match(planned.shadowRoot.innerHTML, /Tavoite voi jäädä saavuttamatta/);
-assert.doesNotMatch(planned.shadowRoot.innerHTML, /07[.:]30/);
+assert.match(plain(planned.shadowRoot.innerHTML), /Tavoite voi jäädä saavuttamatta/);
+assert.doesNotMatch(plain(planned.shadowRoot.innerHTML), /07[.:]30/);
 planned._drawerOpen = true;
 planned.hass = {...hassTagged, states:weekly};
-assert.match(planned.shadowRoot.innerHTML, /Kertalähtö.*toggle-plan/s);
+assert.match(plain(planned.shadowRoot.innerHTML), /Kertalähtö.*toggle-plan/s);
 const guestPlan = weekly["select.autotalli_tila"].attributes.lataamo_plan;
 Object.assign(guestPlan, { target_type:"hours", target_value:2.5, guest:true, routine:false, routine_changed:false });
 planned.hass = {...hassTagged, states:weekly};
-assert.match(planned.shadowRoot.innerHTML, /2,5 h/);
-assert.doesNotMatch(planned.shadowRoot.innerHTML, /toggle-plan|data-ctrl="planner_target_value"/);
+assert.match(plain(planned.shadowRoot.innerHTML), /2,5 h/);
+assert.doesNotMatch(plain(planned.shadowRoot.innerHTML), /toggle-plan|data-ctrl="planner_target_value"/);
 
 assert.match(htmlFi, /data-mode="schedule"[^>]*>Ajastus<\/button>/);
 assert.doesNotMatch(htmlFi, /min_pv|Min\+PV/i);
@@ -188,9 +194,9 @@ assert.equal(card.getCardSize(), 3);
 const cardEn = new LataamoCard();
 cardEn.setConfig({ title: "Lataamo" });
 cardEn.hass = hassFallback;
-assert.match(cardEn.shadowRoot.innerHTML, /Standby/);
-assert.match(cardEn.shadowRoot.innerHTML, /12\.5 c\/kWh/);
-assert.match(cardEn.shadowRoot.innerHTML, /Solar/);
+assert.match(plain(cardEn.shadowRoot.innerHTML), /Standby/);
+assert.match(plain(cardEn.shadowRoot.innerHTML), /12\.5 c\/kWh/);
+assert.match(plain(cardEn.shadowRoot.innerHTML), /Solar/);
 
 // A card without a language setting follows its own controller, even on an English dashboard.
 const englishHA = { ...hassTagged, locale: { language: "en-GB" }, states: structuredClone(hassTagged.states) };
@@ -301,7 +307,7 @@ const levelCard = (change = () => {}, config = {}, prepare = () => {}) => {
   el.setConfig(config);
   prepare(el);
   el.hass = { ...hassTagged, states };
-  return el.shadowRoot.innerHTML;
+  return plain(el.shadowRoot.innerHTML);
 };
 const field = /data-ctrl="battery_level_pct"/;
 assert.match(levelCard(), field);
@@ -311,13 +317,13 @@ const enteredLevel = levelCard((states, plan) => {
   states["number.autotalli_level"].state = "47.3";
   plan.battery_source = "entered";
 });
-assert.match(enteredLevel, /≈47%.*width:47\.3%.*syötetyn varauksen/s);
-assert.doesNotMatch(enteredLevel, /raja 80%|class="soc-limit-tick"/);
+assert.match(enteredLevel, /≈47 %.*width:47\.3%.*syötetyn varauksen/s);
+assert.doesNotMatch(enteredLevel, /raja 80 %|class="soc-limit-tick"/);
 const old = (states, plan) => {
   states["sensor.autotalli_soc"].state = states["number.autotalli_level"].state = "62";
   plan.battery_source = "outdated";
 };
-assert.match(levelCard(old), /62%.*raja 80%.*ei ole muuttunut.*Korjaa/s);
+assert.match(levelCard(old), /62 %.*raja 80 %.*ei ole muuttunut.*Korjaa/s);
 assert.doesNotMatch(levelCard(old), field);
 assert.match(levelCard(old, {}, (el) => { el._levelOpen = true; }), field);
 for (const hide of [
@@ -328,4 +334,30 @@ for (const hide of [
 ]) assert.doesNotMatch(levelCard(hide), field);
 assert.doesNotMatch(levelCard(undefined, { compact: true }), field);
 assert.match(levelCard((states) => { delete states["select.autotalli_tila"].attributes.lataamo_plan; }), field);
+
+// English uses its own notation for the same values.
+const english = structuredClone(hassTagged.states);
+english["select.autotalli_tila"].attributes.lataamo_plan = { target_type: "kwh", target_value: 12.5,
+  departure_at: "2026-12-29T06:15:00Z", estimated_cost: 1.56, estimated_savings: 0.4 };
+const cardGb = new LataamoCard();
+cardGb.setConfig({ language: "en" });
+cardGb.hass = { ...hassTagged, states: english };
+const htmlEn = plain(cardGb.shadowRoot.innerHTML);
+for (const text of ["64%", "limit 80%", "14.2 kWh", "€0.68", "4.8 c/kWh", "38% share", "12.5 kWh", "€1.56", "€0.40"]) assert(htmlEn.includes(text), text);
+
+// The ready-made car name is shown in Finnish, but Home Assistant still gets the original option.
+const renamed = structuredClone(hassTagged.states);
+renamed["select.autotalli_auto"] = { state: "My EV", attributes: { lataamo_key: "active_vehicle", options: ["My EV", "My EV 2"] } };
+const carCard = (language, state = "My EV") => {
+  const el = new LataamoCard();
+  el.setConfig({ language });
+  el._drawerOpen = true;
+  renamed["select.autotalli_auto"].state = state;
+  el.hass = { ...hassTagged, states: renamed };
+  return el.shadowRoot.innerHTML;
+};
+assert.match(carCard("fi"), /vehicle-pill">Oma auto<.*<option value="My EV" selected>Oma auto<.*<option value="My EV 2" >My EV 2</s);
+assert.match(carCard("fi"), /type="time" value="07:00"/); // The browser's own field needs a colon.
+assert.match(carCard("fi", "My EV 2"), /vehicle-pill">My EV 2</);
+assert.match(carCard("en"), /vehicle-pill">My EV</);
 console.log("lataamo-card tests OK");

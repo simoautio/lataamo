@@ -1,12 +1,13 @@
 import { useEffect, useState } from "react";
 import { CalendarClock, Gauge, Leaf, Save, Trash2, Zap } from "lucide-react";
 import { api } from "../../api/client";
-import { formatDuration, formatTime } from "../../i18n/formatReason";
+import { formatTime, formatDayTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { PlanProgress } from "../PlanProgress";
 import { SessionCharts, SessionEvents } from "../SessionCharts";
 import { ModalShell } from "./ModalShell";
 import type { SessionHistoryData, SessionSample, SessionSummary, VehicleProfile } from "../../types/api";
+import { cents, duration, kwh, money, num, percent, signedMoney, shownName } from "../../i18n/format";
 
 export function SessionDetailModal({
   canEdit,
@@ -86,18 +87,12 @@ export function SessionDetailModal({
   };
 
   const inputCls =
-    "evcc-inset w-full rounded-xl px-3 py-2 text-xs focus:border-emerald-500 focus:outline-none";
+    "evcc-inset min-h-11 w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
 
   return (
     <ModalShell
-      title={`${fi ? "Latausistunto" : "Charging Session"} #${session.id}`}
-      subtitle={`${formatTime(session.started_at, locale, timeZone, {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-        hour: "2-digit",
-        minute: "2-digit",
-      })}${
+      title={`${fi ? "Latauskerta" : "Charging session"} #${session.id}`}
+      subtitle={`${formatDayTime(session.started_at, locale, timeZone, { year: "numeric" })}${
         session.ended_at
           ? ` → ${formatTime(session.ended_at, locale, timeZone, {
               hour: "2-digit",
@@ -115,9 +110,9 @@ export function SessionDetailModal({
               <Zap className="h-3 w-3 text-sky-400" />
               {fi ? "Energia" : "Energy"}
             </div>
-            <div className="mt-1 text-base font-bold">{session.total_kwh.toFixed(2)} kWh</div>
+            <div className="mt-1 text-base font-bold">{kwh(session.total_kwh, fi, 2)}</div>
             <div className="text-caption text-[var(--evcc-muted)]">
-              {session.solar_kwh.toFixed(1)} ☀ / {session.grid_kwh.toFixed(1)}{" "}
+              {num(session.solar_kwh, fi)} ☀ / {num(session.grid_kwh, fi)}{" "}
               {fi ? "verkko" : "grid"}
             </div>
           </div>
@@ -128,10 +123,10 @@ export function SessionDetailModal({
               {fi ? "Aurinko-osuus" : "Solar Share"}
             </div>
             <div className="mt-1 text-base font-bold text-emerald-500">
-              {session.solar_share_pct.toFixed(0)}%
+              {percent(session.solar_share_pct, fi)}
             </div>
             <div className="text-caption text-[var(--evcc-muted)]">
-              {session.avg_price_c_kwh.toFixed(1)} {fi ? "snt/kWh" : "c/kWh"}
+              {cents(session.avg_price_c_kwh, fi)}
             </div>
           </div>
 
@@ -140,12 +135,10 @@ export function SessionDetailModal({
               <CalendarClock className="h-3 w-3 text-amber-400" />
               {fi ? "Kesto" : "Duration"}
             </div>
-            <div className="mt-1 text-base font-bold">{formatDuration(durationS)}</div>
+            <div className="mt-1 text-base font-bold">{duration(durationS)}</div>
             <div className="text-caption text-[var(--evcc-muted)]">
               {session.start_soc_pct !== null || session.end_soc_pct !== null
-                ? `${session.start_soc_pct !== null ? Math.round(session.start_soc_pct) : "—"}% → ${
-                    session.end_soc_pct !== null ? Math.round(session.end_soc_pct) : "—"
-                  }%`
+                ? `${num(session.start_soc_pct, fi, 0)} → ${percent(session.end_soc_pct, fi)}`
                 : session.driver}
             </div>
           </div>
@@ -154,9 +147,9 @@ export function SessionDetailModal({
             <div className="text-caption text-emerald-700 dark:text-emerald-300">
               {fi ? "Hinta / Säästö" : "Cost / Saved"}
             </div>
-            <div className="mt-1 text-base font-bold">€{session.total_cost.toFixed(2)}</div>
+            <div className="mt-1 text-base font-bold">{money(session.total_cost, fi)}</div>
             <div className="text-caption font-semibold text-emerald-600 dark:text-emerald-400">
-              {session.estimated_savings >= 0 ? "+" : ""}€{session.estimated_savings.toFixed(2)}
+              {signedMoney(session.estimated_savings, fi)}
             </div>
           </div>
         </div>
@@ -165,11 +158,11 @@ export function SessionDetailModal({
           <div className="evcc-inset space-y-1 rounded-xl p-3.5 text-xs tabular-nums">
             <div className="flex flex-wrap justify-between gap-1">
               <span>{fi ? "Alkuperäinen arvio verkko-ostoista" : "Initial grid estimate"}</span>
-              <strong>€{session.planned_grid_cost.toFixed(2)} · {session.planned_kwh.toFixed(2)} kWh</strong>
+              <strong>{money(session.planned_grid_cost, fi)} · {kwh(session.planned_kwh, fi, 2)}</strong>
             </div>
             <div className="flex flex-wrap justify-between gap-1">
               <span>{fi ? "Toteutuneet verkko-ostot" : "Recorded grid cost"}</span>
-              <strong>€{session.total_cost.toFixed(2)} · {session.total_kwh.toFixed(2)} kWh</strong>
+              <strong>{money(session.total_cost, fi)} · {kwh(session.total_kwh, fi, 2)}</strong>
             </div>
             <p className="text-[var(--evcc-muted)]">
               {fi
@@ -181,7 +174,7 @@ export function SessionDetailModal({
 
         {!history && failed ? (
           <p role="alert" className="evcc-inset rounded-xl p-3.5 text-xs text-rose-500">
-            {fi ? "Latauksen historian haku epäonnistui. Avaa istunto uudelleen." : "Could not load the charge history. Open the session again."}
+            {fi ? "Latauksen historian haku epäonnistui. Avaa latauskerta uudelleen." : "Could not load the charge history. Open the session again."}
           </p>
         ) : !history ? (
           <div className="evcc-inset rounded-xl py-6 text-center text-xs text-[var(--evcc-muted)]">…</div>
@@ -207,7 +200,7 @@ export function SessionDetailModal({
             >
               {vehicles.map((v) => (
                 <option key={v.id} value={v.id}>
-                  {v.name}
+                  {shownName(v.name, fi)}
                 </option>
               ))}
             </select>
@@ -269,7 +262,7 @@ export function SessionDetailModal({
                   className="inline-flex items-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 px-3 py-2 text-xs font-medium text-rose-600 transition hover:bg-rose-500/15 dark:text-rose-300"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
-                  {fi ? "Poista istunto" : "Delete session"}
+                  {fi ? "Poista latauskerta" : "Delete session"}
                 </button>
               ))}
           </div>

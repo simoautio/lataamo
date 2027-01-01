@@ -1,7 +1,6 @@
 import { useState } from "react";
-import { ChevronDown } from "lucide-react";
-import { formatDuration } from "../i18n/formatReason";
 import type { PowerEstimate, PricesResponse } from "../types/api";
+import { clock, duration, kw, percent } from "../i18n/format";
 
 export function PowerPrediction({ estimate, fi }: { estimate: PowerEstimate | null; fi: boolean }) {
   if (!estimate) return null;
@@ -9,25 +8,24 @@ export function PowerPrediction({ estimate, fi }: { estimate: PowerEstimate | nu
   return (
     <section className="evcc-inset space-y-2 rounded-xl p-3 text-xs tabular-nums">
       <details className="group">
-        <summary className="flex min-h-8 cursor-pointer list-none items-center gap-2 font-semibold [&::-webkit-details-marker]:hidden">
+        <summary className="disclosure min-h-8 font-semibold">
           <span className="flex flex-1 flex-wrap items-baseline justify-between gap-1">
-            <span>{fi ? "Teho varaustason mukaan" : "Power by battery level"}</span>
+            <span>{fi ? "Teho akun varauksen mukaan" : "Power by battery level"}</span>
             {minutes != null && (
               <span className="text-emerald-700 dark:text-emerald-300">
-                ~{formatDuration(minutes * 60)} → {estimate.target_soc_pct}%
+                ~{duration(minutes * 60)} → {percent(estimate.target_soc_pct, fi)}
               </span>
             )}
           </span>
-          <ChevronDown className="size-4 shrink-0 transition group-open:rotate-180" />
         </summary>
         <dl className="my-2 grid grid-cols-3 gap-1 text-center">
           {estimate.bands.map((band) => (
             <div key={band.start_pct} className="rounded-lg bg-slate-400/10 px-1 py-2">
               <dt className="text-[var(--evcc-muted)]">
-                {band.start_pct}–{band.end_pct === 100 ? 100 : band.end_pct - 1}%
+                {band.start_pct}–{percent(band.end_pct === 100 ? 100 : band.end_pct - 1, fi)}
               </dt>
               <dd className="my-1 font-semibold">
-                {band.power_kw == null ? "—" : `${band.power_kw.toFixed(1)} kW`}
+                {kw(band.power_kw, fi)}
               </dd>
               <dd className="text-caption text-[var(--evcc-muted)]">
                 {band.samples}{band.power_kw == null ? "/4" : ""} {fi ? "mitt." : "samples"}
@@ -37,7 +35,7 @@ export function PowerPrediction({ estimate, fi }: { estimate: PowerEstimate | nu
         </dl>
         <p className="leading-relaxed text-[var(--evcc-muted)]">
           {fi
-            ? "Mediaaniteho, kun laturi tarjoaa suurimman sallitun virran. Arvio vaatii neljä mittausta 28 päivän ajalta kullakin varaustasoalueella."
+            ? "Mediaaniteho, kun laturi tarjoaa suurimman sallitun virran. Arvio vaatii neljä mittausta 28 päivän ajalta kullakin varausalueella."
             : "Median power when the charger offered the full current limit. Each range needs four samples in 28 days."}
         </p>
       </details>
@@ -98,7 +96,7 @@ export function SolarAccuracy({ reports, fi }: { reports: PricesResponse["solar_
             {report.samples} {fi ? "mittausta" : "samples"} · {report.days} {fi ? "pv" : "days"} · {fi ? "viimeiset 28 päivää" : "last 28 days"}
           </p>
           <details>
-            <summary className="cursor-pointer py-1 font-medium">{fi ? "Tunneittain" : "By local hour"}</summary>
+            <summary className="disclosure min-h-8 font-medium">{fi ? "Tunneittain" : "By local hour"}</summary>
             <table className="mt-1 w-full text-right">
               <thead className="text-caption text-[var(--evcc-muted)]">
                 <tr>
@@ -111,7 +109,7 @@ export function SolarAccuracy({ reports, fi }: { reports: PricesResponse["solar_
               <tbody>
                 {report.hours.map((row) => (
                   <tr key={row.hour} className="border-t border-[var(--evcc-border)]">
-                    <th scope="row" className="py-2 text-left font-medium">{String(row.hour).padStart(2, "0")}:00</th>
+                    <th scope="row" className="py-2 text-left font-medium">{clock(String(row.hour).padStart(2, "0") + ":00", fi)}</th>
                     <td>{row.samples}</td>
                     <td>{row.mae_w} W</td>
                     <td>{(row.bias_w ?? 0) > 0 ? "+" : ""}{row.bias_w} W</td>

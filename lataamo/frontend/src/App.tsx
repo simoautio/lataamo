@@ -203,25 +203,25 @@ export default function App() {
   const ThemeIcon = theme === "system" ? MonitorCog : theme === "dark" ? Moon : Sun;
   const themeNames = { system: t.settings.themeSystem, light: t.settings.themeLight, dark: t.settings.themeDark };
   const shortcuts = [
-    { id: "events", label: fi ? "Tapahtumat ja ilmoitukset" : "Activity & Alerts", icon: Bell },
-    { id: "energy", label: fi ? "Energiavirta" : "Energy flow", icon: Zap },
+    { id: "events", label: fi ? "Tapahtumat" : "Activity", icon: Bell },
+    { id: "energy", label: fi ? "Energia" : "Energy", icon: Zap },
     { id: "forecast", label: fi ? "Ennuste" : "Forecast", icon: TrendingUp },
   ] as const;
-  const viewLabel = fi ? "Kojelaudan näkymä" : "Dashboard view";
+  const viewLabel = fi ? "Näkymä" : "View";
   const themeLabel = fi ? "Teema tässä selaimessa" : "Theme in this browser";
-  const toolClass = "evcc-inset relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium hover:border-emerald-500/45 md:min-h-0 md:p-2 md:text-[var(--evcc-muted)]";
+  const toolClass = "evcc-inset relative flex min-h-11 items-center gap-3 rounded-xl px-3 text-sm font-medium hover:border-emerald-500/45 bar:min-h-9 bar:gap-1.5 bar:px-2.5 bar:text-xs bar:text-[var(--evcc-muted)]";
   const actions = (
     <>
       {!wsConnected && (
         <span title={t.app.wsReconnectingTitle} className="flex items-center gap-2 text-xs text-amber-700 dark:text-amber-300">
           <WifiOff className="size-4" />
-          <span className="md:sr-only">{t.app.wsReconnectingTitle}</span>
+          <span className="bar:sr-only">{t.app.wsReconnectingTitle}</span>
         </span>
       )}
       {snapshot && shortcuts.filter(s => admin || s.id !== "events").map(({ id, label, icon: Icon }) => (
         <button key={id} type="button" onClick={() => setModal(id)} title={label} className={toolClass}>
           <Icon className="size-4" />
-          <span className="md:sr-only">{label}</span>
+          <span>{label}</span>
           {id === "events" && hasAlerts && (
             <span className={`absolute top-1.5 right-1.5 size-2 rounded-full ${alertDot}`} />
           )}
@@ -229,13 +229,13 @@ export default function App() {
       ))}
       <button type="button" className={toolClass} title={viewLabel} aria-haspopup="dialog" onClick={() => setModal("view")}>
         <LayoutDashboard className="size-4" />
-        <span className="md:sr-only">{viewLabel}</span>
+        <span>{viewLabel}</span>
       </button>
       <label title={themeLabel + " · " + themeNames[theme]}
         className={toolClass + " focus-within:ring-2 focus-within:ring-emerald-500"}>
         <ThemeIcon aria-hidden="true" className="size-4" />
-        <span className="md:hidden">{fi ? "Teema" : "Theme"}</span>
-        <span className="ml-auto text-[var(--evcc-muted)] md:hidden">{themeNames[theme]}</span>
+        <span>{fi ? "Teema" : "Theme"}</span>
+        <span className="ml-auto text-[var(--evcc-muted)] bar:hidden">{themeNames[theme]}</span>
         <select aria-label={themeLabel} value={theme} disabled={!settings}
           onChange={event => chooseTheme(event.target.value as ThemeMode)}
           className="absolute inset-0 size-full cursor-pointer opacity-0">
@@ -253,7 +253,7 @@ export default function App() {
             type="button"
             aria-pressed={lang === code}
             onClick={() => switchLang(code)}
-            className={`min-h-10 flex-1 rounded-lg px-2 py-1 uppercase transition md:min-h-0 ${
+            className={`min-h-10 flex-1 rounded-lg px-2 py-1 uppercase transition bar:min-h-8 ${
               lang === code
                 ? "bg-[var(--evcc-surface)] text-emerald-700 shadow-xs ring-1 ring-[var(--evcc-border)] dark:text-emerald-400"
                 : "text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
@@ -329,17 +329,16 @@ export default function App() {
                       active ? "text-[var(--ui-accent)]" : "opacity-75"
                     }`}
                   />
-                  {item.id === "dashboard" && <span aria-hidden="true" className="sm:hidden">{fi ? "Koti" : "Home"}</span>}
-                  <span className={item.id === "dashboard" ? "max-sm:sr-only" : ""}>{item.label}</span>
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
 
-          <div className="hidden shrink-0 items-center gap-1.5 md:flex">{actions}</div>
+          <div className="hidden shrink-0 items-center gap-1.5 bar:flex">{actions}</div>
           <button
             type="button"
-            className="evcc-inset relative grid size-10 shrink-0 place-items-center rounded-xl md:hidden"
+            className="evcc-inset relative grid size-10 shrink-0 place-items-center rounded-xl bar:hidden"
             aria-label={moreLabel}
             aria-haspopup="dialog"
             onClick={() => setModal("more")}
@@ -386,8 +385,8 @@ export default function App() {
                 <Eye className="size-4 shrink-0 text-amber-500" />
                 <span>
                   {lang === "fi"
-                    ? "Varjotila · Lataamo ei ohjaa laitteita"
-                    : "Shadow mode · All control decisions are simulated"}
+                    ? "Vain seuranta · Lataamo ei ohjaa laitteita"
+                    : "Monitoring only · Lataamo does not control any devices"}
                 </span>
               </div>
             )}

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { PriceCertainty } from "./PlanCostSummary";
 import { PlanProgress } from "./PlanProgress";
-import { CalendarClock, ChevronDown, CircleCheck, Pencil } from "lucide-react";
+import { CalendarClock, CircleCheck, Pencil } from "lucide-react";
 import { BatteryLevelInput } from "./BatteryLevelInput";
 import { formatTime, formatVehicleSoc } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
@@ -9,6 +9,7 @@ import type { LiveSnapshot } from "../types/api";
 import { ChargingTimeline, PlanNotices } from "./ChargingTimeline";
 import { EfficiencyNote, strategyLabels } from "./StrategyComparison";
 import { ScheduleTiming } from "./ScheduleTiming";
+import { cents, duration, kwh, kwhUpTo, money, percent, upTo } from "../i18n/format";
 
 export function PlanPanel({
   snapshot,
@@ -56,8 +57,8 @@ export function PlanPanel({
     : "—";
   const soc = formatVehicleSoc(snapshot.telemetry, locale);
   const target = plan.target_type === "soc"
-    ? `${soc ? soc + " → " : ""}${plan.target_value}%`
-    : `${plan.target_value} ${plan.target_type === "hours" ? "h" : "kWh"}`;
+    ? `${soc ? soc + " → " : ""}${percent(plan.target_value, fi)}`
+    : plan.target_type === "hours" ? `${upTo(plan.target_value, fi)}\u00a0h` : kwhUpTo(plan.target_value, fi);
   const total = plan.grid_kwh + plan.expected_solar_kwh;
   const level = snapshot.telemetry?.vehicle_soc_estimated_pct ?? snapshot.telemetry?.vehicle_soc_pct;
   const carLimit = snapshot.telemetry?.vehicle_target_soc_pct;
@@ -115,7 +116,7 @@ export function PlanPanel({
       {plan.routine_changed && <p>{fi ? "Vain tätä lähtöä on muutettu. Viikkorutiini jatkuu normaalisti." : "This departure was changed. The weekly routine resumes afterwards."}</p>}
       <PlanNotices plan={plan} smart={smart} shadow={snapshot.shadow_mode} />
       {limitConflict && <p className="font-medium text-amber-700 dark:text-amber-300">
-        {fi ? `Auton latausraja on ${carLimit} %. Tarkista raja autosta.` : `The car's charge limit is ${carLimit}%. Check the limit in the car.`}
+        {fi ? `Auton latausraja on ${percent(carLimit, fi)}. Tarkista raja autosta.` : `The car's charge limit is ${percent(carLimit, fi)}. Check the limit in the car.`}
       </p>}
       {snapshot.power_estimate?.schedule_risk && !plan.deadline_warning && <p className="text-amber-700 dark:text-amber-300">
         {fi ? "Aiemmissa latauksissa auto on tarvinnut enemmän aikaa." : "Past charges suggest the car may need more time."}
@@ -139,11 +140,11 @@ export function PlanPanel({
         <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
           <button type="button" className="underline decoration-dotted underline-offset-4"
             aria-expanded={detailsOpen} onClick={() => setDetailsOpen(!detailsOpen)}>
-            {fi ? "Hinta-arvio" : "Est. cost"} <strong className="text-base">€{plan.estimated_cost.toFixed(2)}</strong>
+            {fi ? "Hinta-arvio" : "Est. cost"} <strong className="text-base">{money(plan.estimated_cost, fi)}</strong>
           </button>
           {plan.estimated_savings > 0.005 && (
             <span className="font-medium text-emerald-700 dark:text-emerald-300">
-              {fi ? "Säästöarvio" : "Save vs. charging now"} <strong>€{plan.estimated_savings.toFixed(2)}</strong>
+              {fi ? "Säästöarvio" : "Save vs. charging now"} <strong>{money(plan.estimated_savings, fi)}</strong>
             </span>
           )}
           <PriceCertainty plan={plan} fi={fi} />
@@ -156,33 +157,32 @@ export function PlanPanel({
       )}
       {total > 0 && (
         <details open={detailsOpen} onToggle={e => setDetailsOpen(e.currentTarget.open)} className="group border-t border-[var(--evcc-border)]">
-          <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 pt-2 font-semibold [&::-webkit-details-marker]:hidden">
+          <summary className="disclosure pt-1 font-semibold">
             {fi ? "Suunnitelman tiedot" : "Plan details"}
-            <ChevronDown className="size-4 transition group-open:rotate-180" />
           </summary>
           <div className="space-y-3 pt-2">
             <div className="flex flex-wrap gap-x-4 gap-y-1 text-[var(--evcc-muted)]">
               <strong>{strategyLabels(fi)[plan.strategy]}</strong>
-              <span>{fi ? "Verkosta" : "From grid"} {plan.grid_kwh.toFixed(1)} kWh</span>
-              <span>{fi ? "Auringosta" : "Solar"} {plan.expected_solar_kwh.toFixed(1)} kWh</span>
-              <span>{fi ? "Keskihinta" : "Avg. price"} {(plan.estimated_cost * 100 / total).toFixed(1)} {fi ? "snt" : "c"}/kWh</span>
+              <span>{fi ? "Verkosta" : "From grid"} {kwh(plan.grid_kwh, fi)}</span>
+              <span>{fi ? "Auringosta" : "Solar"} {kwh(plan.expected_solar_kwh, fi)}</span>
+              <span>{fi ? "Keskihinta" : "Avg. price"} {cents(plan.estimated_cost * 100 / total, fi)}</span>
             </div>
             <p>{explanation} {smart && plugged && !plan.is_current_slot_planned && plan.next_planned_start &&
               plan.estimated_savings > 0.005 && !plan.deadline_warning && (
-                fi ? `Odottamalla säästät arviolta ${plan.estimated_savings.toFixed(2)} € verrattuna heti lataamiseen.`
-                  : `Waiting saves an estimated €${plan.estimated_savings.toFixed(2)} compared with charging now.`
+                fi ? `Odottamalla säästät arviolta ${money(plan.estimated_savings, fi)} verrattuna heti lataamiseen.`
+                  : `Waiting saves an estimated ${money(plan.estimated_savings, fi)} compared with charging now.`
               )}</p>
             {snapshot.current_price && plan.next_three_hours_c_kwh != null && (
-              <p>{fi ? "Ostohinta nyt" : "Buy price now"} {snapshot.current_price.total_price_c_kwh.toFixed(2)}
-                {" · "}{fi ? "Seuraavat 12 varttia keskimäärin" : "Next 12 quarters on average"} {plan.next_three_hours_c_kwh.toFixed(2)} {fi ? "snt" : "c"}/kWh</p>
+              <p>{fi ? "Ostohinta nyt" : "Buy price now"} {cents(snapshot.current_price.total_price_c_kwh, fi)}
+                {" · "}{fi ? "Seuraavat 12 varttia keskimäärin" : "Next 12 quarters on average"} {cents(plan.next_three_hours_c_kwh, fi)}</p>
             )}
             {slack != null && !plan.deadline_warning && (
               <p>{fi ? "Viimeinen aloitus täydellä teholla" : "Latest start at full power"} {time(plan.latest_start)}
-                {" · "}{fi ? "Pelivaraa" : "Time to spare"} {Math.floor(slack / 60)} h {slack % 60} min</p>
+                {" · "}{fi ? "Pelivaraa" : "Time to spare"} {duration(slack * 60)}</p>
             )}
-            <p>{fi ? "Verkkosähkö" : "Grid energy"} €{plan.estimated_grid_cost.toFixed(2)}
-              {plan.expected_solar_kwh > 0 && <> · {fi ? "Menetetty myyntitulo" : "Foregone export"} €{(plan.estimated_cost - plan.estimated_grid_cost).toFixed(2)}</>}
-              {" · "}{fi ? "Heti ladattuna" : "Immediate charge"} €{(plan.estimated_cost + plan.estimated_savings).toFixed(2)}</p>
+            <p>{fi ? "Verkkosähkö" : "Grid energy"} {money(plan.estimated_grid_cost, fi)}
+              {plan.expected_solar_kwh > 0 && <> · {fi ? "Menetetty myyntitulo" : "Foregone export"} {money(plan.estimated_cost - plan.estimated_grid_cost, fi)}</>}
+              {" · "}{fi ? "Heti ladattuna" : "Immediate charge"} {money(plan.estimated_cost + plan.estimated_savings, fi)}</p>
             {detailsOpen && snapshot.active_session && (
               <PlanProgress session={snapshot.active_session} timeZone={timeZone} now={snapshot.timestamp} />
             )}

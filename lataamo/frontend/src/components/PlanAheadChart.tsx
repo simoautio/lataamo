@@ -3,6 +3,7 @@ import { BatteryCharging, Home, Maximize2, Minimize2, Sun, Zap } from "lucide-re
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { ChargePlan, PriceSlot, PricesResponse } from "../types/api";
+import { cent, coord, kw, kwh, num, percent, upTo } from "../i18n/format";
 
 const QUARTER_MS = 900_000;
 const HOUR_MS = 3_600_000;
@@ -40,7 +41,7 @@ export function PriceBreakdown({ prices, slot, fi }: {
   const margin = effect ? effect.fixed - effect.average
     : prices.price_source === "fixed" ? 0 : tariff.supplier_margin_c;
   const transfer = slot.fees - tariff.electricity_tax_c - margin;
-  const signed = (value: number) => (value < 0 ? "−" : "+") + Math.abs(value).toFixed(2);
+  const signed = (value: number) => (value < 0 ? "" : "+") + num(value, fi, 2);
   const energy: [string, number | string][] = effect ? [
     [fi ? "Kiinteä hinta" : "Fixed price", effect.fixed],
     [fi ? "Pörssihinta" : "Spot price", signed(slot.spot)],
@@ -70,7 +71,7 @@ export function PriceBreakdown({ prices, slot, fi }: {
     {[buy, sell].map((rows, i) => <dl key={i} className="space-y-1">
       {rows.map(([name, value], j) => (
         <div key={name} className={`flex justify-between gap-2 ${j === rows.length - 1 ? "font-bold" : ""}`}>
-          <dt>{name}</dt><dd>{typeof value === "number" ? value.toFixed(2) : value}</dd>
+          <dt>{name}</dt><dd>{typeof value === "number" ? num(value, fi, 2) : value}</dd>
         </div>
       ))}
     </dl>)}
@@ -227,7 +228,7 @@ function polylinePath(points: Array<{ x: number; y: number } | null>): string {
       penDown = false;
       continue;
     }
-    d += `${penDown ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`;
+    d += `${penDown ? "L" : "M"}${coord(p.x)},${coord(p.y)}`;
     penDown = true;
   }
   return d;
@@ -237,8 +238,8 @@ function areaPath(points: Array<{ x: number; y: number }>, baselineY: number): s
   if (!points.length) return "";
   const first = points[0];
   const last = points[points.length - 1];
-  const line = points.map((p, i) => `${i === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join("");
-  return `${line}L${last.x.toFixed(1)},${baselineY.toFixed(1)}L${first.x.toFixed(1)},${baselineY.toFixed(1)}Z`;
+  const line = points.map((p, i) => `${i === 0 ? "M" : "L"}${coord(p.x)},${coord(p.y)}`).join("");
+  return `${line}L${coord(last.x)},${coord(baselineY)}L${coord(first.x)},${coord(baselineY)}Z`;
 }
 
 export interface PlanAheadChartProps {
@@ -319,6 +320,7 @@ export function PlanAheadChart({
     : null;
   const firstEstimate = prices.slots.findIndex(slot => slot.known === false);
   const hasEstimates = firstEstimate !== -1;
+  const showsEstimates = bars.some((bar) => !bar.known);
   const hasGaps = hasEstimates && firstEstimate < allKnownSlots.length;
   const flat =
     prices.price_source !== "fixed" &&
@@ -493,7 +495,7 @@ export function PlanAheadChart({
     notice = fi
       ? "Kaikki tunnetut hinnat ovat samat. Hintalähde ei ehkä anna tuntikohtaisia hintoja. Tarkista hintalähde asetuksista."
       : "All known prices are identical. The price source may not provide hourly prices. Check the price source in Settings.";
-  } else if (hasEstimates && lastKnownEnd !== null) {
+  } else if (showsEstimates && lastKnownEnd !== null) {
     notice = fi
       ? `Hinnat tiedossa ${dayTime(lastKnownEnd)} asti. Viivoitetut hinnat ovat arvioita.`
       : `Prices are known until ${dayTime(lastKnownEnd)}. After that the price is an estimate.`;
@@ -609,7 +611,7 @@ export function PlanAheadChart({
             <button type="button" disabled={!prices.tariff || !shown.known}
               aria-expanded={showFees && shown.known} onClick={() => setShowFees(v => !v)}
               className="rounded text-left enabled:cursor-pointer enabled:underline enabled:decoration-dotted enabled:underline-offset-4">
-              <strong className="text-base font-semibold">{shown.total.toFixed(1)}</strong>{" "}
+              <strong className="text-base font-semibold">{num(shown.total, fi)}</strong>{" "}
               {unit} {prices.tariff && shown.known && (fi ? "· Erittely" : "· Breakdown")}
             </button>
             {!shown.known && <span className="ml-1 text-[var(--evcc-muted)]">≈</span>}
@@ -621,13 +623,13 @@ export function PlanAheadChart({
                   {" "}
                   · {prices.price_source === "fixed" || shown.average != null
                     ? (fi ? "energia" : "energy") : (fi ? "pörssi" : "spot")}{" "}
-                  {(shown.spot + shownEffect).toFixed(1)} + {(shown.fees - shownEffect).toFixed(1)}
+                  {num(shown.spot + shownEffect, fi)} + {num(shown.fees - shownEffect, fi)}
                 </>
               )}
               {hasFeedin && shown.feedin !== null && (
                 <>
                   {" "}
-                  · {fi ? "myynti" : "sell"} {shown.feedin.toFixed(1)}
+                  · {fi ? "myynti" : "sell"} {num(shown.feedin, fi)}
                 </>
               )}
             </span>
@@ -636,10 +638,10 @@ export function PlanAheadChart({
           {shown.plannedKw >= 0.05 && (
             <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
               <Zap className="size-3" />
-              {shown.plannedKw.toFixed(1)} kW
+              {kw(shown.plannedKw, fi)}
               {shown.plannedSolarKw >= 0.1 && (
                 <span className="font-normal text-lime-700 dark:text-lime-300">
-                  ({fi ? "aur." : "sun"} {shown.plannedSolarKw.toFixed(1)})
+                  ({fi ? "aur." : "sun"} {num(shown.plannedSolarKw, fi)})
                 </span>
               )}
             </span>
@@ -648,27 +650,27 @@ export function PlanAheadChart({
           {hasSolar && shown.solarKw >= 0.05 && (
             <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
               <Sun className="size-3" />
-              {shown.solarKw.toFixed(1)} kW
+              {kw(shown.solarKw, fi)}
             </span>
           )}
 
           {hasDynamicHouse && shown.houseKw !== null && (
             <span className="inline-flex items-center gap-1 text-[var(--evcc-muted)]">
               <Home className="size-3" />
-              {shown.houseKw.toFixed(1)} kW
+              {kw(shown.houseKw, fi)}
             </span>
           )}
 
           {hasAnySoc && shown.vehicleSoc !== null && (
             <span className="inline-flex items-center gap-1 font-semibold text-sky-600 dark:text-sky-400">
               <BatteryCharging className="size-3.5" />
-              {Math.round(shown.vehicleSoc)}%
+              {percent(shown.vehicleSoc, fi)}
             </span>
           )}
 
           {hasAnySoc && shown.batterySoc !== null && (
             <span className="inline-flex items-center gap-1 font-medium text-violet-600 dark:text-violet-400">
-              {fi ? "Akku" : "Bat"} {Math.round(shown.batterySoc)}%
+              {fi ? "Akku" : "Bat"} {percent(shown.batterySoc, fi)}
             </span>
           )}
         </div>
@@ -678,29 +680,29 @@ export function PlanAheadChart({
             <span>
               {fi ? "Halvin" : "Cheapest"}{" "}
               <strong className="text-emerald-700 dark:text-emerald-400">
-                {cheapest.total.toFixed(1)}
+                {num(cheapest.total, fi)}
               </strong>{" "}
               {dayTime(cheapest.start)} · {fi ? "Kallein" : "Highest"}{" "}
-              <strong className="text-[var(--evcc-text)]">{priciest.total.toFixed(1)}</strong>
+              <strong className="text-[var(--evcc-text)]">{num(priciest.total, fi)}</strong>
             </span>
           )}
           {plannedHorizonKwh >= 0.1 && (
             <span>
               {fi ? "Lataus" : "Plan"}{" "}
               <strong className="text-emerald-700 dark:text-emerald-400">
-                {plannedHorizonKwh.toFixed(1)} kWh
+                {kwh(plannedHorizonKwh, fi)}
               </strong>
               {plannedSolarHorizonKwh >= 0.1 && (
                 <span className="ml-1 text-amber-600 dark:text-amber-400">
-                  ({plannedSolarHorizonKwh.toFixed(1)} ☀)
+                  ({num(plannedSolarHorizonKwh, fi)} ☀)
                 </span>
               )}
             </span>
           )}
           {!embedded && hasSolarTotals && (
             <span>
-              ☀ {prices.today_solar_kwh.toFixed(1)}
-              {prices.tomorrow_solar_kwh > 0 ? ` / ${prices.tomorrow_solar_kwh.toFixed(1)}` : ""} kWh
+              ☀ {num(prices.today_solar_kwh, fi)}
+              {prices.tomorrow_solar_kwh > 0 ? ` / ${num(prices.tomorrow_solar_kwh, fi)}` : ""} kWh
             </span>
           )}
         </div>
@@ -717,8 +719,8 @@ export function PlanAheadChart({
                 className="absolute right-0 -translate-y-1/2"
                 style={{ top: `${100 - ((tick - bottom) / span) * 100}%` }}
               >
-                {tick.toFixed(0)}
-                {tick === top && <span className="block font-sans text-[11px]">{fi ? "snt" : "c"}</span>}
+                {num(tick, fi, 0)}
+                {tick === top && <span className="block font-sans text-[11px]">{cent(fi)}</span>}
               </span>
             ))}
           </div>
@@ -731,7 +733,7 @@ export function PlanAheadChart({
             aria-valuemin={0}
             aria-valuemax={bars.length - 1}
             aria-valuenow={index}
-            aria-valuetext={`${dayTime(shown.start)}, ${shown.total.toFixed(1)} ${unit}`}
+            aria-valuetext={`${dayTime(shown.start)}, ${num(shown.total, fi)} ${unit}`}
             onKeyDown={(e) => {
               const targets: Record<string, number> = {
                 ArrowLeft: index - 1, ArrowDown: index - 1, ArrowRight: index + 1,
@@ -787,7 +789,7 @@ export function PlanAheadChart({
                     key={bar.start}
                     type="button"
                     data-bar="true"
-                    aria-label={`${dayTime(bar.start)} ${bar.total.toFixed(1)} ${unit}${bar.known ? "" : fi ? " (arvio)" : " (estimate)"}`}
+                    aria-label={`${dayTime(bar.start)} ${num(bar.total, fi)} ${unit}${bar.known ? "" : fi ? " (arvio)" : " (estimate)"}`}
                     onMouseEnter={() => setPicked(k)}
                     onFocus={() => setPicked(k)}
                     onClick={() => setPicked(k)}
@@ -825,7 +827,7 @@ export function PlanAheadChart({
                   }`}
                 >
                   {shortTime(departureMs!)}
-                  {effectiveTargetSoc ? ` · ${Math.round(effectiveTargetSoc)}%` : ""}
+                  {effectiveTargetSoc ? ` · ${percent(effectiveTargetSoc, fi)}` : ""}
                 </span>
               </div>
             )}
@@ -839,15 +841,17 @@ export function PlanAheadChart({
             <span className="h-2 w-2 rounded-sm bg-indigo-500" />
             {fi ? "Sähkön hinta" : "Electricity price"}
           </span>
-          <span className="inline-flex items-center gap-1.5">
-            <span className="h-2 w-2 rounded-sm bg-emerald-500" />
-            {fi ? "Suunniteltu lataus" : "Planned charging"}
-          </span>
+          {bars.some((bar) => bar.planned) && (
+            <span className="inline-flex items-center gap-1.5">
+              <span className="h-2 w-2 rounded-sm bg-emerald-500" />
+              {fi ? "Suunniteltu lataus" : "Planned charging"}
+            </span>
+          )}
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2 w-2 rounded-sm bg-sky-500" />
             {fi ? "Nyt" : "Now"}
           </span>
-          {hasEstimates && (
+          {showsEstimates && (
             <span className="inline-flex items-center gap-1.5">
               <span className="h-2 w-2 rounded-sm bg-indigo-500/40" />
               {fi ? "Hinta-arvio" : "Estimated price"}
@@ -874,7 +878,7 @@ export function PlanAheadChart({
                   className="absolute right-0 -translate-y-1/2"
                   style={{ top: `${(kwToY(tick) / BAND2_H) * 100}%` }}
                 >
-                  {Number.isInteger(tick) ? tick : tick.toFixed(1)}
+                  {upTo(tick, fi, 1)}
                   {tick === maxKw && <span className="block font-sans text-[11px]">kW</span>}
                 </span>
               ))}
@@ -886,7 +890,7 @@ export function PlanAheadChart({
               role="img"
               aria-label={
                 fi
-                  ? "Tehoennuste: aurinkotuotto, suunniteltu lataus ja varaustaso"
+                  ? "Tehoennuste: aurinkotuotto, suunniteltu lataus ja akun varaus"
                   : "Power forecast: solar prediction, planned charging, and battery state of charge"
               }
               onPointerDown={scrubFromPointer}
@@ -1069,7 +1073,7 @@ export function PlanAheadChart({
                     className="absolute left-0 -translate-y-1/2"
                     style={{ top: `${(socToY(pct) / BAND2_H) * 100}%` }}
                   >
-                    {pct}%
+                    {percent(pct, fi)}
                   </span>
                 ))}
               </div>

@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.38.0
+- Numbers, prices, dates and times look the same everywhere. In Finnish they use a decimal comma, a space before the unit and times such as `07.00`. Number fields show and accept a decimal comma too.
+- **Activity** (earlier **Activity & Alerts**) describes changes of state and settings in plain language, such as *Charging mode: Off → Smart* or *Charge limit: 80% → 90%*, instead of internal names.
+- Every button in the top bar has a visible name. On narrower screens the buttons are in the menu.
+- On a phone, **Sessions** is a list instead of a wide table, and the period is a menu.
+- One name for each thing. The dashboard is now called **Home**, shadow mode **Monitoring only** and simulation mode **Demo**. The settings page for prices is **Electricity contract**. Searching the settings with the old names still works.
+- The chart legend lists only what the chart shows. Collapsible sections and form fields look the same on every page.
+- In Finnish, the default names *My EV* and *EV charger* are shown as *Oma auto* and *Laturi*. Names you have given do not change.
+- Charging control, calculations, saved data and Home Assistant entity names are the same as before. The copied diagnostic report is still in English.
+- The Home Assistant card uses the same notation and names. Update both the Lataamo app and the Home Assistant integration to 0.38.0, restart Home Assistant Core and reload the dashboard.
+
 ## 0.37.0
 - RFID tags can now approve charging. Add, name and remove tags under **Settings → Charger → RFID tags**. You need a reader that sends Home Assistant `tag_scanned` events, such as an ESPHome reader. No automation is needed.
 - Tags are optional. Without them, charging and the **Allow charging** button work as before. Tags matter only when the charging lock is enabled on the dashboard.

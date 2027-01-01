@@ -1,3 +1,4 @@
+import { shownName } from "../../i18n/format";
 import { validZone } from "./guide";
 import { Download } from "lucide-react";
 import { api } from "../../api/client";
@@ -12,6 +13,7 @@ const zones = typeof Intl.supportedValuesOf === "function" ? ["UTC", ...Intl.sup
 
 export function GeneralSection({ form, patch, wizard, onRunSetup }: SectionProps & { onRunSetup?: () => void }) {
   const { t, lang, setLang } = useI18n();
+  const fi = lang === "fi";
   const g = t.settings.sections.general;
   return (
     <Card plain={wizard} title={g.title} purpose={g.purpose}>
@@ -49,7 +51,7 @@ export function GeneralSection({ form, patch, wizard, onRunSetup }: SectionProps
               </select>
             </Field>
             <Field {...t.fields.loadpointName}>
-              <input value={form.site.loadpoint_name} className={inputCls}
+              <input value={shownName(form.site.loadpoint_name, fi)} className={inputCls}
                 onChange={(e) => patch("site", { loadpoint_name: e.target.value })} />
             </Field>
           </>

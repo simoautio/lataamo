@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
 import type { LiveSnapshot } from "../../types/api";
+import { cents, kwh, money, percent } from "../../i18n/format";
 
 type PeriodKey = "today" | "30d" | "365d" | "total";
 
@@ -102,14 +103,14 @@ export function SavingsModal({
                 />
               </svg>
               <div className="absolute text-center tabular-nums">
-                <div className="text-2xl font-bold text-emerald-500">{pct.toFixed(0)}%</div>
+                <div className="text-2xl font-bold text-emerald-500">{percent(pct, fi)}</div>
                 <div className="text-caption text-[var(--evcc-muted)]">
                   {fi ? "aurinkosähköä" : "solar"}
                 </div>
               </div>
             </div>
             <div className="mt-3 text-xs text-[var(--evcc-muted)] tabular-nums">
-              {stats.solar_kwh.toFixed(1)} kWh ☀ · {stats.grid_kwh.toFixed(1)} kWh{" "}
+              {kwh(stats.solar_kwh, fi)} ☀ · {kwh(stats.grid_kwh, fi)}{" "}
               {fi ? "verkko" : "grid"}
             </div>
           </div>
@@ -118,24 +119,24 @@ export function SavingsModal({
           <div className="space-y-2.5 text-sm tabular-nums">
             <div className="flex items-center justify-between rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3">
               <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                {fi ? "Arvioitu säästö" : "Estimated Savings"}
+                {fi ? "Arvioitu säästö" : "Estimated savings"}
               </span>
               <strong className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
-                €{stats.estimated_savings.toFixed(2)}
+                {money(stats.estimated_savings, fi)}
               </strong>
             </div>
             <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
-              <span className="text-[var(--evcc-muted)]">{fi ? "Ladattu yhteensä" : "Total Energy"}</span>
+              <span className="text-[var(--evcc-muted)]">{fi ? "Ladattu yhteensä" : "Total energy"}</span>
               <strong className="font-semibold">
-                {stats.total_kwh.toFixed(1)} kWh ({stats.session_count})
+                {kwh(stats.total_kwh, fi)} ({stats.session_count})
               </strong>
             </div>
             <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
               <span className="text-[var(--evcc-muted)]">
-                {fi ? "Keskihinta" : "Effective Avg Price"}
+                {fi ? "Keskihinta" : "Average price"}
               </span>
               <strong className="font-semibold">
-                {stats.avg_price_c_kwh.toFixed(1)} {fi ? "snt/kWh" : "c/kWh"}
+                {cents(stats.avg_price_c_kwh, fi)}
               </strong>
             </div>
             <div className="evcc-inset flex items-center justify-between rounded-xl px-4 py-2.5 text-xs">
@@ -143,7 +144,7 @@ export function SavingsModal({
                 {fi ? "Toteutunut / Välitön" : "Actual / Immediate"}
               </span>
               <strong className="font-semibold">
-                €{stats.total_cost.toFixed(2)} / €{stats.baseline_immediate_cost.toFixed(2)}
+                {money(stats.total_cost, fi)} / {money(stats.baseline_immediate_cost, fi)}
               </strong>
             </div>
           </div>

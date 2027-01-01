@@ -1,10 +1,10 @@
 # Latauslukitus
 
-Lataamo voi pyytää luvan jokaiselle kaapelin kytkennälle. **Lukitus on oletuksena pois päältä myös päivityksen jälkeen.** Voit kokeilla sitä ensin simulaatiotilassa.
+Lataamo voi pyytää luvan jokaiselle kaapelin kytkennälle. **Lukitus on oletuksena pois päältä myös päivityksen jälkeen.** Voit kokeilla sitä ensin Demossa.
 
 ## Käyttöönotto
 
-1. Avaa Lataamon hallintapaneeli ylläpitäjänä. Valitse **Lukitus pois · Ota käyttöön** ja vahvista **Ota lukitus käyttöön**. Lataamo pyytää käynnissä olevan latauksen pysäytystä.
+1. Avaa Lataamon etusivu ylläpitäjänä. Valitse **Lukitus pois · Ota käyttöön** ja vahvista **Ota lukitus käyttöön**. Lataamo pyytää käynnissä olevan latauksen pysäytystä.
 2. Kytke auto. Tarkista, että näytöllä lukee **Lataus lukittu** ja että laturin todellinen teho on nolla myös **Heti**-tilassa.
 3. Varmista, että kaapeli on omassa autossasi tai vieraasi autossa. Valitse **Salli lataus**. Lataamo jatkaa valitussa tilassa. Älykäs voi odottaa edullisempaa aikaa, ja Pois pysyy pois päältä.
 4. Valitse **Lukitse nyt** ja varmista, että lataus pysähtyy. Kokeile vielä irrotusta ja uutta kytkentää. Uuden kytkennän pitää odottaa lupaa. Tapahtumahistoriasta näet, milloin lupa annettiin tai poistui.
@@ -16,7 +16,7 @@ Tavallinen ohjausoikeuden saanut käyttäjä voi hyväksyä yhden kytkennän tai
 Lataamo ei tunnista auton omistajaa. Se luottaa laturin ilmoitukseen kaapelin irrotuksesta. Lupa päättyy myös laturiyhteyden katketessa tai Lataamon käynnistyessä uudelleen. Jos laturi ei erota taukoa irrotuksesta, lupa voidaan tarvita uudelleen.
 
 - **OCPP** välittää kytkentätiedon ja latauskomennot. Lataamo torjuu valtuutuspyynnöt lukittuna. OCPP-asetusten ID-tunniste on etäkäynnistystä varten. Laturiin sisäänrakennettu kortinlukija ei vielä itsenäisesti avaa Lataamon lukitusta.
-- **Home Assistant ‑entiteetit** vaativat latausta ohjaavan kytkimen tai valikon ja kaapelin binäärianturin. Käytä laturin omaa `switch`- tai `select`-entiteettiä. Anturin pitää pysyä päällä myös lataustauon ajan ja sammua kaapelia irrotettaessa. Latausteho ei yksin riitä. Varjotilassa lukitusta ei voi ottaa käyttöön.
+- **Home Assistant ‑entiteetit** vaativat latausta ohjaavan kytkimen tai valikon ja kaapelin binäärianturin. Käytä laturin omaa `switch`- tai `select`-entiteettiä. Anturin pitää pysyä päällä myös lataustauon ajan ja sammua kaapelia irrotettaessa. Latausteho ei yksin riitä. Vain seuranta -tilassa lukitusta ei voi ottaa käyttöön.
 
 ### V2C Trydan ja go-eCharger
 
@@ -35,7 +35,7 @@ Asenna vastaava versio Lataamon Home Assistant ‑integraatiosta ja käynnistä 
 
 1. Kopioi [approve_phone.yaml](../blueprints/automation/lataamo/approve_phone.yaml) Home Assistantin asetushakemiston kansioon `blueprints/automation/lataamo/`. Lataa automaatiot uudelleen.
 2. Luo automaatio pohjasta **Lataamo · Approve charging on a phone**. Valitse Lataamon **Charging access** ‑lukko sekä oman puhelimesi ilmoitustoiminto, esimerkiksi `notify.mobile_app_oma_puhelin`.
-3. Kytke auto. Ilmoituksen **Salli lataus** ‑painike on voimassa viisi minuuttia ja koskee vain kyseistä kytkentää. Voit hyväksyä latauksen myöhemminkin hallintapaneelista.
+3. Kytke auto. Ilmoituksen **Salli lataus** ‑painike on voimassa viisi minuuttia ja koskee vain kyseistä kytkentää. Voit hyväksyä latauksen myöhemminkin etusivulta.
 
 ## Erillinen RFID- tai NFC-lukija
 
@@ -51,7 +51,7 @@ Tagien käyttöön tarvitset lukijan, joka lähettää Home Assistantiin `tag_sc
 - Tagin voi näyttää myös enintään kaksi minuuttia ennen kaapelin kytkemistä. Lupa koskee yhtä kytkentää. Tagin näyttäminen uudelleen latauksen aikana ei muuta mitään.
 - Tagi toimii vain sillä lukijalla, jolla se lisättiin. Jos poistat lukijan Home Assistantista ja lisäät sen uudelleen, lisää myös tagit uudelleen.
 - **Poista** estää uudet hyväksynnät heti. Jos tagi on jo sallinut nykyisen kytkennän, valitse lisäksi **Lukitse nyt**.
-- **Tapahtumat & ilmoitukset** näyttää, kenen tagilla lataus sallittiin ja milloin tagi torjuttiin. Lataamo näyttää tunnisteesta vain neljä viimeistä merkkiä. Tunnisteet ja nimet jätetään pois kopioitavasta vikaraportista.
+- **Tapahtumat** näyttää, kenen tagilla lataus sallittiin ja milloin tagi torjuttiin. Lataamo näyttää tunnisteesta vain neljä viimeistä merkkiä. Tunnisteet ja nimet jätetään pois kopioitavasta vikaraportista.
 - Jos käytät Lataamoa Home Assistantin ulkopuolella, sen käyttöoikeustunnuksen pitää olla ylläpitäjän. Home Assistant lähettää tagit vain ylläpitäjälle.
 
 **Jos käytössäsi on jo automaatio pohjasta approve_tag.yaml**, poista se, kun olet lisännyt tagit Lataamoon. Muuten automaatio avaa lukon myös sen jälkeen, kun olet poistanut tagin Lataamosta.

@@ -3,6 +3,7 @@ import { api } from "../../api/client";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
 import type { AppSettings, LiveSnapshot } from "../../types/api";
+import { percent } from "../../i18n/format";
 
 export function BatteryModal({
   settings,
@@ -48,7 +49,7 @@ export function BatteryModal({
 
   return (
     <ModalShell
-      title={fi ? "Kotiakun hallinta" : "Home Battery Management"}
+      title={fi ? "Kotiakun hallinta" : "Home battery"}
       subtitle={
         fi
           ? "Hallitse aurinkoylijäämän jakoa kotiakun ja sähköauton välillä."
@@ -61,11 +62,11 @@ export function BatteryModal({
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex items-center justify-between text-sm tabular-nums">
             <span className="font-medium text-[var(--evcc-muted)]">
-              {fi ? "Kotiakun vyöhykkeet" : "Home Battery Zones"}
+              {fi ? "Kotiakun vyöhykkeet" : "Home battery zones"}
             </span>
             {liveSoc !== null && (
               <strong className="text-lg font-bold text-teal-600 dark:text-teal-300">
-                {Math.round(liveSoc)}%
+                {percent(liveSoc, fi)}
               </strong>
             )}
           </div>
@@ -91,33 +92,33 @@ export function BatteryModal({
             <div
               className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-teal-300"
               style={{ left: `${priority}%` }}
-              title={`Priority ${priority}%`}
+              title={`${fi ? "Prioriteetti" : "Priority"} ${percent(priority, fi)}`}
             />
             {/* Buffer marker */}
             <div
               className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-emerald-400"
               style={{ left: `${buffer}%` }}
-              title={`Buffer ${buffer}%`}
+              title={`${fi ? "Puskuri" : "Buffer"} ${percent(buffer, fi)}`}
             />
             {/* Buffer Start marker */}
             {bufferStart > 0 && (
               <div
                 className="pointer-events-none absolute top-0 bottom-0 w-0.5 bg-amber-400"
                 style={{ left: `${bufferStart}%` }}
-                title={`Buffer Start ${bufferStart}%`}
+                title={`${fi ? "Puskurin käynnistysraja" : "Buffer start level"} ${percent(bufferStart, fi)}`}
               />
             )}
           </div>
           <div className="flex flex-wrap justify-between gap-2 text-caption text-[var(--evcc-muted)] tabular-nums">
             <span>
-              {fi ? "Prioriteetti" : "Priority"} {priority}%
+              {fi ? "Prioriteetti" : "Priority"} {percent(priority, fi)}
             </span>
             <span>
-              {fi ? "Puskuri" : "Buffer"} {buffer}%
+              {fi ? "Puskuri" : "Buffer"} {percent(buffer, fi)}
             </span>
             <span>
               {fi ? "Puskurin käynnistys" : "Buffer start"}{" "}
-              {bufferStart > 0 ? `${bufferStart}%` : fi ? "Pois" : "Off"}
+              {bufferStart > 0 ? percent(bufferStart, fi) : fi ? "Pois" : "Off"}
             </span>
           </div>
         </div>
@@ -125,9 +126,9 @@ export function BatteryModal({
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
             <span>
-              {fi ? "Kotiakun prioriteettiraja" : "Home Battery Priority Level"}
+              {fi ? "Kotiakun prioriteettiraja" : "Home battery priority"}
             </span>
-            <strong className="font-semibold">{priority}%</strong>
+            <strong className="font-semibold">{percent(priority, fi)}</strong>
           </div>
           <input
             type="range"
@@ -148,7 +149,7 @@ export function BatteryModal({
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
             <span>{fi ? "Puskuriraja" : "EV Cloud-Buffer Level"}</span>
-            <strong className="font-semibold">{buffer}%</strong>
+            <strong className="font-semibold">{percent(buffer, fi)}</strong>
           </div>
           <input
             type="range"
@@ -169,10 +170,10 @@ export function BatteryModal({
         <div className="evcc-inset space-y-2.5 rounded-xl p-4">
           <div className="flex justify-between font-medium tabular-nums">
             <span>
-              {fi ? "Puskurin käynnistysraja" : "Buffer Start Level"}
+              {fi ? "Puskurin käynnistysraja" : "Buffer start level"}
             </span>
             <strong className="font-semibold">
-              {bufferStart > 0 ? `${bufferStart}%` : fi ? "Pois" : "Off"}
+              {bufferStart > 0 ? percent(bufferStart, fi) : fi ? "Pois" : "Off"}
             </strong>
           </div>
           <input
@@ -186,14 +187,14 @@ export function BatteryModal({
           />
           <p className="text-caption text-[var(--evcc-muted)]">
             {fi
-              ? "Kun kotiakku täyttyy tähän tasoon, aloita auton lataus kotiakusta aina puskurirajaan asti (0% = pois)."
+              ? "Kun kotiakku täyttyy tähän tasoon, aloita auton lataus kotiakusta aina puskurirajaan asti (0 % = pois)."
               : "When the home battery reaches this level, start EV charging down to the buffer level (0% = off)."}
           </p>
         </div>
 
         <label className="evcc-inset flex cursor-pointer items-center justify-between rounded-xl px-4 py-3 font-medium">
           <span>
-            {fi ? "Akku-boost (lataa kotiakusta autoon)" : "Battery Boost (draw from home battery)"}
+            {fi ? "Lataus kotiakusta" : "Battery Boost (draw from home battery)"}
           </span>
           <input
             type="checkbox"
@@ -206,8 +207,8 @@ export function BatteryModal({
         {boostActive && (
           <div className="evcc-inset space-y-2.5 rounded-xl p-4">
             <div className="flex justify-between font-medium tabular-nums">
-              <span>{fi ? "Akku-boostin alaraja" : "Battery Boost Minimum Level"}</span>
-              <strong className="font-semibold">{boostMin}%</strong>
+              <span>{fi ? "Kotiakun alaraja autoa ladattaessa" : "Battery Boost minimum level"}</span>
+              <strong className="font-semibold">{percent(boostMin, fi)}</strong>
             </div>
             <input
               type="range"

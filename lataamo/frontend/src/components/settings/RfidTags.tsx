@@ -38,7 +38,7 @@ export function TagsCard({ state, access, timeZone, busy, message, onLearn, onSt
       : "Optional. If you have an RFID reader, a tag allows charging for one connection. Show it to the reader after plugging in, or up to two minutes before you plug in."}>
       {access === "open" && !!state?.tags.length && <p className="rounded-xl bg-amber-500/10 p-3 text-sm text-amber-800 dark:text-amber-300">{fi
         ? "Latauslukitus on pois päältä, joten lataus alkaa ilman tagia. Ota lukitus käyttöön etusivulta."
-        : "Charging access is open, so charging starts without a tag. Enable the lock on the dashboard."}</p>}
+        : "Charging access is open, so charging starts without a tag. Enable the lock on the Home page."}</p>}
       {state && !state.tags.length && !learning && <p className="text-sm text-[var(--evcc-muted)]">
         {fi ? "Ei vielä tageja." : "No tags yet."}</p>}
       {!!state?.tags.length && <ul className="space-y-2">

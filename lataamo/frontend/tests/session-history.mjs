@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { plain, renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -39,7 +39,7 @@ try {
   assert.equal(html.match(/data-price="charging"/g).length, 40);
   assert.equal(html.match(/data-departure="true"/g).length, 3);
   assert.equal(html.match(/data-reduced="true"/g).length, 3); // Still reduced: shaded to the end in every chart.
-  assert.match(html, /Target 80 %/);
+  assert.match(html, /Target 80%/);
   assert.doesNotMatch(html, /NaN|Infinity|Other house load/);
   assert.match(render({ points: points.map((p) => ({ ...p, house_w: 2000 })) }), /Other house load/);
 
@@ -59,13 +59,41 @@ try {
   const moved = { id: 4, timestamp: iso(200), event_type: "plan_changed", reason: "", metadata: { changed: ["schedule"], departure_at: iso(420) } };
   const list = renderToStaticMarkup(createElement(SessionEvents, { events: [...events, moved], timeZone: "Europe/Helsinki" }));
   assert.equal(list.match(/<li /g).length, 2);
-  assert.match(list, /Power reduced.*4\.1 kW instead of 9\.0 kW.*charger offered 6\.0 A.*Goal missed at departure.*80 %, battery 68 %.*Missing 9\.0 kWh/);
-  const fi = (event) => describeEvent(event, true, "fi-FI", "Europe/Helsinki");
-  assert.match(fi(events[0]).text, /4,1 kW, kun odotus oli 9,0 kW.*laturi tarjosi 6,0 A.*Talon muu kulutus 8,7 kW/);
+  assert.match(list, /Power reduced.*4\.1 kW instead of 9\.0 kW.*charger offered 6 A.*Goal missed at departure.*80%, battery 68%.*Missing 9\.0 kWh/);
+  const fi = (event) => {
+    const shown = describeEvent(event, true, "fi-FI", "Europe/Helsinki");
+    return shown && { ...shown, text: plain(shown.text) };
+  };
+  assert.match(fi(events[0]).text, /4,1 kW, kun odotus oli 9,0 kW.*laturi tarjosi 6 A.*Talon muu kulutus 8,7 kW/);
   assert.match(fi(events[1]).label + fi(events[1]).text, /vajaaksi.*Puuttui 9,0 kWh.*2 h 0 min.*9,8 kWh/);
   assert.match(fi({ event_type: "plan_changed", metadata: { target: 80, target_type: "soc", departure_at: iso(420), short_kwh: 0,
     windows: [[iso(60), iso(120)]] } }).text, /80 %, lähtö ke 0?9[.:]00\. Lataus ke 0?3[.:]00–0?4[.:]00\./);
-  assert.equal(fi(events[2]), null);
+  assert.deepEqual([fi(events[2]).label, fi(events[2]).text], ["Ladataan", ""]);
+
+  // On a phone each session is a short card instead of a row of nine columns.
+  const { SessionList } = await server.ssrLoadModule("/src/components/SessionList.tsx");
+  const { I18nProvider } = await server.ssrLoadModule("/src/i18n/I18nContext.tsx");
+  const cards = (row, lang = "fi") => {
+    globalThis.window = { localStorage: { getItem: () => lang }, location: { pathname: "/", origin: "http://localhost" } };
+    return renderToStaticMarkup(createElement(I18nProvider, null, createElement(SessionList, {
+      timeZone: "Europe/Helsinki", onOpen() {}, sessions: [{
+        id: 7, status: "completed", started_at: "2026-12-29T09:15:00Z", vehicle_id: "default-ev", vehicle_name: "My EV", start_soc_pct: 40,
+        end_soc_pct: 80, total_kwh: 16, solar_share_pct: 20, total_cost: 1.44, estimated_savings: 0.8, ...row,
+      }],
+    }))).replace(/<[^>]+>/g, "|").replace(/\|+/g, "|");
+  };
+  assert.equal(cards(), "|29.12. klo 11.15|1,44 €|Oma auto|40 → 80 %|16,00 kWh|Säästö +0,80 €|Aurinkoa 20 %|");
+  assert.equal(cards({}, "en"), "|29 Dec, 11:15|€1.44|My EV|40 → 80%|16.00 kWh|Savings +€0.80|Solar 20%|");
+  assert.match(cards({ status: "active" }), /\|Käynnissä\|/);
+  assert.match(cards({ status: "interrupted" }), /\|Keskeytynyt\|/);
+  assert.match(cards({ estimated_savings: -0.4 }), /Säästö −0,40 €/);
+  // What was never measured is left out.
+  assert.doesNotMatch(cards({ start_soc_pct: null, end_soc_pct: null, vehicle_name: null, vehicle_id: null }), /→|null|undefined/);
+
+  const { SessionHistory } = await server.ssrLoadModule("/src/components/SessionHistory.tsx");
+  const page = renderToStaticMarkup(createElement(I18nProvider, null, createElement(SessionHistory, { canEdit: true })));
+  const periods = page.match(/<select[^>]*data-period="true"[^>]*>(.*?)<\/select>/)[1];
+  assert.equal(periods.match(/<option/g).length, 7);
 } finally {
   await server.close();
 }

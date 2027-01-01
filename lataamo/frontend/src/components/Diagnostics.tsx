@@ -1,7 +1,8 @@
 import { AlertTriangle, CheckCircle2 } from "lucide-react";
 import { alertMessage, sensorNames } from "../i18n/alerts";
-import { formatChargerStatus, formatPower, formatTime } from "../i18n/formatReason";
+import { formatChargerStatus, formatDayTime } from "../i18n/formatReason";
 import type { AppSettings, LiveSnapshot, SensorHealth } from "../types/api";
+import { amps, cents, num, percentUpTo, power } from "../i18n/format";
 
 type Props = {
   snapshot: LiveSnapshot;
@@ -38,11 +39,11 @@ export function AlertBanner({ snapshot, fi, onOpen }: Props & { onOpen?: () => v
   );
 }
 
-function reading(sensor: SensorHealth, { telemetry: t, charger }: LiveSnapshot) {
+function reading(sensor: SensorHealth, { telemetry: t, charger }: LiveSnapshot, fi: boolean) {
   if (sensor.status !== "fresh" && sensor.status !== "stale") return null;
   if (/^grid_l[123]$/.test(sensor.key)) {
-    const amps = t.grid_currents_a?.[Number(sensor.key.slice(-1)) - 1];
-    return amps == null ? null : amps + " A";
+    const current = t.grid_currents_a?.[Number(sensor.key.slice(-1)) - 1];
+    return current == null ? null : amps(current, fi);
   }
   const value = {
     grid: t.grid_power_w, grid_import: t.grid_import_w, grid_export: t.grid_export_w,
@@ -50,22 +51,20 @@ function reading(sensor: SensorHealth, { telemetry: t, charger }: LiveSnapshot) 
     battery_power: t.battery_power_w, battery_soc: t.battery_soc_pct, charger_power: charger.power_w,
   }[sensor.key];
   if (value == null) return null;
-  return sensor.key.endsWith("_soc") ? value + "%" : formatPower(value);
+  return sensor.key.endsWith("_soc") ? percentUpTo(value, fi) : power(value, fi);
 }
 
-function age(seconds: number) {
+function age(seconds: number, fi: boolean) {
   if (seconds < 60) return Math.floor(seconds) + " s";
   if (seconds < 3600) return Math.floor(seconds / 60) + " min";
-  return (seconds / 3600).toFixed(1) + " h";
+  return num(seconds / 3600, fi) + "\u00a0h";
 }
 
 export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props & {
   timeZone?: string; stale: boolean;
 }) {
   const { charger: c, telemetry: t, alerts } = snapshot;
-  const stamp = (value: string) => formatTime(value, fi ? "fi-FI" : "en-GB", timeZone,
-    { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit" });
-  const amps = (value: number | null) => value == null ? "—" : value + " A";
+  const stamp = (value: string) => formatDayTime(value, fi ? "fi-FI" : "en-GB", timeZone, { second: "2-digit" });
   const statuses = fi
     ? { fresh: "Tuore", stale: "Vanhentunut", unavailable: "Ei saatavilla", unknown: "Aika puuttuu", offline: "Ei yhteyttä" }
     : { fresh: "Fresh", stale: "Stale", unavailable: "Unavailable", unknown: "Unknown age", offline: "Offline" };
@@ -83,18 +82,18 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
   const maxA = settings && Math.min(settings.charger.max_current_a, snapshot.active_vehicle?.max_current_a ?? Infinity);
   const configuredPower = snapshot.plan?.recent_power_kw ?? snapshot.plan?.configured_power_kw;
   const rows = [
-    ...(settings ? [[fi ? "Asetettu virta-alue" : "Configured current range", `${minA}–${maxA} A`]] : []),
-    ...(configuredPower != null ? [[fi ? "Suunnitteluteho" : "Planning power", formatPower(configuredPower * 1000)]] : []),
+    ...(settings ? [[fi ? "Asetettu virta-alue" : "Configured current range", `${minA}–${amps(maxA, fi)}`]] : []),
+    ...(configuredPower != null ? [[fi ? "Suunnitteluteho" : "Planning power", power(configuredPower * 1000, fi)]] : []),
     [fi ? "Laturi" : "Charger", c.connected
       ? c.status_known === false ? (fi ? "Odotetaan tilaa" : "Awaiting status") : formatChargerStatus(c.status, fi ? "fi" : "en")
       : statuses.offline],
-    [fi ? "Latausteho" : "Charging power", powerAvailable ? formatPower(c.power_w) : "—"],
+    [fi ? "Latausteho" : "Charging power", powerAvailable ? power(c.power_w, fi) : "—"],
     ...(c.last_meter_at ? [[fi ? "Viimeisin mittaus" : "Last meter", stamp(c.last_meter_at)]] : []),
     ...(c.last_heartbeat_at ? [[fi ? "Viimeisin yhteys" : "Last heartbeat", stamp(c.last_heartbeat_at)]] : []),
     ...(settings?.home_assistant.enabled ? [["Home Assistant", online(t.ha_connected)]] : []),
     ...(settings?.mqtt.enabled ? [["MQTT", online(snapshot.mqtt_connected)]] : []),
     [fi ? "Nykyinen hinta" : "Current price", snapshot.current_price
-      ? snapshot.current_price.total_price_c_kwh.toFixed(2) + " c/kWh" : statuses.unavailable],
+      ? cents(snapshot.current_price.total_price_c_kwh, fi, 2) : statuses.unavailable],
   ];
   return (
     <section className="space-y-3 text-xs">
@@ -120,7 +119,7 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
         {currents.map(([label, value]) => (
           <div key={label}>
             <dt className="text-[var(--evcc-muted)]">{label}</dt>
-            <dd className="mt-1 text-base font-semibold tabular-nums">{amps(value)}</dd>
+            <dd className="mt-1 text-base font-semibold tabular-nums">{amps(value, fi)}</dd>
           </div>
         ))}
       </dl>
@@ -137,7 +136,7 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
         {t.sensor_health.map(sensor => (
           <div key={sensor.key} className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--evcc-border)] py-2">
             <div>
-              {sensorNames[sensor.key][fi ? 1 : 0]} <strong>{reading(sensor, snapshot)}</strong>
+              {sensorNames[sensor.key][fi ? 1 : 0]} <strong>{reading(sensor, snapshot, fi)}</strong>
               {sensor.key === "solar" && sensor.status === "stale" && t.solar_power_w === 0 && (
                 <p className="mt-1 max-w-xs text-[var(--evcc-muted)]">
                   {fi ? "Viimeisin lukema oli 0 W. Jos odotat tuotantoa, tarkista anturi Home Assistantissa."
@@ -150,7 +149,7 @@ export function Diagnostics({ snapshot, fi, settings, timeZone, stale }: Props &
                 {statuses[sensor.status]}
               </span>
               <div className="tabular-nums text-[var(--evcc-muted)]">
-                {sensor.age_s == null ? "—" : age(sensor.age_s)} / {age(sensor.limit_s)}
+                {sensor.age_s == null ? "—" : age(sensor.age_s, fi)} / {age(sensor.limit_s, fi)}
               </div>
             </div>
           </div>

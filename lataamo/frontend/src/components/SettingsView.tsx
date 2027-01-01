@@ -187,7 +187,7 @@ export function SettingsView({
       {tab === "vehicles" && (
         <>
           <details className="evcc-card space-y-3 rounded-xl p-3">
-            <summary className="cursor-pointer text-sm">{lang === "fi" ? "Home Assistantin anturit" : "Home Assistant sensors"}</summary>
+            <summary className="disclosure min-h-8 text-sm">{lang === "fi" ? "Home Assistantin anturit" : "Home Assistant sensors"}</summary>
             <VehicleSensorList count={haEntities.length} loading={loadingEntities} error={entitiesError}
             refresh={() => loadHaEntities(form.home_assistant.url, form.home_assistant.token)} />
           </details>

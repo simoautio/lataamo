@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -20,13 +20,13 @@ try {
     ],
   };
   const power = render(PowerPrediction, { estimate, fi: false });
-  assert.match(power, /1h 43m.*95%/);
+  assert.match(power, /1 h 43 min.*95%/);
   assert.match(power, /3\/4.*8\.0 kW.*4\.5 kW/);
   assert.match(power, /planning power/);
   assert.match(power, /may need more time/);
   assert.doesNotMatch(render(PowerPrediction, {
     estimate: { ...estimate, charge_minutes: null, schedule_risk: false }, fi: true,
-  }), /1h 43m|NaN|undefined/);
+  }), /1 h 43 min|NaN|undefined/);
   const empty = { samples: 0, days: 0, mae_w: null, bias_w: null, hours: [] };
   const current = {
     samples: 48, days: 3, mae_w: 400, bias_w: -100,

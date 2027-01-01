@@ -20,6 +20,7 @@ import type {
   PricesResponse,
   RepeatingPlan,
 } from "../../types/api";
+import { duration, kwh, kwhUpTo, percent, shownName, chartLabel, clock, percentUpTo } from "../../i18n/format";
 
 const WEEKDAYS_EN = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 const WEEKDAYS_FI = ["Ma", "Ti", "Ke", "To", "Pe", "La", "Su"];
@@ -295,14 +296,14 @@ export function ChargingPlanModal({
   };
 
   const inputCls =
-    "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
+    "evcc-inset min-h-11 w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
 
   const labels = strategyLabels(fi);
-  const duration = preview ? chargingMinutes(preview) : 0;
+  const minutes = preview ? chargingMinutes(preview) : 0;
 
   return (
     <ModalShell
-      title={fi ? "Lataussuunnitelma" : "Charging Plan"}
+      title={fi ? "Lataussuunnitelma" : "Charging plan"}
       subtitle={occurrence
         ? (fi ? "Muutos koskee vain tätä autoa ja päivää. Viikkorutiini jatkuu sen jälkeen."
           : "Only this car and date will change. The weekly routine resumes afterwards.")
@@ -354,7 +355,7 @@ export function ChargingPlanModal({
               <button type="button" key={value} onClick={() => setTargetValue(value)}
                 aria-pressed={targetValue === value}
                 className={`min-h-10 rounded-xl text-sm font-semibold ${targetValue === value
-                  ? "bg-emerald-400 text-slate-950" : "evcc-inset"}`}>{value}%</button>)}
+                  ? "bg-emerald-400 text-slate-950" : "evcc-inset"}`}>{percent(value, fi)}</button>)}
           </div>}
           {targetType === "soc" && snapshot?.telemetry?.vehicle_soc_source && <BatteryLevelInput snapshot={snapshot} onUpdated={onSaved} />}
           {noSoc && targetType === "kwh" && <p className="text-xs text-[var(--evcc-muted)]">
@@ -373,10 +374,10 @@ export function ChargingPlanModal({
               <span className="mr-1 text-[var(--evcc-muted)]">{fi ? "Pikavalinta" : "Quick"}</span>
               {(
                 [
-                  { id: "07:00", label: fi ? "Seuraava 07:00" : "Next 07:00" },
-                  { id: "08:00", label: fi ? "Seuraava 08:00" : "Next 08:00" },
-                  { id: "4h", label: "+4h" },
-                  { id: "8h", label: "+8h" },
+                  { id: "07:00", label: fi ? "Seuraava 07.00" : "Next 07:00" },
+                  { id: "08:00", label: fi ? "Seuraava 08.00" : "Next 08:00" },
+                  { id: "4h", label: "+4\u00a0h" },
+                  { id: "8h", label: "+8\u00a0h" },
                 ] as const
               ).map((p) => (
                 <button
@@ -393,8 +394,8 @@ export function ChargingPlanModal({
           {targetType === "soc" && snapshot?.telemetry?.vehicle_target_soc_pct != null &&
             targetValue > snapshot.telemetry.vehicle_target_soc_pct &&
             <p className="text-xs text-amber-700 dark:text-amber-300">{fi
-              ? `Auton latausraja on ${snapshot.telemetry.vehicle_target_soc_pct} %. Tarkista raja autosta.`
-              : `The car's charge limit is ${snapshot.telemetry.vehicle_target_soc_pct}%. Check the limit in the car.`}</p>}
+              ? `Auton latausraja on ${percent(snapshot.telemetry.vehicle_target_soc_pct, fi)}. Tarkista raja autosta.`
+              : `The car's charge limit is ${percent(snapshot.telemetry.vehicle_target_soc_pct, fi)}. Check the limit in the car.`}</p>}
           {preview?.power_estimate?.schedule_risk && <p className="text-xs text-amber-700 dark:text-amber-300">
             {fi ? "Aiemmissa latauksissa auto on tarvinnut enemmän aikaa." : "Past charges suggest the car may need more time."}
           </p>}
@@ -415,17 +416,17 @@ export function ChargingPlanModal({
                   {preview.deadline_warning
                     ? fi
                       ? preview.shortfall_kwh > 0
-                        ? "Energiaa puuttuu " + preview.shortfall_kwh.toFixed(2) + " kWh"
+                        ? "Energiaa puuttuu " + kwh(preview.shortfall_kwh, fi, 2)
                         : "Varaustieto puuttuu. Valitse kWh."
                       : preview.message
                     : preview.target_kwh_remaining <= 0
                       ? fi ? "Tavoite saavutettu" : "Target reached"
-                      : `${fi ? "Latausaika" : "Charging time"} · ${duration >= 60 ? Math.floor(duration / 60) + " h " : ""}${duration % 60} min`}
+                      : `${fi ? "Latausaika" : "Charging time"} · ${duration(minutes * 60)}`}
                 </span>
                 <div className="flex items-center gap-3 text-[var(--evcc-muted)] tabular-nums">
                   {preview.expected_solar_kwh > 0.1 && (
                     <span className="text-amber-500">
-                      +{preview.expected_solar_kwh.toFixed(1)} kWh ☀
+                      +{kwh(preview.expected_solar_kwh, fi)} ☀
                     </span>
                   )}
                   {preview.estimated_finish_at && !preview.deadline_warning && (
@@ -443,7 +444,7 @@ export function ChargingPlanModal({
             </div>
           )}
           <details className="space-y-3 text-sm">
-            <summary className="cursor-pointer py-2 font-semibold">
+            <summary className="disclosure font-semibold">
               {fi ? "Lisävalinnat" : "More options"} · {labels[strategy]}
             </summary>
             {!occurrence && <>
@@ -528,7 +529,7 @@ export function ChargingPlanModal({
           {repeating.length === 0 && (
             <p className="py-6 text-center text-xs text-[var(--evcc-muted)]">
               {fi
-                ? "Ei toistuvia viikkosuunnitelmia. Lisää esim. Ma–Pe klo 07:00 → 80%."
+                ? "Ei toistuvia viikkosuunnitelmia. Lisää esim. Ma–Pe klo 07.00 → 80 %."
                 : "No repeating plans yet. Add e.g. Mon–Fri 07:00 → 80%."}
             </p>
           )}
@@ -548,8 +549,8 @@ export function ChargingPlanModal({
                     }
                     className="h-4 w-4 accent-emerald-500"
                   />
-                  {rp.departure_time} ·{" "}
-                  {rp.target_type === "soc" ? `${rp.target_value}%` : `${rp.target_value} kWh`}
+                  {clock(rp.departure_time, fi)} ·{" "}
+                  {rp.target_type === "soc" ? percent(rp.target_value, fi) : kwhUpTo(rp.target_value, fi)}
                   {(rp.precondition_min ?? 0) > 0 && (
                     <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[11px] text-amber-600 dark:text-amber-300">
                       +{rp.precondition_min}m
@@ -571,14 +572,14 @@ export function ChargingPlanModal({
                   setRepeating(repeating.map(x => x.id === rp.id ? { ...x, vehicle_id: e.target.value || null } : x))}>
                   <option value="">{fi ? "Kaikki omat autot" : "All saved cars"}</option>
                   {settings.vehicles.filter(v => v.id !== "guest").map(v =>
-                    <option key={v.id} value={v.id}>{v.name}</option>)}
+                    <option key={v.id} value={v.id}>{shownName(v.name, fi)}</option>)}
                   {rp.vehicle_id && !settings.vehicles.some(v => v.id === rp.vehicle_id) &&
                     <option value={rp.vehicle_id}>{fi ? "Poistettu auto" : "Removed car"}</option>}
                 </select>
               </label>
               {rp.changes?.filter(c => c.day >= today).map(c =>
                 <div key={c.day + c.vehicle_id} className="flex flex-wrap items-center justify-between gap-2">
-                  <span>{settings.vehicles.find(v => v.id === c.vehicle_id)?.name} · {c.day} · {c.departure_time} · {c.target_value}{c.target_type === "soc" ? "%" : " kWh"}</span>
+                  <span>{shownName(settings.vehicles.find(v => v.id === c.vehicle_id)?.name ?? "", fi)} · {chartLabel(c.day, fi)} · {clock(c.departure_time, fi)} · {c.target_type === "soc" ? percentUpTo(c.target_value, fi) : kwhUpTo(c.target_value, fi)}</span>
                   <button type="button" className="underline" onClick={() => setRepeating(repeating.map(x =>
                     x === rp ? { ...x, changes: x.changes?.filter(change => change !== c) } : x))}>
                     {fi ? "Poista poikkeus" : "Remove change"}
@@ -661,7 +662,7 @@ export function ChargingPlanModal({
                 />
               </div>
               <details>
-                <summary className="cursor-pointer py-2 font-medium">
+                <summary className="disclosure font-medium">
                   {fi ? "Lisävalinnat" : "More options"} · {labels[rp.strategy]}
                 </summary>
                 <div className="mb-2 grid grid-cols-2 gap-2">

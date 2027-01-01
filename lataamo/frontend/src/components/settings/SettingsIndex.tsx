@@ -1,3 +1,4 @@
+import { shownName } from "../../i18n/format";
 import { useI18n } from "../../i18n/I18nContext";
 import type { AppSettings, HaEntityItem, LiveSnapshot } from "../../types/api";
 import { CalendarClock, Settings2, House, AlertTriangle, Car, ChevronRight, Cpu, FileText, Plug, Search, Shield, SlidersHorizontal, Sun, WandSparkles, Zap } from "lucide-react";
@@ -25,7 +26,7 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
   const s = t.setup;
   const rows = setupRows(form, snapshot, entities, t);
   const ha = form.home_assistant.enabled;
-  const names = form.vehicles.filter(v => v.id !== "guest").map(v => v.name);
+  const names = form.vehicles.filter(v => v.id !== "guest").map(v => shownName(v.name, fi));
   const connections = [
     ha && (snapshot?.telemetry.ha_connected ? s.haConnected : s.haWaiting),
     form.mqtt.enabled && (snapshot?.mqtt_connected ? "MQTT ✓" : (fi ? "MQTT odottaa" : "Waiting for MQTT")),
@@ -36,14 +37,7 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
   const hasRoutines = onRoutines && form.smart.active_vehicle_id !== "guest";
   const showRoutines = hasRoutines && (!searching || query.trim().toLowerCase().split(/\s+/)
     .every(q => "viikkoajat lähtöaika lähtö lataussuunnitelma latausrutiinit weekly routine departure plan".includes(q)));
-  const titles = {
-    vehicles: fi ? "Autot" : "Cars", price: fi ? "Sähkösopimus" : "Electricity contract",
-    general: fi ? "Ulkoasu" : "Appearance", logs: fi ? "Vianetsintä ja lokit" : "Troubleshooting and logs",
-    charger: fi ? "Laturi" : "Charger", connections: fi ? "Yhteydet" : "Connections",
-    grid: t.settings.sections.grid.title, solar: t.settings.sections.solar.title,
-  };
-  const results = tabs.filter(tab => matchesSection(tab, query, t) ||
-    titles[tab].toLowerCase().includes(query.trim().toLowerCase()));
+  const results = tabs.filter(tab => matchesSection(tab, query, t));
   const technical = [
     { tab: "charger", label: t.fields.efficiency.label },
     { tab: "grid", label: t.fields.failsafeCurrent.label },
@@ -54,7 +48,7 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
   const links = (items: readonly {tab: Tab; label: string}[]) => items.map(({tab, label}) =>
     <button type="button" className="evcc-inset flex min-h-11 items-center justify-between gap-2 rounded-xl px-3 text-left text-sm"
       key={tab + label} onClick={() => onOpen(tab, label)}>
-      <span>{label} <small className="text-[var(--evcc-muted)]">· {titles[tab]}</small></span><ChevronRight className="size-4" />
+      <span>{label} <small className="text-[var(--evcc-muted)]">· {t.settings.sections[tab].title}</small></span><ChevronRight className="size-4" />
     </button>);
   const rowClass = "evcc-card flex min-w-0 items-center gap-3 rounded-2xl p-3 text-left transition hover:border-emerald-500/60 sm:p-4";
   const heading = "mb-2 text-sm font-semibold text-[var(--evcc-muted)]";
@@ -80,7 +74,7 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
           <Icon className="size-5 text-emerald-700 dark:text-emerald-400" />
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block text-sm font-semibold">{titles[tab]}</span>
+          <span className="block text-sm font-semibold">{section.title}</span>
           <span className={`mt-1 flex items-start gap-1.5 text-xs [overflow-wrap:anywhere] ${warning ? "text-amber-700 dark:text-amber-300" : "text-[var(--evcc-muted)]"}`}>
             {warning && <AlertTriangle className="mt-0.5 size-3.5 shrink-0" />}{description}
           </span>
@@ -132,7 +126,7 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
         <div className={group}>
           {sectionButton("charger")}
           <details className="group min-w-0">
-            <summary className={rowClass + " cursor-pointer list-none"}>
+            <summary className={rowClass + " disclosure"}>
               <span className="evcc-inset grid size-10 shrink-0 place-items-center rounded-xl">
                 <House className="size-5 text-emerald-600" />
               </span>
@@ -142,7 +136,6 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
                   {[...energy.map(r => r.reason), form.battery.enabled && t.settings.sections.battery.title].filter(Boolean).join(" · ") || s.notUsed}
                 </span>
               </span>
-              <ChevronRight className="size-4 group-open:rotate-90" />
             </summary>
             <div className="mt-2 grid gap-2 pl-3">{sectionButton("grid")}{sectionButton("solar")}</div>
           </details>
@@ -154,10 +147,9 @@ export function SettingsIndex({ form, snapshot, entities, query, onQuery, onOpen
         <div className={group}>
           {sectionButton("logs")}
           <details className="group">
-            <summary className={rowClass + " cursor-pointer list-none"}>
+            <summary className={rowClass + " disclosure"}>
               <span className="evcc-inset grid size-10 place-items-center rounded-xl"><Settings2 className="size-5 text-emerald-600" /></span>
               <span className="flex-1 text-sm font-semibold">{fi ? "Tekniset lisäasetukset" : "Advanced settings"}</span>
-              <ChevronRight className="size-4 group-open:rotate-90" />
             </summary>
             <div className="mt-2 grid gap-2 pl-3">{links(technical)}</div>
           </details>

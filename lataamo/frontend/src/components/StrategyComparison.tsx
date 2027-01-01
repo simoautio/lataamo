@@ -1,5 +1,6 @@
 import { formatTime } from "../i18n/formatReason";
 import type { ChargePlan, PlanPreview, PlanStrategy } from "../types/api";
+import { kwh, money, percent } from "../i18n/format";
 
 export function strategyLabels(fi: boolean): Record<PlanStrategy, string> {
   return {
@@ -18,9 +19,9 @@ export function EfficiencyNote({ estimate, fi }: { estimate: ChargePlan["efficie
   return (
     <p className="text-xs text-[var(--evcc-muted)]">
       {estimate.learned
-        ? fi ? `Opittu hyötysuhde ${pct}% · ${count} latausta` : `Learned efficiency ${pct}% · ${count} sessions`
-        : fi ? `Asetettu hyötysuhde ${pct}% · ${count}/3 latausta oppimiseen`
-          : `Configured efficiency ${pct}% · ${count} of 3 qualifying sessions`}
+        ? fi ? `Opittu hyötysuhde ${percent(pct, fi)} · ${count} latausta` : `Learned efficiency ${percent(pct, fi)} · ${count} sessions`
+        : fi ? `Asetettu hyötysuhde ${percent(pct, fi)} · ${count}/3 latausta oppimiseen`
+          : `Configured efficiency ${percent(pct, fi)} · ${count} of 3 qualifying sessions`}
     </p>
   );
 }
@@ -67,12 +68,12 @@ export function StrategyComparison({
               ? "border-emerald-500/60 bg-emerald-500/12 font-semibold text-emerald-700 dark:text-emerald-300"
               : "evcc-inset hover:border-emerald-500/50"}`}>
             <span className="text-left font-semibold">{labels[id]}</span>
-            <span>{row && total ? `€${row.estimated_cost.toFixed(2)}` : "—"}</span>
+            <span>{row && total ? money(row.estimated_cost, fi) : "—"}</span>
             <span><span className="sr-only">{fi ? "Aurinko " : "Solar "}</span>
-              {row && total ? `${Math.round(100 * row.expected_solar_kwh / total)}%` : "—"}
+              {row && total ? percent(100 * row.expected_solar_kwh / total, fi) : "—"}
             </span>
             {row?.deadline_warning && row.shortfall_kwh > 0
-              ? <span className="text-amber-700 dark:text-amber-300">−{row.shortfall_kwh.toFixed(2)} kWh</span>
+              ? <span className="text-amber-700 dark:text-amber-300">−{kwh(row.shortfall_kwh, fi, 2)}</span>
               : <span><span className="sr-only">{fi ? "Valmis " : "Finish "}</span>{finish}</span>}
           </button>
         );

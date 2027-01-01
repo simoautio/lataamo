@@ -2,6 +2,7 @@ import { useId, useMemo, useState } from "react";
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { PriceSlot, PricesResponse } from "../types/api";
+import { coord, kw, num } from "../i18n/format";
 
 export function PriceScheduleChart({
   prices,
@@ -10,7 +11,8 @@ export function PriceScheduleChart({
   prices: PricesResponse | null;
   compact?: boolean;
 }) {
-  const { t, locale } = useI18n();
+  const { t, lang, locale } = useI18n();
+  const fi = lang === "fi";
   const uid = useId().replace(/:/g, "");
   const [hovered, setHovered] = useState<PriceSlot | null>(null);
 
@@ -34,11 +36,11 @@ export function PriceScheduleChart({
         known: chunk.every((s) => s.known),
         slot_start: chunk[0].slot_start,
         slot_end: chunk[chunk.length - 1].slot_end,
-        spot_price_c_kwh: Number(avgSpot.toFixed(2)),
-        fees_c_kwh: Number(avgFees.toFixed(2)),
-        total_price_c_kwh: Number(avgTot.toFixed(2)),
-        effective_price_c_kwh: Number(avgEff.toFixed(2)),
-        predicted_solar_w: Number(avgSolar.toFixed(0)),
+        spot_price_c_kwh: Math.round(avgSpot * 100) / 100,
+        fees_c_kwh: Math.round(avgFees * 100) / 100,
+        total_price_c_kwh: Math.round(avgTot * 100) / 100,
+        effective_price_c_kwh: Math.round(avgEff * 100) / 100,
+        predicted_solar_w: Math.round(avgSolar),
         is_planned: chunk.some((c) => c.is_planned),
         is_current: chunk.some((c) => c.is_current),
       });
@@ -66,7 +68,7 @@ export function PriceScheduleChart({
         .map((b, idx) => {
           const x = bars.length > 1 ? (idx / (bars.length - 1)) * 100 : 50;
           const y = 100 - ((b.predicted_solar_w ?? 0) / (maxSolarW * 1.15)) * 90;
-          return `${x.toFixed(2)},${y.toFixed(2)}`;
+          return `${coord(x)},${coord(y)}`;
         })
         .join(" ")
     : "";
@@ -89,12 +91,12 @@ export function PriceScheduleChart({
               </strong>{" "}
               — {t.chart.total}{" "}
               <strong className="font-semibold text-[var(--evcc-text)]">
-                {hovered.total_price_c_kwh.toFixed(2)} {t.energy.priceUnit}
+                {num(hovered.total_price_c_kwh, fi, 2)} {t.energy.priceUnit}
               </strong>{" "}
               {hovered.known ? (
                 <>
-                  ({t.chart.spot} {hovered.spot_price_c_kwh.toFixed(2)} + {t.chart.fees}{" "}
-                  {hovered.fees_c_kwh.toFixed(2)})
+                  ({t.chart.spot} {num(hovered.spot_price_c_kwh, fi, 2)} + {t.chart.fees}{" "}
+                  {num(hovered.fees_c_kwh, fi, 2)})
                 </>
               ) : (
                 "≈"
@@ -104,13 +106,13 @@ export function PriceScheduleChart({
                   {" "}
                   •{" "}
                   <span className="text-amber-500">
-                    {t.chart.solarPred} {((hovered.predicted_solar_w ?? 0) / 1000).toFixed(1)} kW
+                    {t.chart.solarPred} {kw((hovered.predicted_solar_w ?? 0) / 1000, fi)}
                   </span>
                   {hovered.effective_price_c_kwh !== undefined &&
                     hovered.effective_price_c_kwh < hovered.total_price_c_kwh - 0.1 && (
                       <span className="text-emerald-600 dark:text-emerald-400">
                         {" "}
-                        ({t.chart.effective} {hovered.effective_price_c_kwh.toFixed(1)}{" "}
+                        ({t.chart.effective} {num(hovered.effective_price_c_kwh, fi)}{" "}
                         {t.energy.priceUnit})
                       </span>
                     )}

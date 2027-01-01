@@ -265,11 +265,11 @@ export function ConnectionsSection(props: SectionProps & {
   const c = t.settings.sections.connections;
   return (
     <Card title={c.title} purpose={c.purpose}>
-      <h4 className="text-xs font-semibold uppercase tracking-wide text-slate-500">{t.settings.haSection}</h4>
+      <h4 className="text-sm font-semibold">{t.settings.haSection}</h4>
       <HaConnection {...props} />
       <hr className="border-slate-500/20" />
       <details className="space-y-4" open={props.form.mqtt.enabled}>
-        <summary className="cursor-pointer text-sm font-semibold">{t.settings.mqttSection}</summary>
+        <summary className="disclosure text-sm font-semibold">{t.settings.mqttSection}</summary>
         <MqttSection {...props} />
       </details>
     </Card>

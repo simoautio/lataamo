@@ -3,6 +3,7 @@ import { useI18n } from "../i18n/I18nContext";
 import { describeEvent } from "../i18n/events";
 import { formatChargerStatus, formatTime } from "../i18n/formatReason";
 import type { ControlEventRecord, SessionPoint, SessionSample, SessionSummary } from "../types/api";
+import { amps, cents, coord, duration, kw, percent, perKwh, upTo } from "../i18n/format";
 
 const QUARTER_MS = 900_000;
 const MARGIN_MS = 1_800_000;
@@ -89,10 +90,10 @@ export function SessionCharts({ session, points: recorded, samples, events, time
   const maxKw = niceCeil(Math.max(1, ...[power, requested, house, solar].flatMap((s) => visible(s).map((v) => v.value))));
 
   const line = (steps: Step[], y: (v: number) => number) => runs(visible(steps)).map((run) =>
-    run.map((s, i) => `${i ? "L" : "M"}${x(s.from).toFixed(1)},${y(s.value).toFixed(1)}L${x(s.to).toFixed(1)},${y(s.value).toFixed(1)}`)
+    run.map((s, i) => `${i ? "L" : "M"}${coord(x(s.from))},${coord(y(s.value))}L${coord(x(s.to))},${coord(y(s.value))}`)
       .join("")).join("");
   const area = (steps: Step[], y: (v: number) => number) => runs(visible(steps)).map((run) =>
-    `M${x(run[0].from).toFixed(1)},${y(0)}${line(run, y).replace(/^M/, "L")}L${x(run.at(-1)!.to).toFixed(1)},${y(0)}Z`).join("");
+    `M${coord(x(run[0].from))},${y(0)}${line(run, y).replace(/^M/, "L")}L${coord(x(run.at(-1)!.to))},${y(0)}Z`).join("");
   const kwY = (kw: number) => H - (H * kw) / maxKw;
 
   // Mark the measured slow periods. An open one continues to the last reading.
@@ -124,10 +125,6 @@ export function SessionCharts({ session, points: recorded, samples, events, time
   const stamp = (ms: number, options: Intl.DateTimeFormatOptions = {}) => formatTime(ms, locale, timeZone, {
     hour: "2-digit", minute: "2-digit", hourCycle: "h23", ...options,
   });
-  const n = (value: number, digits = 1) =>
-    value.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
-  const minutes = Math.round(seconds / 60);
-  const chargeTime = minutes >= 60 ? `${Math.floor(minutes / 60)} h ${minutes % 60} min` : `${minutes} min`;
 
   const span = (to - from) / 3_600_000;
   const every = [0.25, 0.5, 1, 2, 3, 6, 12, 24].find((h) => span / h <= 7) ?? 48;
@@ -156,14 +153,14 @@ export function SessionCharts({ session, points: recorded, samples, events, time
   };
   const readout = shown && [
     stamp(end(shown), { weekday: "short" }),
-    `${n(shown.power_w / 1000)} kW`,
-    ...(shown.requested_w ? [`${fi ? "pyydetty" : "requested"} ${n(shown.requested_w / 1000)} kW (${shown.target_a} A)`] : []),
-    ...(shown.offered_a !== null ? [`${fi ? "laturi tarjosi" : "charger offered"} ${n(shown.offered_a)} A`] : []),
-    ...(shown.measured_a !== null ? [`${fi ? "auto otti" : "car drew"} ${n(shown.measured_a)} A`] : []),
-    ...(shown.soc_pct !== null ? [`${fi ? "akku" : "battery"} ${n(shown.soc_pct, 0)} %`] : []),
-    ...(shown.house_w !== null ? [`${fi ? "talon muu kulutus" : "other house load"} ${n(shown.house_w / 1000)} kW`] : []),
-    ...(shown.phase_peak_a !== null ? [`${fi ? "kuormitetuin vaihe" : "busiest phase"} ${n(shown.phase_peak_a, 0)} A`] : []),
-    ...(shown.price_c_kwh !== null ? [`${n(shown.price_c_kwh)} ${fi ? "snt/kWh" : "c/kWh"}`] : []),
+    kw(shown.power_w / 1000, fi),
+    ...(shown.requested_w ? [`${fi ? "pyydetty" : "requested"} ${kw(shown.requested_w / 1000, fi)} (${amps(shown.target_a, fi)})`] : []),
+    ...(shown.offered_a !== null ? [`${fi ? "laturi tarjosi" : "charger offered"} ${amps(shown.offered_a, fi)}`] : []),
+    ...(shown.measured_a !== null ? [`${fi ? "auto otti" : "car drew"} ${amps(shown.measured_a, fi)}`] : []),
+    ...(shown.soc_pct !== null ? [`${fi ? "akku" : "battery"} ${percent(shown.soc_pct, fi)}`] : []),
+    ...(shown.house_w !== null ? [`${fi ? "talon muu kulutus" : "other house load"} ${kw(shown.house_w / 1000, fi)}`] : []),
+    ...(shown.phase_peak_a !== null ? [`${fi ? "kuormitetuin vaihe" : "busiest phase"} ${amps(shown.phase_peak_a, fi)}`] : []),
+    ...(shown.price_c_kwh !== null ? [cents(shown.price_c_kwh, fi)] : []),
     ...(shown.status ? [formatChargerStatus(shown.status, lang)] : []),
   ].join(" · ");
 
@@ -177,7 +174,7 @@ export function SessionCharts({ session, points: recorded, samples, events, time
         <div className="relative w-7 shrink-0 text-right font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
           {labels.map((v) => (
             <span key={v} className="absolute right-0 -translate-y-1/2" style={{ top: `${y(v)}%` }}>
-              {Number.isInteger(v) ? v : v.toFixed(1)}
+              {upTo(v, fi, 1)}
             </span>
           ))}
         </div>
@@ -239,9 +236,9 @@ export function SessionCharts({ session, points: recorded, samples, events, time
       <div className="space-y-1 text-xs tabular-nums">
         {seconds > 0 && (
           <p className="flex flex-wrap gap-x-4 gap-y-0.5">
-            <span>{fi ? "Keskiteho" : "Average"} <strong>{n(average)} kW</strong></span>
-            <span>{fi ? "Huippu" : "Peak"} <strong>{n(peak)} kW</strong></span>
-            <span>{fi ? "Latausaika" : "Charging time"} <strong>{chargeTime}</strong></span>
+            <span>{fi ? "Keskiteho" : "Average"} <strong>{kw(average, fi)}</strong></span>
+            <span>{fi ? "Huippu" : "Peak"} <strong>{kw(peak, fi)}</strong></span>
+            <span>{fi ? "Latausaika" : "Charging time"} <strong>{duration(seconds)}</strong></span>
           </p>
         )}
         <p className="min-h-12 text-[var(--evcc-muted)] sm:min-h-8" aria-live="off">
@@ -265,15 +262,15 @@ export function SessionCharts({ session, points: recorded, samples, events, time
 
       {soc.length > 1 && band("battery", fi ? "Auton akku" : "Car battery", "%", [100, 50, 0], (v) => H - v, "h-24", <>
         {target !== null && <line x2={W} y1={H - target} y2={H - target} data-series="target" className="stroke-emerald-600" strokeWidth="1.5" strokeDasharray="5 3" vectorEffect="non-scaling-stroke" />}
-        <polyline points={soc.map((p) => `${x(end(p)).toFixed(1)},${(H - p.soc_pct!).toFixed(1)}`).join(" ")} data-series="battery"
+        <polyline points={soc.map((p) => `${coord(x(end(p)))},${coord(H - p.soc_pct!)}`).join(" ")} data-series="battery"
           fill="none" className="stroke-sky-500" strokeWidth="2" vectorEffect="non-scaling-stroke" />
       </>, <>
         {key("h-0.5 w-3 bg-sky-500", fi ? "Akun varaus" : "Battery level")}
-        {target !== null && key("w-5 border-t-2 border-dashed border-emerald-600", `${fi ? "Tavoite" : "Target"} ${n(target, 0)} %`)}
+        {target !== null && key("w-5 border-t-2 border-dashed border-emerald-600", `${fi ? "Tavoite" : "Target"} ${percent(target, fi)}`)}
         {common}
       </>)}
 
-      {prices.length > 0 && band("price", fi ? "Sähkön hinta" : "Electricity price", fi ? "snt/kWh" : "c/kWh",
+      {prices.length > 0 && band("price", fi ? "Sähkön hinta" : "Electricity price", perKwh(fi),
         [topPrice, topPrice / 2, ...(lowPrice < 0 ? [lowPrice] : []), 0], priceY, "h-24", <>
           {prices.map(([slot, q]) => {
             const left = x(slot), right = x(slot + QUARTER_MS);
@@ -298,6 +295,7 @@ export function SessionEvents({ events, timeZone }: { events: ControlEventRecord
     // Small moves of the planned quarters are routine. The diagnostics report still lists them.
     const changed = event.metadata.changed;
     if (Array.isArray(changed) && changed.every((c) => c === "schedule")) return [];
+    if (event.event_type === "state_change") return [];
     const text = describeEvent(event, fi, locale, timeZone);
     return text ? [{ event, ...text }] : [];
   });

@@ -8,6 +8,7 @@ import { PriceScheduleChart } from "../PriceScheduleChart";
 import { formatLocalDatetime, nextClockDatetime } from "./ChargingPlanModal";
 import { ModalShell } from "./ModalShell";
 import type { AppSettings, ChargePlan, LiveSnapshot, PricesResponse } from "../../types/api";
+import { kwh } from "../../i18n/format";
 
 const HOUR_PRESETS = [1, 2, 4, 6, 8];
 
@@ -114,7 +115,7 @@ export function GuestPlanModal({
   };
 
   const inputCls =
-    "evcc-inset w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
+    "evcc-inset min-h-11 w-full rounded-xl px-3 py-2 text-sm focus:border-emerald-500 focus:outline-none";
 
   return (
     <ModalShell
@@ -192,8 +193,7 @@ export function GuestPlanModal({
                 <AlertTriangle className="h-4 w-4 text-amber-500" />
                 {preview.shortfall_kwh > 0
                   ? (fi ? "Aika ei riitä, energiaa puuttuu " : "Not enough time, short by ") +
-                    preview.shortfall_kwh.toFixed(2) +
-                    " kWh"
+                    kwh(preview.shortfall_kwh, fi, 2)
                   : preview.message}
               </p>
             ) : (

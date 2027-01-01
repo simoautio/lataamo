@@ -3,6 +3,7 @@ import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
 import { formatTime } from "../i18n/formatReason";
 import type { SessionSample, SessionSummary } from "../types/api";
+import { kwh } from "../i18n/format";
 
 type Props = {
   session: SessionSummary;
@@ -61,12 +62,12 @@ export function PlanProgress({ session, timeZone, samples, now }: Props) {
   return (
     <figure className="space-y-1 text-xs tabular-nums">
       <figcaption className="flex flex-wrap justify-between gap-2 font-semibold">
-        <span className="text-emerald-700 dark:text-emerald-300">{fi ? "Ladattu" : "Delivered"} {session.total_kwh.toFixed(2)} kWh</span>
-        <span className="text-sky-700 dark:text-sky-300">{fi ? "Alkuperäinen suunnitelma" : "Initial plan"} {planned.at(-1)![1].toFixed(2)} kWh</span>
+        <span className="text-emerald-700 dark:text-emerald-300">{fi ? "Ladattu" : "Delivered"} {kwh(session.total_kwh, fi, 2)}</span>
+        <span className="text-sky-700 dark:text-sky-300">{fi ? "Alkuperäinen suunnitelma" : "Initial plan"} {kwh(planned.at(-1)![1], fi, 2)}</span>
       </figcaption>
       <p className="text-[var(--evcc-muted)]">
-        {fi ? "Suunnitelman mukaan tähän mennessä" : "Planned by this time"} {expected.toFixed(2)} kWh
-        {" · "}{fi ? "Ero" : "Difference"} {difference > 0 ? "+" : ""}{difference.toFixed(2)} kWh
+        {fi ? "Suunnitelman mukaan tähän mennessä" : "Planned by this time"} {kwh(expected, fi, 2)}
+        {" · "}{fi ? "Ero" : "Difference"} {difference > 0.005 ? "+" : ""}{kwh(difference, fi, 2)}
       </p>
       <svg role="img" aria-label={title} viewBox="0 -3 400 106" preserveAspectRatio="none" className="h-28 w-full">
         {[0, 25, 50, 75, 100].map(y => <line key={y} x2="400" y1={y} y2={y} stroke="var(--evcc-border)" />)}

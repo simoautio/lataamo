@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -89,7 +89,7 @@ try {
   const opened = event("charging_access", { to_state: "approved", metadata: { tag: "Simo" } });
   assert.deepEqual(describeEvent(opened, true, "fi-FI"), { tone: "good", label: "Lukitus", text: "Lataus sallittu tagilla Simo" });
   assert.equal(describeEvent(opened, false, "en-GB").text, "Charging approved with tag Simo");
-  assert.equal(describeEvent(event("charging_access", { to_state: "approved" }), true, "fi-FI"), null);
+  assert.equal(describeEvent(event("charging_access", { to_state: "approved" }), true, "fi-FI").text, "Lataus sallittiin tälle kytkennälle");
   assert.equal(describeEvent(event("tag_rejected"), true, "fi-FI").text, "Tagi torjuttiin, koska sitä ei ole lisätty tällä lukijalla.");
 
   lang = "en";

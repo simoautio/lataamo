@@ -22,7 +22,7 @@ export function EnergyModal({
   const fi = lang === "fi";
   return (
     <ModalShell
-      title={fi ? "Energiavirta" : "Energy flow"}
+      title={fi ? "Energia" : "Energy"}
       subtitle={
         fi
           ? "Aurinko, talo, verkko, kotiakku ja auton lataus juuri nyt."

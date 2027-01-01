@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createElement } from "react";
-import { renderToStaticMarkup } from "react-dom/server";
+import { renderToStaticMarkup } from "./helpers/render.mjs";
 import { createServer } from "vite";
 
 const server = await createServer({
@@ -201,6 +201,19 @@ try {
   assert.doesNotMatch(embeddedHtml, /evcc-card/);
   assert.equal(embeddedHtml.match(/data-bar="true"/g).length, 48);
   assert.match(embeddedHtml, /Plan ahead, 48 h/);
+
+  // The legend explains only what the chart shows.
+  const priceLegend = (list) => renderToStaticMarkup(createElement(PlanAheadChart, { prices: { timezone: "Europe/Helsinki", slots: list }, plan: null }))
+    .match(/data-legend="price">(.*?)<\/div>/)[1].replace(/<[^>]+>/g, "|");
+  assert.match(priceLegend(slots((h) => 10 + h, { planned: [3] })), /Electricity price.*Planned charging.*Now/);
+  const unplanned = priceLegend(slots((h) => 10 + h));
+  assert.match(unplanned, /Electricity price.*Now/);
+  assert.doesNotMatch(unplanned, /Planned charging|Estimated price/);
+  assert.match(priceLegend(slots((h) => 10 + h, { knownHours: 20 })), /Estimated price/);
+  // Estimates that begin after the visible 24 hours are not explained.
+  const later = q15Slots.map((s, k) => ({ ...s, known: k < 120 }));
+  assert.doesNotMatch(priceLegend(later), /Estimated price/);
+  assert.doesNotMatch(render(later), /Prices are known until/);
 } finally {
   await server.close();
 }

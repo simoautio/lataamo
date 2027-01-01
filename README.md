@@ -14,7 +14,7 @@ Check the controls your charger exposes. Firmware and installation settings can 
 | --- | --- | --- |
 | A charger with a configurable OCPP server | **Built-in OCPP** | OCPP 1.6J or 2.0.1, current profiles, connector status and power or current readings. Use one charging outlet, EVSE 1 and connector 1. |
 | A charger already integrated into Home Assistant | **Home Assistant entities** | An enable switch, pause switch or mode selector plus a writable current limit in amps. A cable or status sensor lets Lataamo detect unplugging. |
-| A charger managed by another controller | **Watch only** | Supply charger measurements through Home Assistant to compare decisions without sending commands. |
+| A charger managed by another controller | **Monitoring only** | Supply charger measurements through Home Assistant to compare decisions without sending commands. |
 | No charger yet | **Demo** | Open the simulated dashboard directly from Welcome. |
 
 [V2C Trydan and go-eCharger examples](lataamo/DOCS.md#v2c-trydan-and-go-echarger) · [Check the Home Assistant entity mapping](lataamo/DOCS.md#home-assistant-charger-entities) · [OCPP setup and test coverage](lataamo/DOCS.md#ocpp-setup-and-commissioning) · [Wallbox Pulsar Plus example](lataamo/DOCS.md#connecting-wallbox-pulsar-plus-built-in-ocpp-16j)
@@ -38,7 +38,7 @@ You need an administrator account and a supported host (`aarch64` or `amd64`). O
 
 Choose **Automatic** in the toolbar theme menu (**More → Theme** on mobile) to follow Home Assistant's light or dark mode. Lataamo follows the browser when opened separately or when the host does not provide a single color scheme. The toolbar choice applies to this browser. Administrators can set the shared default under **Settings → General → Default theme**.
 
-Open **Dashboard view** in the toolbar (**More → Dashboard view** on mobile) to pick Standard, Compact or Wall display. Compact puts the charge limit controls behind a summary row. Wall display uses larger readings and keeps mode and approval controls available. It does not restrict account permissions. You can hide quick actions, metrics, savings and the chart in Standard and Compact. When Home Assistant exposes an accent color, you can turn it on or off in the same menu.
+Open **View** in the toolbar (**More → View** on a phone) to pick Standard, Compact or Wall display. Compact puts the charge limit controls behind a summary row. Wall display uses larger readings and keeps mode and approval controls available. It does not restrict account permissions. You can hide quick actions, metrics, savings and the chart in Standard and Compact. When Home Assistant exposes an accent color, you can turn it on or off in the same menu.
 
 ## Standalone Docker Compose
 
@@ -67,13 +67,13 @@ Compose publishes the OCPP listener on TCP port 8887. Keep plain WS on a trusted
 
 For scheduled charging, follow the five steps below. Select **Include grid meter and solar** on Welcome to add two steps for solar charging and home energy sensors.
 
-1. **Welcome** — Confirm the site time zone. On standalone installations, enable Home Assistant if you need its entities. To explore first, select **Open demo dashboard**. Return through **Settings → Guided setup**.
-2. **Charger** — Choose the connection method above, name the charger and check current limits and phases. **Save and continue** applies each step immediately. Switching from Demo or Watch only to live control selects **Off**, which can pause the charger.
-3. **Price** — Choose Nord Pool and your area, a fixed price, a fixed price with a [consumption effect](lataamo/DOCS.md#fixed-price-with-a-consumption-effect) or a Home Assistant price sensor. Check local taxes and fees.
+1. **Welcome** — Confirm the site time zone. On standalone installations, enable Home Assistant if you need its entities. To explore first, select **Open demo**. Return through **Settings → Guided setup**.
+2. **Charger** — Choose the connection method above, name the charger and check current limits and phases. **Save and continue** applies each step immediately. Switching from Demo or Monitoring only to live control selects **Off**, which can pause the charger.
+3. **Electricity contract** — Choose Nord Pool and your area, a fixed price, a fixed price with a [consumption effect](lataamo/DOCS.md#fixed-price-with-a-consumption-effect) or a Home Assistant price sensor. Check local taxes and fees.
 4. **Vehicle** — Set the car’s usable battery capacity and limit. With a battery percentage sensor, percentage plans follow the car. Otherwise enter the current level in the plan or choose a kWh target.
-5. **Review** — Edit any row to correct a setting. Open the dashboard, select the car and confirm that the cable state matches the charger. Try **Now** and then **Off** while watching the charger. Verify the actual power response before scheduling unattended charging.
+5. **Review** — Edit any row to correct a setting. Open the Home page, select the car and confirm that the cable state matches the charger. Try **Now** and then **Off** while watching the charger. Verify the actual power response before scheduling unattended charging.
 
-| I want to… | On the dashboard |
+| I want to… | On the Home page |
 | --- | --- |
 | Charge for half an hour, then resume the current mode | Plug in, tap **Charge 30 min** and check the return mode. Tap **Cancel** to return early. |
 | Require approval for every plug-in | Choose **Access open → Enable lock**. Approve with **Allow charging**. [RFID tags and phone approval](lataamo/DOCS.md#rfid-tags) are optional. |
@@ -82,7 +82,7 @@ For scheduled charging, follow the five steps below. Select **Include grid meter
 | Use different departures for two cars | Open **Settings → Charging routines** and add a weekly plan for each car. Select the correct car when you plug in. |
 | Change just the next weekly departure | Choose **Edit next departure → This departure only**. Change the time or target for that car and date. |
 | Charge every weekday night | Choose **Timer → Add time**, select the start days, enter the hours and save. An empty timer stays paused. |
-| Use excess solar production | Choose **Solar** next to **Smart**. Check grid export and the minimum power shown on the dashboard. |
+| Use excess solar production | Choose **Solar** next to **Smart**. Check grid export and the minimum power shown on the Home page. |
 | Charge a visitor’s car | Select **Guest**, set the hours and departure, then use **Smart**. |
 
 See the [user guide](lataamo/DOCS.md) for sensors, plans, cost history, diagnostics and updates.
@@ -115,7 +115,7 @@ For manual installation, extract the integration ZIP from [Releases](https://git
 | Installed the integration but there is no controller UI | Install and start the controller using one of the two installation methods above. |
 | App fails to start | Read the app log or run `docker compose logs --tail=100 lataamo`. Check for a port conflict on 8887 or incomplete WSS settings. |
 | OCPP keeps waiting | Check the reachable host, port and exact ID. The final path should contain the ID once. Check **Settings → Charger** for rejected connections. |
-| Connected but no charge | Check the selected mode, vehicle limit, car schedule and lock. Review **Activity & Alerts**. A saved Smart plan runs in Smart mode. |
+| Connected but no charge | Check the selected mode, vehicle limit, car schedule and lock. Review **Activity**. A saved Smart plan runs in Smart mode. |
 | No Home Assistant readings | Check **Settings → Connections**, test the link and refresh the sensor list. Verify units and entity IDs in Home Assistant. |
 | Missing integration or card | Check matching versions, restart Core and the controller app, then reload the dashboard. Check the app log for discovery errors. |
 

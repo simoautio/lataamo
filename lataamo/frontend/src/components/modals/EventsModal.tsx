@@ -1,12 +1,11 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, CheckCircle2, Clock, RefreshCw, Zap } from "lucide-react";
 import { api } from "../../api/client";
-import { formatTime } from "../../i18n/formatReason";
+import { formatDayTime } from "../../i18n/formatReason";
 import { useI18n } from "../../i18n/I18nContext";
 import { ModalShell } from "./ModalShell";
 import { Diagnostics } from "../Diagnostics";
 import { CopyReportButton } from "../settings/CopyReportButton";
-import { alertMessage } from "../../i18n/alerts";
 import { describeEvent } from "../../i18n/events";
 import type { useFaultNotifications } from "../../api/useFaultNotifications";
 import type { AppSettings, LiveSnapshot, ControlEventRecord } from "../../types/api";
@@ -68,7 +67,7 @@ export function EventsModal({
       case "vehicle_full":
         return "bg-sky-500/15 text-sky-700 dark:text-sky-300";
       default:
-        return "bg-[var(--evcc-surface-alt)] text-[var(--evcc-muted)]";
+        return "bg-slate-500/12 text-[var(--evcc-muted)]";
     }
   };
 
@@ -81,9 +80,9 @@ export function EventsModal({
 
   return (
     <ModalShell
-      title={fi ? "Tapahtumat & ilmoitukset" : "Activity & Alerts"}
-      subtitle={snapshot.shadow_mode ? (fi ? "Varjotila" : "Shadow mode")
-        : settings?.charger.driver === "mock" ? (fi ? "Simulaatio" : "Simulation")
+      title={fi ? "Tapahtumat" : "Activity"}
+      subtitle={snapshot.shadow_mode ? (fi ? "Vain seuranta" : "Monitoring only")
+        : settings?.charger.driver === "mock" ? "Demo"
         : (fi ? "Latauksen diagnostiikka" : "Charging diagnostics")}
       onClose={onClose}
     >
@@ -163,18 +162,13 @@ export function EventsModal({
             {fi ? "Ei tapahtumia." : "No events recorded yet."}
           </p>
         ) : (
-          <div className="max-h-[55vh] space-y-2 overflow-y-auto pr-1">
+          <div className="space-y-2">
             {visible.map((ev) => {
-              const access = ev.event_type === "charging_access";
-              const labels: Record<string, string> = {
-                open: "Luvan vaatiminen poistettu", locked: "Lataus lukittu",
-                pending: "Odotetaan latauslupaa", approved: "Lataus sallittu tälle kytkennälle",
-              };
-              const resolved = ev.event_type === "alert_resolved";
-              const code = ev.metadata.alert_code;
-              const described = code ? null : describeEvent(ev, fi, locale, timeZone);
-              const state = resolved ? "vehicle_full" : code ? "fault"
-                : described ? { good: "charging", bad: "enable_pending", info: "" }[described.tone] : ev.to_state;
+              const { label, text, tone } = describeEvent(ev, fi, locale, timeZone)
+                ?? { label: fi ? "Muu tapahtuma" : "Other event", text: "", tone: "info" as const };
+              const state = ev.event_type === "state_change" ? ev.to_state
+                : ev.event_type === "alert_resolved" ? "vehicle_full" : ev.event_type === "alert_opened" ? "fault"
+                : { good: "charging", bad: "enable_pending", info: "" }[tone];
               return (
                 <div
                   key={ev.id}
@@ -184,22 +178,13 @@ export function EventsModal({
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className={`rounded-full px-2 py-0.5 text-[11px] font-semibold ${badge(state)}`}>
-                        {access ? (fi ? "Lukitus" : "Charging access") : resolved ? (fi ? "Poistunut" : "Resolved")
-                          : code ? (fi ? "Hälytys" : "Alert") : described ? described.label : ev.to_state.replace(/_/g, " ")}
+                        {label}
                       </span>
                       <span className="font-mono text-caption text-[var(--evcc-muted)] tabular-nums">
-                        {formatTime(ev.timestamp, locale, timeZone, {
-                          month: "short",
-                          day: "numeric",
-                          hour: "2-digit",
-                          minute: "2-digit",
-                          second: "2-digit",
-                        })}
+                        {formatDayTime(ev.timestamp, locale, timeZone, { second: "2-digit" })}
                       </span>
                     </div>
-                    <p className="mt-1 text-xs text-[var(--evcc-text)]">
-                      {described ? described.text : access && fi ? labels[ev.to_state] : typeof code === "string" ? alertMessage(code, fi)[0] : ev.reason}
-                    </p>
+                    {text && <p className="mt-1 text-xs text-[var(--evcc-text)]">{text}</p>}
                   </div>
                 </div>
               );

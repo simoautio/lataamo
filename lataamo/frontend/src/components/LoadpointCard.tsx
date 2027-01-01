@@ -22,8 +22,6 @@ import { useI18n } from "../i18n/I18nContext";
 import {
   formatChargerStatus,
   formatCountdown,
-  formatDuration,
-  formatPower,
   ocppAdviceText,
   formatStatusReason,
   formatVehicleSoc,
@@ -37,6 +35,7 @@ import { VehicleSocBar } from "./VehicleSocBar";
 import { ChargingAccess } from "./ChargingAccess";
 import { SchedulePanel, SolarPanel } from "./ModePanels";
 import type { AppSettings, ChargeMode, LiveSnapshot, PricesResponse, TemporaryAction } from "../types/api";
+import { amps, duration, kwh, money, num, percent, perKwh, power, shownName, kwhUpTo } from "../i18n/format";
 
 export function LoadpointCard({
   view = defaults,
@@ -80,7 +79,7 @@ export function LoadpointCard({
   const isMock = snapshot.charger.protocol_version === "mock";
   const batEnabled = Boolean(settings?.battery.enabled);
   const batBoost = Boolean(settings?.battery.boost_active);
-  const amps = stale ? null : chargingAmps(snapshot.charger);
+  const current = stale ? null : chargingAmps(snapshot.charger);
   const phasesConfigured = settings?.charger.phases_configured ?? 0;
 
   const [quickError, setQuickError] = useState(false);
@@ -148,7 +147,7 @@ export function LoadpointCard({
   const statusText = stale || meterOutdated
     ? (fi ? "Nykyistä lataustehoa ei voi vahvistaa." : "Current charging power is unknown.")
     : waitingForPower && snapshot.charger.status === "SuspendedEVSE"
-    ? (wait != null ? (fi ? "Odotettu " : "Waiting ") + (wait < 60 ? wait + " s" : formatDuration(wait)) :
+    ? (wait != null ? (fi ? "Odotettu " : "Waiting ") + (wait < 60 ? wait + "\u00a0s" : duration(wait)) :
       fi ? "Laturi keskeytti virransyötön" : "Charger paused power delivery")
     : waitingForPower && wait != null && snapshot.charger.acknowledged_current_a != null
     ? (fi ? `Laturi hyväksyi ${snapshot.charger.acknowledged_current_a} A · odotettu ${wait} s`
@@ -190,12 +189,12 @@ export function LoadpointCard({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className={`flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 ${compact ? "flex-1" : ""}`}>
             <h2 className="text-xs font-medium text-[var(--evcc-muted)] [overflow-wrap:anywhere]">
-              {settings?.site.loadpoint_name || t.settings.sections.charger.title}
+              {shownName(settings?.site.loadpoint_name || t.settings.sections.charger.title, fi)}
             </h2>
             {isMock && (
               <span className="inline-flex items-center gap-1 rounded-md bg-amber-500/15 px-2 py-1 text-caption font-semibold text-amber-800 dark:text-amber-300">
                 <FlaskConical className="size-3.5" />
-                {fi ? "Simulaatiotila" : "Simulation mode"}
+                Demo
               </span>
             )}
           </div>
@@ -204,7 +203,7 @@ export function LoadpointCard({
             {wall && snapshot.access === "open" && !snapshot.shadow_mode && (
               <span className="text-xs text-[var(--evcc-muted)]">{fi ? "Lukitus pois" : "Access open"}</span>
             )}
-            {wall && <strong className="text-lg [overflow-wrap:anywhere]">{activeVehicle?.name}</strong>}
+            {wall && <strong className="text-lg [overflow-wrap:anywhere]">{shownName(activeVehicle?.name ?? "", fi)}</strong>}
             {!wall && vehicles.length > 0 && (
               <label className="evcc-inset flex min-w-0 items-center gap-1.5 rounded-xl pr-1 pl-2.5 hover:border-emerald-500/45 focus-within:ring-2 focus-within:ring-[var(--ui-accent)]">
                 <VehicleIcon
@@ -220,7 +219,7 @@ export function LoadpointCard({
                 >
                   {vehicles.map((v) => (
                     <option key={v.id} value={v.id}>
-                      {v.id === "guest" ? (fi ? "Vieras" : "Guest") : v.name}
+                      {v.id === "guest" ? (fi ? "Vieras" : "Guest") : shownName(v.name, fi)}
                     </option>
                   ))}
                 </select>
@@ -255,7 +254,7 @@ export function LoadpointCard({
             {heading}
           </strong>
           {!wall && isCharging && <strong className="ml-auto text-xl font-bold tabular-nums text-emerald-700 dark:text-emerald-300">
-            {formatPower(snapshot.charger.power_w)}
+            {power(snapshot.charger.power_w, fi)}
           </strong>}
           <p className={`w-full min-w-0 text-[var(--evcc-muted)] [overflow-wrap:anywhere] ${wall ? "w-full text-lg sm:mt-2 sm:text-2xl" : compact ? "text-xs" : "text-sm"}`}>
             {statusText}
@@ -344,21 +343,20 @@ export function LoadpointCard({
           : "Command failed. Check the car and charger connection."}</p>}
 
         {!wall && <details className="group/readings mt-3 border-t border-[var(--evcc-border)]" key={activeVehicle?.id}>
-          <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-2 text-sm font-medium [&::-webkit-details-marker]:hidden">
-            {fi ? "Latauksen lisätiedot" : "Charging details"}
-            <span className="ml-auto text-xs text-[var(--evcc-muted)]">
+          <summary className="disclosure text-sm font-medium">
+            <span className="flex-1">{fi ? "Latauksen lisätiedot" : "Charging details"}</span>
+            <span className="text-xs text-[var(--evcc-muted)]">
               {fi ? "Latausraja" : "Charge limit"} {snapshot.telemetry.vehicle_soc_pct != null
-                ? (activeVehicle?.limit_soc_pct ?? 80) + "%"
-                : settings?.smart.limit_energy_kwh ? settings.smart.limit_energy_kwh + " kWh" : fi ? "Ei rajaa" : "No limit"}
+                ? percent(activeVehicle?.limit_soc_pct ?? 80, fi)
+                : settings?.smart.limit_energy_kwh ? kwhUpTo(settings.smart.limit_energy_kwh, fi) : fi ? "Ei rajaa" : "No limit"}
             </span>
-            <ChevronRight className="size-4 transition group-open/readings:rotate-90" />
           </summary>
           <VehicleSocBar snapshot={snapshot} settings={settings} onUpdated={onUpdated} />
           <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-[var(--evcc-muted)] sm:grid-cols-3">
-            <span>{fi ? "Virtapyyntö" : "Requested"} {stale ? "—" : snapshot.target_current_a != null ? snapshot.target_current_a + " A" : "—"}</span>
-            <span>{fi ? "Toteutunut" : "Measured"} {stale || snapshot.charger.meter_stale || snapshot.charger.measured_current_a == null ? "—" : snapshot.charger.measured_current_a.toLocaleString(locale, {maximumFractionDigits: 1}) + " A"}</span>
+            <span>{fi ? "Virtapyyntö" : "Requested"} {stale ? "—" : amps(snapshot.target_current_a, fi)}</span>
+            <span>{fi ? "Toteutunut" : "Measured"} {stale || snapshot.charger.meter_stale ? "—" : amps(snapshot.charger.measured_current_a, fi)}</span>
             {!stale && !snapshot.charger.meter_stale && snapshot.charger.phase_currents_a?.map((value, i) =>
-              <span key={i}>L{i + 1} · {value == null ? "—" : value.toLocaleString(locale, {maximumFractionDigits: 1}) + " A"}</span>)}
+              <span key={i}>L{i + 1} · {amps(value, fi)}</span>)}
           </div>
           {/* Live charging indicator: power now and the price per kWh right now */}
           {isCharging && (
@@ -368,31 +366,28 @@ export function LoadpointCard({
             >
               <span className="inline-flex items-baseline gap-2">
                 <Zap className="h-4 w-4 self-center text-emerald-500" />
-                <strong className="text-xl font-bold">{formatPower(snapshot.charger.power_w)}</strong>
+                <strong className="text-xl font-bold">{power(snapshot.charger.power_w, fi)}</strong>
                 {snapshot.current_price && (
                   <>
                     <span className="text-[var(--evcc-muted)]">×</span>
                     <button type="button" className="text-xl font-bold enabled:underline enabled:decoration-dotted enabled:underline-offset-4"
                       aria-label={fi ? "Näytä nykyhinnan erittely" : "Show current price breakdown"}
                       aria-expanded={showCost} disabled={!settings} onClick={() => setShowCost(!showCost)}>
-                      {snapshot.current_price.total_price_c_kwh.toFixed(1)}
+                      {num(snapshot.current_price.total_price_c_kwh, fi)}
                     </button>
                     <span className="text-xs text-[var(--evcc-muted)]">
-                      {fi ? "snt/kWh" : "c/kWh"}
+                      {perKwh(fi)}
                     </span>
                   </>
                 )}
               </span>
               {snapshot.current_price && (
                 <span className="text-xs font-medium text-emerald-700 dark:text-emerald-300">
-                  ≈ €
-                  {(
+                  ≈ {money(
                     (snapshot.charger.power_w / 1000) *
                     ((snapshot.current_price.effective_price_c_kwh ??
                       snapshot.current_price.total_price_c_kwh) /
-                      100)
-                  ).toFixed(2)}
-                  /h
+                      100), fi)}/h
                   {snapshot.current_price.effective_price_c_kwh !== undefined &&
                     snapshot.current_price.effective_price_c_kwh <
                       snapshot.current_price.total_price_c_kwh - 0.1 &&
@@ -420,12 +415,11 @@ export function LoadpointCard({
                 <span>{fi ? "Teho" : "Power"}</span>
               </div>
               <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
-                {stale || snapshot.charger.meter_stale ? "—" : formatPower(snapshot.charger.power_w)}
+                {stale || snapshot.charger.meter_stale ? "—" : power(snapshot.charger.power_w, fi)}
               </div>
               <div className="mt-0.5 text-caption text-[var(--evcc-muted)] tabular-nums">
-                {amps == null ? "—" : amps.toLocaleString(locale, { maximumFractionDigits: 1 }) + " A"} ·{" "}
-                {phasesConfigured || snapshot.charger.active_phases}P
-                {phasesConfigured ? "" : " (auto)"}
+                {amps(current, fi)} ·{" "}
+                {phasesConfigured || snapshot.charger.active_phases}{fi ? "-vaihe" : "-phase"}
               </div>
             </div>
 
@@ -435,11 +429,11 @@ export function LoadpointCard({
                 <span>{fi ? "Ladattu" : "Charged"}</span>
               </div>
               <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
-                {(snapshot.active_session?.total_kwh ?? 0).toFixed(1)} kWh
+                {kwh(snapshot.active_session?.total_kwh ?? 0, fi)}
               </div>
               <div className="mt-0.5 text-caption font-medium text-emerald-700 tabular-nums dark:text-emerald-400">
-                {(snapshot.active_session?.solar_share_pct ?? 0).toFixed(0)}% ☀ · €
-                {(snapshot.active_session?.total_cost ?? 0).toFixed(2)}
+                {percent(snapshot.active_session?.solar_share_pct ?? 0, fi)} ☀ ·{" "}
+                {money(snapshot.active_session?.total_cost ?? 0, fi)}
               </div>
             </div>
 
@@ -449,11 +443,11 @@ export function LoadpointCard({
                 <span>{fi ? "Kesto" : "Duration"}</span>
               </div>
               <div className="mt-1.5 text-sm font-semibold tracking-tight tabular-nums sm:text-lg">
-                {formatDuration(snapshot.session_duration_s)}
+                {duration(snapshot.session_duration_s)}
               </div>
               <div className="mt-0.5 text-caption [overflow-wrap:anywhere] text-[var(--evcc-muted)] tabular-nums">
                 {snapshot.estimated_remaining_s && !(snapshot.mode === "smart" && snapshot.plan?.departure_at)
-                  ? `~${formatDuration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
+                  ? `~${duration(snapshot.estimated_remaining_s)} ${fi ? "jälj." : "rem"}`
                   : snapshot.charger.status_known === false
                     ? fi ? "Ei tilatietoa" : "No status yet"
                     : formatChargerStatus(snapshot.charger.status, lang)}
@@ -476,7 +470,7 @@ export function LoadpointCard({
               }`}
             >
               <Battery className="h-3.5 w-3.5" />
-              <span>{fi ? "Akku-boost" : "Battery Boost"}</span>
+              <span>{fi ? "Lataus kotiakusta" : "Battery Boost"}</span>
               <strong className="font-semibold">
                 {batBoost ? (fi ? "Päällä" : "On") : fi ? "Pois" : "Off"}
               </strong>
@@ -520,7 +514,7 @@ export function LoadpointCard({
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="flex flex-col gap-2">
                 <span className="flex justify-between text-[var(--evcc-muted)]">
-                  <span>{fi ? "Maksimivirta" : "Max Current"}</span>
+                  <span>{fi ? "Maksimivirta" : "Max current"}</span>
                   <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
                     {maxCurrent.value} A
                   </strong>
@@ -530,7 +524,7 @@ export function LoadpointCard({
 
               <label className="flex flex-col gap-2">
                 <span className="flex justify-between text-[var(--evcc-muted)]">
-                  <span>{fi ? "Minimivirta" : "Min Current"}</span>
+                  <span>{fi ? "Minimivirta" : "Min current"}</span>
                   <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
                     {minCurrent.value} A
                   </strong>
@@ -549,7 +543,7 @@ export function LoadpointCard({
                 <span className="flex justify-between text-[var(--evcc-muted)]">
                   <span>{fi ? "Vähimmäisvaraus" : "Minimum charge"}</span>
                   <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
-                    {minSoc.value}%
+                    {percent(minSoc.value, fi)}
                   </strong>
                 </span>
                 <input type="range" min={0} max={60} step={5} {...minSoc} className="w-full" />
@@ -557,7 +551,7 @@ export function LoadpointCard({
 
               <label className="flex flex-col gap-2">
                 <span className="flex justify-between text-[var(--evcc-muted)]">
-                  <span>{fi ? "Istunnon energiaraja" : "Session Energy Limit"}</span>
+                  <span>{fi ? "Latauskerran energiaraja" : "Session energy limit"}</span>
                   <strong className="font-semibold text-[var(--evcc-text)] tabular-nums">
                     {limitEnergy.value > 0 ? `${limitEnergy.value} kWh` : fi ? "Ei rajaa" : "Off"}
                   </strong>
@@ -632,15 +626,15 @@ export function LoadpointCard({
         <div className={`flex flex-wrap items-center gap-y-1 text-[var(--evcc-muted)] tabular-nums ${compact ? "gap-x-2" : "gap-x-4"}`}>
           <span className="inline-flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-400">
             <Zap className="h-3.5 w-3.5" />
-            {(d30?.solar_share_pct ?? 0).toFixed(0)}% {fi ? "aurinkoa" : "solar"}
+            {percent(d30?.solar_share_pct ?? 0, fi)} {fi ? "aurinkoa" : "solar"}
           </span>
           <span>
-            {(d30?.avg_price_c_kwh ?? 0).toFixed(1)} {fi ? "snt/kWh ka." : "c/kWh avg"}
+            {num(d30?.avg_price_c_kwh ?? 0, fi)} {fi ? "snt/kWh ka." : "c/kWh avg"}
           </span>
           <span>
             {fi ? "Säästö (30 pv):" : "Saved (30d):"}{" "}
             <strong className="font-semibold text-emerald-700 dark:text-emerald-400">
-              €{(d30?.estimated_savings ?? 0).toFixed(2)}
+              {money(d30?.estimated_savings ?? 0, fi)}
             </strong>
           </span>
         </div>

@@ -1,3 +1,4 @@
+import { shownName } from "../../i18n/format";
 import { useI18n } from "../../i18n/I18nContext";
 import { EntityPicker } from "../EntityPicker";
 import { NumberField } from "../NumberField";
@@ -28,7 +29,8 @@ export function ChargerSection({
   lanHost: string | null;
   timeZone?: string;
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  const fi = lang === "fi";
   const choice = driverChoice(form);
   const issue = wizard && chargerIssue(form, entities);
   const c = form.charger;
@@ -58,7 +60,7 @@ export function ChargerSection({
           ))}
         </fieldset>
         {wizard && choice !== "mock" && <Field {...t.fields.loadpointName}>
-          <input value={form.site.loadpoint_name} className={inputCls}
+          <input value={shownName(form.site.loadpoint_name, fi)} className={inputCls}
             onChange={(e) => patch("site", { loadpoint_name: e.target.value })} />
         </Field>}
         {(!wizard || choice !== "mock") && <div className="grid grid-cols-2 gap-4 sm:grid-cols-3">

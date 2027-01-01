@@ -7,7 +7,9 @@ import type { LogEntry } from "../../types/api";
 import { CopyReportButton } from "./CopyReportButton";
 
 export function LogsTab({ timeZone }: { timeZone?: string }) {
-  const { t, locale } = useI18n();
+  const { t, lang, locale } = useI18n();
+  const fi = lang === "fi";
+  const names = { all: fi ? "Kaikki" : "All", control: fi ? "Ohjaus" : "Control", ocpp: "OCPP", ha: "Home Assistant", mqtt: "MQTT" };
   const [logs, setLogs] = useState<LogEntry[]>([]);
   const [logCategory, setLogCategory] = useState("all");
 
@@ -40,13 +42,13 @@ export function LogsTab({ timeZone }: { timeZone?: string }) {
               key={cat}
               type="button"
               onClick={() => setLogCategory(cat)}
-              className={`rounded-lg px-2.5 py-1 text-xs font-semibold uppercase ${
+              className={`rounded-lg px-2.5 py-1 text-xs font-semibold ${
                 logCategory === cat
                   ? "bg-emerald-500 text-slate-950"
                   : "evcc-inset text-slate-500"
               }`}
             >
-              {cat}
+              {names[cat]}
             </button>
           ))}
         </div>

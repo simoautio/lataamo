@@ -1,9 +1,8 @@
 import type { ReactNode } from "react";
-import { ChevronRight } from "lucide-react";
 import { useI18n } from "../../i18n/I18nContext";
 
 export const inputCls =
-  "evcc-inset w-full rounded-xl px-3.5 py-2 text-sm transition hover:border-[var(--evcc-border-strong)] focus:border-emerald-500 focus:outline-none";
+  "evcc-inset w-full rounded-xl min-h-11 px-3.5 py-2 text-sm transition hover:border-[var(--evcc-border-strong)] focus:border-emerald-500 focus:outline-none";
 
 export function RequiredMark() {
   const { t } = useI18n();
@@ -75,12 +74,11 @@ export function CheckField({
 export function Advanced({ children }: { children: ReactNode }) {
   const { t } = useI18n();
   return (
-    <details className="group border-t border-[var(--evcc-border)] pt-3">
-      <summary className="inline-flex cursor-pointer list-none items-center gap-1.5 text-xs font-medium text-[var(--evcc-muted)] transition hover:text-[var(--evcc-text)]">
-        <ChevronRight className="h-3.5 w-3.5 transition-transform group-open:rotate-90" />
+    <details className="border-t border-[var(--evcc-border)] pt-1">
+      <summary className="disclosure text-sm font-medium">
         {t.settings.advanced}
       </summary>
-      <div className="mt-3.5 grid gap-4 sm:grid-cols-2">{children}</div>
+      <div className="mt-2 grid gap-4 sm:grid-cols-2">{children}</div>
     </details>
   );
 }

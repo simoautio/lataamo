@@ -2,9 +2,10 @@ import { useEffect, useState } from "react";
 import { Target } from "lucide-react";
 import { api } from "../api/client";
 import { useI18n } from "../i18n/I18nContext";
-import { formatTime } from "../i18n/formatReason";
+import { formatTime, formatDayTime } from "../i18n/formatReason";
 import type { AppSettings, LiveSnapshot } from "../types/api";
 import { PowerPrediction } from "./Predictions";
+import { km, kwh, kwhUpTo, num, percent, percentUpTo } from "../i18n/format";
 
 const SOC_PRESETS = [60, 80, 90, 100];
 const KWH_PRESETS = [0, 10, 20, 40];
@@ -65,17 +66,17 @@ export function VehicleSocBar({
       : null;
 
   const readings = [
-    { label: fi ? "Toimintamatka" : "Range", source: vehicle?.range_entity, value: rangeKm, unit: " km" },
-    { label: fi ? "Auton tavoite" : "Car target", source: vehicle?.target_soc_entity, value: snapshot.telemetry.vehicle_target_soc_pct, unit: "%" },
-    { label: fi ? "Matkamittari" : "Odometer", source: vehicle?.odometer_entity, value: snapshot.telemetry.vehicle_odometer_km, unit: " km" },
+    { label: fi ? "Toimintamatka" : "Range", source: vehicle?.range_entity, value: rangeKm, show: km },
+    { label: fi ? "Auton tavoite" : "Car target", source: vehicle?.target_soc_entity, value: snapshot.telemetry.vehicle_target_soc_pct, show: percent },
+    { label: fi ? "Matkamittari" : "Odometer", source: vehicle?.odometer_entity, value: snapshot.telemetry.vehicle_odometer_km, show: km },
   ].filter((item) => item.source || item.value != null);
   const vehicleReadings = readings.length > 0 && (
     <dl className="flex flex-wrap gap-x-6 gap-y-2 text-sm tabular-nums">
-      {readings.map(({ label, value, unit }) => (
+      {readings.map(({ label, value, show }) => (
         <div key={label}>
           <dt className="text-caption text-[var(--evcc-muted)]">{label}</dt>
           <dd className="font-semibold">
-            {value == null ? "—" : Math.round(value).toLocaleString(locale) + unit}
+            {show(value, fi)}
           </dd>
         </div>
       ))}
@@ -94,23 +95,21 @@ export function VehicleSocBar({
         <div className="flex flex-wrap items-end justify-between gap-2">
           <div className="flex flex-wrap items-baseline gap-2.5">
             <span className="text-4xl leading-none font-bold tracking-tight tabular-nums">
-              {estimate == null ? Math.round(clampedSoc) :
-                clampedSoc.toLocaleString(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 })}
+              {num(clampedSoc, fi, estimate == null ? 0 : 1)}
               <span className="ml-0.5 text-xl font-semibold text-[var(--evcc-muted)]">%</span>
             </span>
             {estimate != null && reported != null && updated ? (
               <span className="flex flex-col gap-0.5 text-caption text-[var(--evcc-muted)]">
                 <strong className="text-[var(--evcc-text)]">{fi ? "Arvio" : "Estimate"}</strong>
                 <span title={formatTime(updated, locale, settings?.site.timezone)}>
-                  {fi ? "Auto ilmoitti" : "Car reported"} {reported.toLocaleString(locale)} % ·{" "}
+                  {fi ? "Auto ilmoitti" : "Car reported"} {percentUpTo(reported, fi)} ·{" "}
                   {minutes < 1 ? (fi ? "juuri nyt" : "just now") : minutes + (fi ? " min sitten" : " min ago")}
                 </span>
               </span>
             ) : updated && (
               <span className="text-caption text-[var(--evcc-muted)]">
                 {fi ? "Home Assistant päivitetty" : "Home Assistant updated"}{" "}
-                {formatTime(updated, locale, settings?.site.timezone,
-                  { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                {formatDayTime(updated, locale, settings?.site.timezone)}
               </span>
             )}
           </div>
@@ -124,9 +123,9 @@ export function VehicleSocBar({
           >
             <Target className="h-3 w-3 text-emerald-500" />
             <span>{fi ? "Lataamon raja" : "Lataamo limit"}</span>
-            <strong className="font-semibold text-[var(--evcc-text)]">{draftLimitSoc}%</strong>
+            <strong className="font-semibold text-[var(--evcc-text)]">{percent(draftLimitSoc, fi)}</strong>
             {addKwh > 0.5 && (
-              <span className="hidden opacity-75 sm:inline">(+{addKwh.toFixed(0)} kWh)</span>
+              <span className="hidden opacity-75 sm:inline">(+{kwh(addKwh, fi, 0)})</span>
             )}
           </div>
         </div>
@@ -140,8 +139,8 @@ export function VehicleSocBar({
               className="pointer-events-none absolute -top-7 z-30 -translate-x-1/2 rounded-lg bg-slate-900 px-2 py-0.5 text-caption font-semibold whitespace-nowrap text-white shadow-lg tabular-nums dark:bg-emerald-400 dark:text-slate-950"
               style={{ left: `${Math.min(92, Math.max(8, draftLimitSoc))}%` }}
             >
-              {draftLimitSoc}%
-              {estRangeAtLimit !== null ? ` · ~${estRangeAtLimit} km` : addKwh > 0.5 ? ` · +${addKwh.toFixed(0)} kWh` : ""}
+              {percent(draftLimitSoc, fi)}
+              {estRangeAtLimit !== null ? ` · ~${km(estRangeAtLimit, fi)}` : addKwh > 0.5 ? ` · +${kwh(addKwh, fi, 0)}` : ""}
             </div>
           )}
 
@@ -188,7 +187,7 @@ export function VehicleSocBar({
               <div
                 className="pointer-events-none absolute top-0 bottom-0 z-20 w-0.5 bg-rose-400"
                 style={{ left: `${minSoc}%` }}
-                title={`${fi ? "Vähimmäisvaraus" : "Minimum charge"} ${minSoc}%`}
+                title={`${fi ? "Vähimmäisvaraus" : "Minimum charge"} ${percent(minSoc, fi)}`}
               />
             )}
 
@@ -197,7 +196,7 @@ export function VehicleSocBar({
               <div
                 className="pointer-events-none absolute top-0 bottom-0 z-20 w-1 bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.6)]"
                 style={{ left: `calc(${planTargetSoc}% - 2px)` }}
-                title={`${fi ? "Suunnitelma" : "Plan"}: ${planTargetSoc}%`}
+                title={`${fi ? "Suunnitelma" : "Plan"}: ${percent(planTargetSoc, fi)}`}
               />
             )}
 
@@ -238,13 +237,13 @@ export function VehicleSocBar({
             {minSoc > 0 && (
               <span className="inline-flex items-center gap-1 text-rose-500 dark:text-rose-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-rose-400" />
-                Min {minSoc}%
+                {fi ? "Vähintään" : "Min"} {percent(minSoc, fi)}
               </span>
             )}
             {planTargetSoc !== null && (
               <span className="inline-flex items-center gap-1 font-medium text-sky-600 tabular-nums dark:text-sky-400">
                 <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                {fi ? "Lähtötavoite" : "Plan"}: {planTargetSoc}%
+                {fi ? "Lähtötavoite" : "Plan"}: {percent(planTargetSoc, fi)}
               </span>
             )}
             {minSoc === 0 && planTargetSoc === null && (
@@ -266,7 +265,7 @@ export function VehicleSocBar({
                     : "evcc-inset text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
                 }`}
               >
-                {preset}%
+                {percent(preset, fi)}
               </button>
             ))}
           </div>
@@ -285,13 +284,13 @@ export function VehicleSocBar({
     <div className="space-y-2.5">
       {vehicle?.soc_entity && (
         <p className="text-xs text-amber-600 dark:text-amber-400">
-          {fi ? "Auton varaustaso ei ole saatavilla Home Assistantista." : "Vehicle battery level unavailable from Home Assistant."}
+          {fi ? "Auton akun varaus ei ole saatavilla Home Assistantista." : "Vehicle battery level unavailable from Home Assistant."}
         </p>
       )}
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div className="flex items-baseline gap-2">
           <span className="text-3xl leading-none font-bold tracking-tight tabular-nums">
-            {chargedKwh.toFixed(1)}
+            {num(chargedKwh, fi)}
             <span className="ml-1 text-base font-semibold text-[var(--evcc-muted)]">kWh</span>
           </span>
           <span className="text-xs text-[var(--evcc-muted)]">{fi ? "ladattu" : "charged"}</span>
@@ -300,7 +299,7 @@ export function VehicleSocBar({
           <Target className="h-3 w-3 text-emerald-500" />
           {fi ? "Energiaraja" : "Energy limit"}:{" "}
           <strong className="font-semibold text-[var(--evcc-text)]">
-            {draftLimitKwh > 0 ? `${draftLimitKwh} kWh` : fi ? "Ei rajaa" : "Unlimited"}
+            {draftLimitKwh > 0 ? kwhUpTo(draftLimitKwh, fi) : fi ? "Ei rajaa" : "Unlimited"}
           </strong>
         </span>
       </div>
@@ -344,7 +343,7 @@ export function VehicleSocBar({
                 : "evcc-inset text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
             }`}
           >
-            {preset === 0 ? "∞" : `${preset} kWh`}
+            {preset === 0 ? "∞" : kwhUpTo(preset, fi)}
           </button>
         ))}
       </div>

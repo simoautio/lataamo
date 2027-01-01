@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.37.0";
+const CARD_VERSION = "0.38.0";
 
 const PRIMARY_MODES = ["off", "smart", "pv", "now"];
 
@@ -65,7 +65,7 @@ const TEXT = {
       outdated: "Auton lukema ei ole muuttunut puoleen tuntiin.",
     },
     limit: "raja",
-    session: "Istunto",
+    session: "Latauskerta",
     nextCharge: "Seuraava",
     priceNow: "Sähkön hinta",
     planAverage: "Suunnitelman ka.",
@@ -99,7 +99,7 @@ const TEXT = {
     editorLanguage: "Kortin kieli",
     editorDefault: "Lataamon kieli (oletus)",
     editorHA: "Home Assistantin kieli",
-    editorCompact: "Tiivis näkymä (vain tila ja lataustavan valinta)",
+    editorCompact: "Tiivis näkymä (vain tila ja lataustilan valinta)",
     editorShowPlan: "Näytä suunnitelmarivi ja pikasäädöt",
     editorOpenUrl: "Lataamon osoite (valinnainen linkki, esim. /lataamo)",
     editorPrefix: "Entiteetin etuliite (valinnainen, esim. lataamo)",
@@ -217,23 +217,38 @@ function formatClock(iso, locale, timeZone, withDay = false) {
   }
 }
 
+/** The same notation as in the Lataamo app: "1,56 €" in Finnish, "€1.56" in English. */
+const NB = "\u00a0"; // Keeps a number and its unit on the same line.
+function num(value, fi, max = 1, min = max) {
+  const text = Math.abs(value).toLocaleString(fi ? "fi-FI" : "en-GB", { minimumFractionDigits: min, maximumFractionDigits: max });
+  return value < 0 && /[1-9]/.test(text) ? "−" + text : text;
+}
+const withUnit = (value, fi, unit, max = 1, min = max) => num(value, fi, max, min) + NB + unit;
+const percent = (value, fi) => num(value, fi, 0) + (fi ? NB : "") + "%";
+function money(value, fi, unit = "EUR") {
+  const text = num(value, fi, 2);
+  if (unit !== "EUR" && unit !== "€") return text + NB + unit;
+  return fi ? text + NB + "€" : text.startsWith("−") ? "−€" + text.slice(1) : "€" + text;
+}
+/** The ready-made car name in the card's language. Home Assistant keeps the original option. */
+const carName = (name, fi) => (fi && name === "My EV" ? "Oma auto" : name);
+
 function planOverview(plan, locale, active) {
   const fi = locale === "fi-FI";
   const departure = formatClock(plan.departure_at, locale, plan.time_zone, true);
   if (!departure || !Number.isFinite(plan.target_value)) return "";
-  const number = (value) => value.toLocaleString(locale, { maximumFractionDigits: 2 });
-  const price = (value) => value.toLocaleString(locale, { style: "currency", currency: "EUR" });
-  const unit = plan.target_type === "hours" ? " h" : plan.target_type === "soc" ? "%" : " kWh";
+  const target = plan.target_type === "soc" ? percent(plan.target_value, fi)
+    : withUnit(plan.target_value, fi, plan.target_type === "hours" ? "h" : "kWh", 2, 0);
   const source = plan.routine_changed ? (fi ? "Muutettu lähtö" : "Changed departure")
     : plan.routine ? (fi ? "Viikkorutiini" : "Weekly routine") : (fi ? "Tavoite" : "Target");
-  const lines = [`${source} · ${number(plan.target_value)}${unit} · ${fi ? "Lähtö" : "Departure"} ${departure}`];
+  const lines = [`${source} · ${target} · ${fi ? "Lähtö" : "Departure"} ${departure}`];
   const risk = plan.deadline_warning || plan.schedule_risk || plan.limit_conflict;
   const finish = formatClock(plan.estimated_finish_at, locale, plan.time_zone, true);
   if (active && !risk && finish) lines.push((fi ? "Valmis arviolta " : "Estimated finish ") + finish);
-  if (plan.configured_power_kw > 0) lines.push((fi ? "Suunnitteluteho " : "Planning power ") + number(plan.configured_power_kw) + " kW");
+  if (plan.configured_power_kw > 0) lines.push((fi ? "Suunnitteluteho " : "Planning power ") + withUnit(plan.configured_power_kw, fi, "kW", 2, 0));
   if (Number.isFinite(plan.estimated_cost) && !plan.deadline_warning) {
-    let cost = (fi ? "Hinta-arvio " : "Estimated cost ") + price(plan.estimated_cost);
-    if (plan.estimated_savings > 0) cost += (fi ? " · Säästö " : " · Savings ") + price(plan.estimated_savings);
+    let cost = (fi ? "Hinta-arvio " : "Estimated cost ") + money(plan.estimated_cost, fi);
+    if (plan.estimated_savings > 0) cost += (fi ? " · Säästö " : " · Savings ") + money(plan.estimated_savings, fi);
     lines.push(cost);
   }
   if (plan.slowed) lines.push(fi ? "Lataus on hidastunut. Suunnitelma on päivitetty." : "Charging slowed down. The plan was updated.");
@@ -886,7 +901,8 @@ export class LataamoCard extends HTMLElement {
     const ids = resolveLataamoEntities(this._hass, this._config);
     const lang = cardLanguage(this._hass, this._config, ids);
     const t = TEXT[lang];
-    const locale = lang === "fi" ? "fi-FI" : "en-GB";
+    const fi = lang === "fi";
+    const locale = fi ? "fi-FI" : "en-GB";
     const st = (k) => (ids[k] ? this._hass.states[ids[k]] : null);
 
     if (!ids.mode && !ids.control_state && !ids.ev_power_w) {
@@ -937,7 +953,8 @@ export class LataamoCard extends HTMLElement {
     const nextStart = mode !== "pv"
       ? formatClock(strVal(st("next_planned_start"), ""), locale, plan.time_zone ?? this._hass.config?.time_zone) : "";
     const plannerOn = showDeparture && st("planner_enabled")?.state === "on";
-    const departureTime = strVal(st("planner_departure_time"), "07:00");
+    const savedDeparture = strVal(st("planner_departure_time"), "07:00");
+    const departureTime = fi ? savedDeparture.replace(":", ".") : savedDeparture;
     const plannerTarget = numVal(st("planner_target_value"), 80);
     const vehicle = strVal(st("active_vehicle"), "");
     const vehicleOptions = st("active_vehicle")?.attributes?.options || [];
@@ -985,8 +1002,8 @@ export class LataamoCard extends HTMLElement {
       subtitle = lang === "fi" ? "Lataustehoa on rajoitettu" : "Charging power is limited";
     } else if (isCharging) {
       const parts = [t.modes[mode] || mode];
-      if (offeredA > 0) parts.push(`${Math.round(offeredA)} A`);
-      if (solarW !== null && solarW >= 100) parts.push(`☀ ${(solarW / 1000).toFixed(1)} kW`);
+      if (offeredA > 0) parts.push(withUnit(offeredA, fi, "A", 0));
+      if (solarW !== null && solarW >= 100) parts.push(`☀ ${withUnit(solarW / 1000, fi, "kW")}`);
       subtitle = parts.join(" · ");
     } else if (!isConnected) {
       subtitle = t.unpluggedSub;
@@ -1015,8 +1032,8 @@ export class LataamoCard extends HTMLElement {
     }
 
     if (plan.simulated || plan.shadow) {
-      const label = plan.simulated ? (lang === "fi" ? "Simulaatio" : "Simulation")
-        : (lang === "fi" ? "Vain seuranta" : "Shadow mode");
+      const label = plan.simulated ? "Demo"
+        : (lang === "fi" ? "Vain seuranta" : "Monitoring only");
       subtitle = label + " · " + subtitle;
     }
     const title = this._config.title || "Lataamo";
@@ -1028,37 +1045,37 @@ export class LataamoCard extends HTMLElement {
     const tile1Label = isCharging || sessionKwh > 0.05 ? t.session : nextStart ? t.nextCharge : t.session;
     const tile1Val =
       isCharging || sessionKwh > 0.05
-        ? `${sessionKwh.toFixed(1)} kWh`
+        ? withUnit(sessionKwh, fi, "kWh")
         : nextStart
           ? `${t.at} ${nextStart}`
-          : "0.0 kWh";
+          : withUnit(0, fi, "kWh");
     const tile1Sub =
       (isCharging || sessionKwh > 0.05) && sessionCost !== null
-        ? `${sessionCost.toFixed(2)} ${costUnit === "EUR" ? "€" : costUnit}`
+        ? money(sessionCost, fi, costUnit)
         : plannerOn && !plan.routine && !plan.guest
           ? `${departureTime} · ${Math.round(plannerTarget)}`
           : "—";
 
     // Tile 2: Price
     const priceTone = priceC !== null && priceC <= 5 ? "tone-good" : "";
-    const tile2Val = priceC !== null ? `${priceC.toFixed(1)} ${t.unitPrice}` : "—";
+    const tile2Val = priceC !== null ? withUnit(priceC, fi, t.unitPrice) : "—";
     const priceDetail = planAverage === null
       ? `<div class="tile-sub">${escapeHtml(t.modes[mode] || mode)}</div>`
       : `<div class="tile-sub plan-average">
           <span>${escapeHtml(t.planAverage)}</span>
-          <strong>≈ ${planAverage.toFixed(1)} ${escapeHtml(t.unitPrice)}</strong>
+          <strong>≈ ${escapeHtml(withUnit(planAverage, fi, t.unitPrice))}</strong>
         </div>`;
 
     // Tile 3: Solar share / live solar
     const hasSessionSolar = (isCharging || sessionKwh > 0.05) && sessionSolarPct > 0;
     const tile3Val = hasSessionSolar
-      ? `${Math.round(sessionSolarPct)}% ${t.solarShare}`
+      ? `${percent(sessionSolarPct, fi)} ${t.solarShare}`
       : solarW !== null
-        ? `${(solarW / 1000).toFixed(1)} kW`
+        ? withUnit(solarW / 1000, fi, "kW")
         : "—";
     const tile3Sub =
       hasSessionSolar && solarW !== null
-        ? `☀ ${(solarW / 1000).toFixed(1)} kW`
+        ? `☀ ${withUnit(solarW / 1000, fi, "kW")}`
         : solarW !== null && solarW >= 100
           ? "☀ PV"
           : "—";
@@ -1079,7 +1096,7 @@ export class LataamoCard extends HTMLElement {
                     <button type="button" class="chip-btn" data-action="fix-level">${escapeHtml(t.levelFix)}</button>`
                   : `<label for="lataamo-level">${escapeHtml(t.level)}</label>
                     <span>
-                      <input id="lataamo-level" class="ctrl-input" type="text" inputmode="decimal" autocomplete="off" data-ctrl="battery_level_pct" /> %
+                      <input id="lataamo-level" class="ctrl-input" type="text" inputmode="decimal" autocomplete="off" data-ctrl="battery_level_pct" />&nbsp;%
                       <button type="button" class="chip-btn">${escapeHtml(t.levelUse)}</button>
                     </span>`
               }
@@ -1105,8 +1122,8 @@ export class LataamoCard extends HTMLElement {
             <div class="soc-meta">
               <span class="soc-label">${escapeHtml(t.battery)}</span>
               <span class="soc-nums">
-                <strong>${estimated ? "≈" : ""}${Math.round(shownSoc)}%</strong>
-                ${limitSoc !== null && !estimated ? `<span>→ ${escapeHtml(t.limit)} ${Math.round(limitSoc)}%</span>` : ""}
+                <strong>${estimated ? "≈" : ""}${percent(shownSoc, fi)}</strong>
+                ${limitSoc !== null && !estimated ? `<span>→ ${escapeHtml(t.limit)} ${percent(limitSoc, fi)}</span>` : ""}
               </span>
             </div>
             <div class="soc-track">
@@ -1193,7 +1210,7 @@ export class LataamoCard extends HTMLElement {
                 ? `<div class="ctrl-row">
                     <span class="ctrl-label">${escapeHtml(t.socLimit)}</span>
                     <input class="ctrl-range" type="range" min="20" max="100" step="5" value="${Math.round(limitSoc)}" data-ctrl="limit_soc_pct" />
-                    <span class="ctrl-val" data-val="limit_soc_pct">${Math.round(limitSoc)}%</span>
+                    <span class="ctrl-val" data-val="limit_soc_pct">${percent(limitSoc, fi)}</span>
                   </div>`
                 : ""
             }
@@ -1202,7 +1219,7 @@ export class LataamoCard extends HTMLElement {
                 ? `<div class="ctrl-row">
                     <span class="ctrl-label">${escapeHtml(t.maxCurrent)}</span>
                     <input class="ctrl-range" type="range" min="6" max="${st("max_current_a")?.attributes?.max ?? 32}" step="1" value="${Math.round(maxCurrentA)}" data-ctrl="max_current_a" />
-                    <span class="ctrl-val" data-val="max_current_a">${Math.round(maxCurrentA)} A</span>
+                    <span class="ctrl-val" data-val="max_current_a">${withUnit(maxCurrentA, fi, "A", 0)}</span>
                   </div>`
                 : ""
             }
@@ -1214,7 +1231,7 @@ export class LataamoCard extends HTMLElement {
                 oneTime && ids.planner_departure_time
                   ? `<div class="ctrl-field">
                       <label>${escapeHtml(t.departure)}</label>
-                      <input class="ctrl-input" type="time" value="${escapeHtml(departureTime)}" data-ctrl="planner_departure_time" />
+                      <input class="ctrl-input" type="time" value="${escapeHtml(savedDeparture)}" data-ctrl="planner_departure_time" />
                     </div>`
                   : ""
               }
@@ -1234,7 +1251,7 @@ export class LataamoCard extends HTMLElement {
                         ${vehicleOptions
                           .map(
                             (opt) =>
-                              `<option value="${escapeHtml(opt)}" ${opt === vehicle ? "selected" : ""}>${escapeHtml(opt)}</option>`,
+                              `<option value="${escapeHtml(opt)}" ${opt === vehicle ? "selected" : ""}>${escapeHtml(carName(opt, fi))}</option>`,
                           )
                           .join("")}
                       </select>
@@ -1276,7 +1293,7 @@ export class LataamoCard extends HTMLElement {
               <div class="title-text">
                 <div class="title-line">
                   <span class="title">${escapeHtml(title)}</span>
-                  ${showVehiclePill ? `<span class="vehicle-pill">${escapeHtml(vehicle)}</span>` : ""}
+                  ${showVehiclePill ? `<span class="vehicle-pill">${escapeHtml(carName(vehicle, fi))}</span>` : ""}
                 </div>
                 <div class="subtitle">${escapeHtml(subtitle)}</div>
               </div>
@@ -1288,7 +1305,7 @@ export class LataamoCard extends HTMLElement {
               </div>
               ${
                 isCharging || powerW >= 50
-                  ? `<div class="power-big">${powerKw.toFixed(1)} kW${offeredA > 0 ? `<span class="power-sub">${Math.round(offeredA)} A</span>` : ""}</div>`
+                  ? `<div class="power-big">${withUnit(powerKw, fi, "kW")}${offeredA > 0 ? `<span class="power-sub">${withUnit(offeredA, fi, "A", 0)}</span>` : ""}</div>`
                   : ""
               }
             </div>
@@ -1353,7 +1370,7 @@ export class LataamoCard extends HTMLElement {
       const key = input.dataset.ctrl;
       input.addEventListener("input", () => {
         const label = root.querySelector(`[data-val="${key}"]`);
-        if (label) label.textContent = key === "limit_soc_pct" ? `${input.value}%` : `${input.value} A`;
+        if (label) label.textContent = key === "limit_soc_pct" ? percent(Number(input.value), fi) : withUnit(Number(input.value), fi, "A", 0);
       });
       input.addEventListener("change", () => {
         if (ids[key]) {

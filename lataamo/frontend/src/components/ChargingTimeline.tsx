@@ -1,6 +1,7 @@
 import { formatTime } from "../i18n/formatReason";
 import { useI18n } from "../i18n/I18nContext";
 import type { ChargePlan } from "../types/api";
+import { kwh } from "../i18n/format";
 
 type NoticeProps = { plan: ChargePlan; smart: boolean; shadow: boolean };
 
@@ -11,14 +12,14 @@ export function PlanNotices({ plan, smart, shadow }: NoticeProps) {
       {(shadow || !smart) && (
         <p className="text-sky-700 dark:text-sky-300">
           {shadow
-            ? fi ? "Varjotila · vain simulaatio" : "Shadow mode · simulation only"
+            ? fi ? "Vain seuranta · laitteita ei ohjata" : "Monitoring only · nothing is controlled"
             : fi ? "Esikatselu · Valitse Älykäs-tila" : "Preview only · Select Smart to use this plan"}
         </p>
       )}
       {plan.deadline_warning && (
         <p className="font-medium text-amber-700 dark:text-amber-300">
           {plan.shortfall_kwh > 0
-            ? (fi ? "Tavoitteesta puuttuu " : "Short of target by ") + plan.shortfall_kwh.toFixed(2) + " kWh"
+            ? (fi ? "Tavoitteesta puuttuu " : "Short of target by ") + kwh(plan.shortfall_kwh, fi, 2)
             : fi && plan.departure_at ? "Varaustieto puuttuu. Valitse kWh." : plan.message}
         </p>
       )}
@@ -73,13 +74,13 @@ export function ChargingTimeline({ plan, timeZone, smart, shadow, showNotices = 
             </div>
           </div>
           <ul className="max-h-40 space-y-2 overflow-auto">
-            {windows.map(({ start, end, kwh }) => (
+            {windows.map(({ start, end, kwh: energy }) => (
               <li key={start} className="flex flex-wrap items-center justify-between gap-1">
                 <span className="font-medium">
                   <span className="mr-2 inline-block size-2 rounded-full bg-emerald-500" />
                   {start === now ? fi ? "Nyt" : "Now" : stamp(start)} – {stamp(end)}
                 </span>
-                <span>{kwh.toFixed(1)} kWh</span>
+                <span>{kwh(energy, fi)}</span>
               </li>
             ))}
           </ul>

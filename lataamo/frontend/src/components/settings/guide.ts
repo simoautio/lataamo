@@ -2,6 +2,7 @@ import type { TranslationDict } from "../../i18n/translations";
 import type { AppSettings, HaEntityItem, LiveSnapshot } from "../../types/api";
 import { gridPairHint, hasGridMeter, validGridPair } from "../../gridMeter";
 import { chargerIssue } from "./chargerSetup";
+import { kwhUpTo, perKwh, upTo, shownName } from "../../i18n/format";
 
 export const STEPS = ["welcome", "charger", "grid", "price", "solar", "vehicle", "done"] as const;
 export type Step = typeof STEPS[number];
@@ -11,13 +12,13 @@ export function setupSteps(includeEnergy: boolean): Step[] {
 
 const keywords = {
   charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow rfid nfc tagi tagit tag reader lukija kortti avain latauslukitus lukitus lock access",
-  grid: "teho kuormanhallinta anturi sulake verkko vaihevirrat virtaraja import export sensor power boost wallbox phase currents load management L1 L2 L3 ocpp",
-  price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin kulutusvaikutus consumption effect",
+  grid: "sensori sensorit teho kuormanhallinta anturi sulake verkko vaihevirrat virtaraja import export sensor power boost wallbox phase currents load management L1 L2 L3 ocpp",
+  price: "sähkön puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin kulutusvaikutus consumption effect",
   vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range suunnitteluteho latausteho maksimiteho opi enimmäislatausvirta maksimivirta learn maximum current planning power kW",
   solar: "pv paneelit ylijäämä kotiakku ennuste solar surplus forecast storage battery",
   general: "suomi english aika ulkoasu nimi tumma vaalea teema automaattinen light dark mode automatic theme export json kieli time zone",
-  connections: "home assistant mqtt token tunnus palvelin anturit tunnista autodetect notifications ilmoitukset",
-  logs: "vianetsintä virhe diagnostiikka tapahtumat raportti error diagnostics report events",
+  connections: "sensori sensorit pääsytunnus home assistant mqtt token tunnus palvelin anturit tunnista autodetect notifications ilmoitukset",
+  logs: "lokit lokitiedot logs vianetsintä virhe diagnostiikka tapahtumat raportti error diagnostics report events",
 };
 export type Tab = keyof typeof keywords;
 export function matchesSection(tab: Tab, query: string, t: TranslationDict) {
@@ -75,6 +76,7 @@ type Row = { key: Exclude<Step, "done">; status: "ok" | "warn" | "unused"; reaso
 
 export function setupRows(form: AppSettings, snapshot: LiveSnapshot | null, entities: HaEntityItem[], t: TranslationDict): Row[] {
   const s = t.setup;
+  const fi = t.energy.priceUnit === perKwh(true);
   const r = s.reasons;
   const c = form.charger;
   const h = form.home_assistant;
@@ -106,9 +108,9 @@ export function setupRows(form: AppSettings, snapshot: LiveSnapshot | null, enti
   const needsGrid = solar || form.smart.active_mode === "pv";
   const priceProblem = missingPrice(form) ? r.priceMissing : tf.price_source === "home_assistant" ? haStatus : null;
   const price = tf.price_source === "fixed"
-    ? [t.settings.price.sourceFixed, tf.fixed_price_day_c, t.energy.priceUnit].join(" ")
+    ? [t.settings.price.sourceFixed, upTo(tf.fixed_price_day_c, fi), t.energy.priceUnit].join(" ")
     : tf.price_source === "consumption_effect"
-    ? [t.settings.price.sourceEffect, tf.fixed_price_day_c, t.energy.priceUnit, "·", tf.nordpool_area || "FI"].join(" ")
+    ? [t.settings.price.sourceEffect, upTo(tf.fixed_price_day_c, fi), t.energy.priceUnit, "·", tf.nordpool_area || "FI"].join(" ")
     : tf.price_source === "home_assistant" ? r.priceOk : "Nord Pool · " + (tf.nordpool_area || "FI");
   return [
     { key: "welcome", status: "ok", reason: form.site.timezone },
@@ -120,7 +122,7 @@ export function setupRows(form: AppSettings, snapshot: LiveSnapshot | null, enti
     solar || form.battery.enabled
       ? { key: "solar", status: haStatus ? "warn" : "ok", reason: haStatus || (solar ? r.solarOk : t.settings.sections.battery.title) }
       : { key: "solar", status: "unused", reason: r.solarNone },
-    { key: "vehicle", status: vehicle ? "ok" : "warn", reason: vehicle ? vehicle.name + " · " + vehicle.capacity_kwh + " kWh" : r.vehicleNone },
+    { key: "vehicle", status: vehicle ? "ok" : "warn", reason: vehicle ? shownName(vehicle.name, fi) + " · " + kwhUpTo(vehicle.capacity_kwh, fi) : r.vehicleNone },
   ];
 }
 

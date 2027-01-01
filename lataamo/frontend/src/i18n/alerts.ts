@@ -1,4 +1,5 @@
 import type { SensorHealth, SiteTelemetry } from "../types/api";
+import { power } from "./format";
 
 type Message = [title: string, action: string];
 
@@ -53,7 +54,7 @@ const messages: Record<string, { en: Message; fi: Message }> = {
   },
   plan_blocked: {
     en: ["Plan blocked", "Check the vehicle charge level, target and departure time."],
-    fi: ["Suunnitelma estynyt", "Tarkista auton varaustaso, tavoite ja lähtöaika."],
+    fi: ["Suunnitelma estynyt", "Tarkista auton akun varaus, tavoite ja lähtöaika."],
   },
   departure_load: {
     fi: ["Lataus voi myöhästyä", "Tarkista talon kuorma ja laturin tila. Aikaa ei ehkä jää tarpeeksi ennen lähtöä."],
@@ -97,8 +98,8 @@ export const sensorNames: Record<string, [string, string]> = {
   grid_import: ["Power from grid", "Teho verkosta"],
   grid_export: ["Power to grid", "Teho verkkoon"],
   solar: ["Solar power", "Aurinkoteho"],
-  vehicle_soc: ["Vehicle charge", "Auton varaustaso"],
-  battery_soc: ["Home battery charge", "Kotiakun varaustaso"],
+  vehicle_soc: ["Vehicle charge", "Auton akun varaus"],
+  battery_soc: ["Home battery charge", "Kotiakun varaus"],
   battery_power: ["Home battery power", "Kotiakun teho"],
   charger_power: ["Charger power", "Laturin teho"],
 };
@@ -115,7 +116,7 @@ function gridIssue(sensor: SensorHealth, fi: boolean, telemetry: SiteTelemetry, 
   if (sensor.status === "stale" && sensor.age_s != null) {
     const exporting = sensor.key === "grid_export";
     const watts = exporting ? telemetry.grid_export_w : telemetry.grid_import_w;
-    const value = watts == null ? "" : ` (${watts.toLocaleString(fi ? "fi" : "en")} W)`;
+    const value = watts == null ? "" : ` (${power(watts, fi)})`;
     const when = lastReport(sensor.age_s, fi);
     const prefix = singleStale ? "" : `${name} – `;
     const report = fi ? `Viimeisin lukema${value} saatiin ${when}.` : `Last reading${value} received ${when}.`;

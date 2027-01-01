@@ -6,6 +6,7 @@ import { NumberField } from "../NumberField";
 import { VEHICLE_ICONS, VehicleIcon } from "../VehicleIcon";
 import { Advanced, Field, inputCls } from "./Field";
 import type { ChargeMode, HaEntityItem, LiveSnapshot, VehicleProfile } from "../../types/api";
+import { duration, percent, upTo, shownName } from "../../i18n/format";
 
 const MODES: ChargeMode[] = ["off", "pv", "schedule", "smart", "now"];
 const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i);
@@ -98,7 +99,6 @@ function Optimization({ vehicle: v, snapshot, efficiency, supply, onChange }: Le
     : live?.plan?.power_range_kw?.[1];
   const power = requested && rated && Math.min(requested, rated);
   const minutes = power && ratio && v.capacity_kwh ? Math.round(36 * v.capacity_kwh / (power * ratio)) : null;
-  const number = (value: number) => value.toLocaleString(fi ? "fi-FI" : "en-GB", { maximumFractionDigits: 1 });
   return (
     <div className="evcc-inset space-y-2 rounded-xl p-3.5 text-xs">
       <label data-field={t.fields.automaticOptimization.label} className="flex cursor-pointer items-center justify-between gap-3 text-sm font-semibold">
@@ -112,15 +112,15 @@ function Optimization({ vehicle: v, snapshot, efficiency, supply, onChange }: Le
         {count === 3 ? (fi ? "Käytössä" : "Enabled") : count ? (fi ? "Osittain käytössä" : "Partially enabled")
           : (fi ? "Pois käytöstä" : "Off")} · {fi ? "Maksimiteho, hyötysuhde ja latausaika" : "Peak power, efficiency and charging time"}
       </p>
-      {peak ? <p>{fi ? "Opittu maksimiteho" : "Learned peak power"} <strong>{number(peak)} kW</strong></p>
+      {peak ? <p>{fi ? "Opittu maksimiteho" : "Learned peak power"} <strong>{upTo(peak, fi, 1)}&nbsp;kW</strong></p>
         : v.learn_max_current && live && <p>{fi ? "Tehon oppiminen" : "Learning peak power"} · {estimate?.history.length ?? 0}/4 {fi ? "mittausta" : "samples"}</p>}
-      {learned && <p>{fi ? "Opittu hyötysuhde" : "Learned efficiency"} · {number(learned.value * 100)} %</p>}
+      {learned && <p>{fi ? "Opittu hyötysuhde" : "Learned efficiency"} · {percent(learned.value * 100, fi)}</p>}
       {v.planning_power_kw > 0 && <p className="font-medium text-amber-700 dark:text-amber-300">{fi
-        ? "Käsin asetettu teho ohittaa opitun tehon" : "Manual power overrides learning"} · {number(v.planning_power_kw)} kW</p>}
+        ? "Käsin asetettu teho ohittaa opitun tehon" : "Manual power overrides learning"} · {upTo(v.planning_power_kw, fi, 1)}&nbsp;kW</p>}
       {!!power && !!requested && requested > power && <p>
-        {fi ? "Virtarajoilla enintään" : "Limited by current settings to"} {number(power)} kW
+        {fi ? "Virtarajoilla enintään" : "Limited by current settings to"} {upTo(power, fi, 1)}&nbsp;kW
       </p>}
-      {!!minutes && <p>{fi ? "Arvio 20–80%" : "Estimated 20–80%"} · {Math.floor(minutes / 60)} h {minutes % 60} min</p>}
+      {!!minutes && <p>{fi ? "Arvio 20–80\u00a0%" : "Estimated 20–80%"} · {duration(minutes * 60)}</p>}
     </div>
   );
 }
@@ -162,7 +162,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
         </div>
         {wizard ? <Advanced>{distanceFields}</Advanced> : <div className="grid gap-4 sm:grid-cols-2">{distanceFields}</div>}
         <details className="text-xs text-[var(--evcc-muted)]">
-          <summary className="cursor-pointer font-medium">{fi ? "Miten saan auton varaustason Home Assistantiin?" : "How do I get the car’s battery level into Home Assistant?"}</summary>
+          <summary className="disclosure min-h-8 font-medium">{fi ? "Miten saan auton akun varauksen Home Assistantiin?" : "How do I get the car’s battery level into Home Assistant?"}</summary>
           <div className="mt-2 space-y-2 leading-relaxed">
             <p><strong>CUPRA</strong> · <a className="underline" href="https://github.com/mikrohard/hass-vw-eu-data-act" target="_blank" rel="noreferrer">VW Group EU Data Act</a>
               {fi ? " – Valitse portaalissa jatkuva tietopyyntö 15 minuutin välein. Lukema voi tulla viiveellä." : " – Set up a continuous 15-minute request in the portal. Readings can be delayed."}</p>
@@ -176,7 +176,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
     <div className="space-y-4">
       <div className="grid gap-4 sm:grid-cols-4">
         <Field {...t.fields.vehicleName}>
-          <input value={v.name} onChange={(e) => onChange({ name: e.target.value })} className={inputCls} />
+          <input value={shownName(v.name, fi)} onChange={(e) => onChange({ name: e.target.value })} className={inputCls} />
         </Field>
         <Field label={fi ? "Kuvake" : "Icon"}>
           <div className="evcc-inset flex gap-1 rounded-xl p-1">
@@ -207,7 +207,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
         </Field>
       </div>
       {wizard ? sensors : showSensors && <details className="space-y-4">
-        <summary className="cursor-pointer text-sm font-medium [overflow-wrap:anywhere]">{fi ? "Auton anturit" : "Car sensors"} · {v.soc_entity || (fi ? "Ei varaustietoa" : "No battery sensor")}</summary>
+        <summary className="disclosure text-sm font-medium [overflow-wrap:anywhere]">{fi ? "Auton anturit" : "Car sensors"} · {v.soc_entity || (fi ? "Ei varaustietoa" : "No battery sensor")}</summary>
         {sensors}
       </details>}
       {!wizard && (
@@ -218,7 +218,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
           </Field>
           {v.id !== "guest" && <Optimization vehicle={v} snapshot={snapshot} efficiency={efficiency} supply={supply} onChange={onChange} />}
           <details className="space-y-3">
-            <summary className="cursor-pointer text-sm font-medium">{fi ? "Optimoinnin asetukset" : "Optimization settings"}</summary>
+            <summary className="disclosure text-sm font-medium">{fi ? "Optimoinnin asetukset" : "Optimization settings"}</summary>
             <Field {...t.fields.vehiclePlanningPower}>
               <NumberField min={0} max={25} value={v.planning_power_kw ?? 0}
                 onChange={(n) => onChange({ planning_power_kw: n })} className={inputCls} />
@@ -232,8 +232,8 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
                   {t.fields.learnMaximumCurrent.label}
                   <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
                     {fi
-                      ? "Lataamo arvioi maksimitehon neljän mitatun vartin jälkeen. Virtarajat pysyvät ennallaan. Näet mittaushistorian kojelaudalla."
-                      : "Lataamo estimates peak power after four qualifying quarters. Current limits stay the same. See the measurement history on the dashboard."}
+                      ? "Lataamo arvioi maksimitehon neljän mitatun vartin jälkeen. Virtarajat pysyvät ennallaan. Näet mittaushistorian etusivulla."
+                      : "Lataamo estimates peak power after four qualifying quarters. Current limits stay the same. See the measurement history on the Home page."}
                   </span>
                   {v.learn_max_current && v.planning_power_kw > 0 && (
                     <span className="mt-1 block text-xs font-medium text-amber-700 dark:text-amber-300">
@@ -253,7 +253,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
                   {t.fields.learnEfficiency.label}
                   <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
                     {fi
-                      ? "Lataussuunnitelma käyttää asetettua hyötysuhdetta, kunnes autolta on vähintään kolme latausta 90 päivän ajalta. Varaustason on noustava vähintään 10 prosenttiyksikköä."
+                      ? "Lataussuunnitelma käyttää asetettua hyötysuhdetta, kunnes autolta on vähintään kolme latausta 90 päivän ajalta. Varauksen on noustava vähintään 10 prosenttiyksikköä."
                       : "Plans use the configured efficiency until this car has three qualifying sessions in 90 days. Battery level must rise by at least 10 percentage points per session."}
                   </span>
                 </span>
@@ -270,7 +270,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
                   {t.fields.predictPower.label}
                   <span className="mt-1 block text-xs text-[var(--evcc-muted)]">
                     {fi
-                      ? "Arvioi latausaikaa auton varaustason ja mitatun lataustehon perusteella. Arvio ei vaikuta ajoitukseen."
+                      ? "Arvioi latausaikaa auton akun varauksen ja mitatun lataustehon perusteella. Arvio ei vaikuta ajoitukseen."
                       : "Estimate charging time from battery level and measured power. This estimate does not affect scheduling."}
                   </span>
                 </span>
@@ -293,6 +293,7 @@ export function VehicleFields({ vehicle: v, onChange, entities, wizard, showSens
                 <CurrentSelect value={v.max_current_a} from={6} to={32} onChange={(a) => onChange({ max_current_a: a })} />
               </Field>
             </div>
+            <p className="self-end text-caption text-[var(--evcc-muted)]">{fi ? "Auton tunnus" : "Car ID"}: <code>{v.id}</code></p>
           </Advanced>
         </>
       )}
@@ -306,7 +307,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities, 
   setVehicles: (v: VehicleProfile[]) => void;
   entities: HaEntityItem[];
 }) {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
   return (
     <div className="space-y-4">
       <div>
@@ -318,8 +319,7 @@ export function VehicleSection({ vehicles, patchVehicle, setVehicles, entities, 
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 font-semibold">
               <VehicleIcon icon={v.icon} className="h-4 w-4 text-emerald-500" />
-              <span>{v.name}</span>
-              <span className="font-mono text-caption text-slate-500">({v.id})</span>
+              <span>{shownName(v.name, lang === "fi")}</span>
             </div>
             {vehicles.length > 1 && (
               <button type="button" aria-label={t.settings.deleteVehicle} className="text-rose-500 hover:text-rose-400"

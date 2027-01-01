@@ -4,6 +4,7 @@ import { NumberField } from "../NumberField";
 import { Advanced, Card, CheckField, Field, inputCls } from "./Field";
 import type { SectionProps } from "./useSettingsForm";
 import type { AppSettings } from "../../types/api";
+import { kw, percent } from "../../i18n/format";
 
 export function SolarSection({ form, patch, entities, wizard, snapshot }: SectionProps) {
   const { t, lang } = useI18n();
@@ -33,7 +34,7 @@ export function SolarSection({ form, patch, entities, wizard, snapshot }: Sectio
       {!wizard && (
         <>
           <p className="text-sm">{fi
-            ? "Aurinko käyttää talon kulutuksen jälkeen jäävän ylijäämän. Kun teho ei riitä minimivirtaan, lataus keskeytyy. Verkkosähkön osuus ja lopetusviive koskevat vain Äly-tilaa."
+            ? "Aurinko käyttää talon kulutuksen jälkeen jäävän ylijäämän. Kun teho ei riitä minimivirtaan, lataus keskeytyy. Verkkosähkön osuus ja lopetusviive koskevat vain Älykäs-tilaa."
             : "Solar uses surplus after household consumption and pauses below minimum current. Grid top-up and stop delay apply only to Smart."}</p>
           {form.charger.driver === "ocpp" && (
             <CheckField checked={!!form.charger.solar_phase_switch}
@@ -44,7 +45,7 @@ export function SolarSection({ form, patch, entities, wizard, snapshot }: Sectio
               onChange={v => patch("charger", { solar_phase_switch: v })} />
           )}
           <div className="evcc-inset space-y-2.5 rounded-xl p-3.5">
-            <strong>{fi ? "Äly-tila" : "Smart mode"}</strong>
+            <strong>{fi ? "Älykäs-tila" : "Smart mode"}</strong>
             <Field {...t.fields.minSolarShare}>
               <div className="flex flex-wrap items-center gap-2">
                 <div className="w-24">
@@ -73,7 +74,7 @@ export function SolarSection({ form, patch, entities, wizard, snapshot }: Sectio
                           : "border-[var(--evcc-border)] text-[var(--evcc-muted)] hover:text-[var(--evcc-text)]"
                       }`}
                     >
-                      {preset}%
+                      {percent(preset, fi)}
                     </button>
                   ))}
                 </div>
@@ -82,11 +83,11 @@ export function SolarSection({ form, patch, entities, wizard, snapshot }: Sectio
             <p className="text-caption text-[var(--evcc-muted)] tabular-nums">
               {sharePct >= 100
                 ? fi
-                  ? `Käynnistyy ${minA} A:lla (${minKw.toFixed(1)} kW) vasta kun koko teho saadaan auringosta (≥ ${minKw.toFixed(1)} kW).`
-                  : `Starts at ${minA} A (${minKw.toFixed(1)} kW) only when 100% covered by solar (≥ ${minKw.toFixed(1)} kW).`
+                  ? `Käynnistyy ${minA} A:lla (${kw(minKw, fi)}) vasta kun koko teho saadaan auringosta (≥ ${kw(minKw, fi)}).`
+                  : `Starts at ${minA} A (${kw(minKw, fi)}) only when 100% covered by solar (≥ ${kw(minKw, fi)}).`
                 : fi
-                  ? `Käynnistyy ${minA} A:lla (${minKw.toFixed(1)} kW), kun aurinkoylijäämää on ≥ ${solarNeedKw.toFixed(1)} kW (enintään ${maxGridKw.toFixed(1)} kW verkosta). Yli ${minKw.toFixed(1)} kW teholla seuraa pelkkää aurinkoa.`
-                  : `Starts at ${minA} A (${minKw.toFixed(1)} kW) once solar surplus reaches ≥ ${solarNeedKw.toFixed(1)} kW (up to ${maxGridKw.toFixed(1)} kW from grid). Above ${minKw.toFixed(1)} kW follows pure solar.`}
+                  ? `Käynnistyy ${minA} A:lla (${kw(minKw, fi)}), kun aurinkoylijäämää on ≥ ${kw(solarNeedKw, fi)} (enintään ${kw(maxGridKw, fi)} verkosta). Yli ${kw(minKw, fi)} teholla seuraa pelkkää aurinkoa.`
+                  : `Starts at ${minA} A (${kw(minKw, fi)}) once solar surplus reaches ≥ ${kw(solarNeedKw, fi)} (up to ${kw(maxGridKw, fi)} from grid). Above ${kw(minKw, fi)} follows pure solar.`}
             </p>
           </div>
 

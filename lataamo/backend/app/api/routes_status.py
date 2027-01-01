@@ -366,11 +366,15 @@ async def diagnostics_report(request: Request) -> dict:
     def local(stamp: str) -> str:
         return datetime.fromisoformat(stamp).astimezone(tz).strftime("%a %H:%M:%S")
 
+    fixed = f"{settings.tariff.fixed_price_day_c}/{settings.tariff.fixed_price_night_c} c"
+    average = snap.current_price.month_average_c_kwh if snap and snap.current_price else None
     price_desc = (
         f"nordpool ({settings.tariff.nordpool_area})"
         if settings.tariff.price_source == "nordpool"
-        else f"fixed ({settings.tariff.fixed_price_day_c}/{settings.tariff.fixed_price_night_c} c)"
+        else f"fixed ({fixed})"
         if settings.tariff.price_source == "fixed"
+        else f"consumption effect ({settings.tariff.nordpool_area}, {fixed}, month average {average} c)"
+        if settings.tariff.price_source == "consumption_effect"
         else f"ha ({settings.home_assistant.price_entity or 'none'})"
     )
     lines = [

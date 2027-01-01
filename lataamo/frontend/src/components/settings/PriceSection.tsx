@@ -74,6 +74,8 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
   const isNordpool = source === "nordpool";
   const isFixed = source === "fixed";
   const isHa = source === "home_assistant";
+  const isEffect = source === "consumption_effect";
+  const hasFixedPrice = isFixed || isEffect;
 
   const [sameTransfer, setSameTransfer] = useState(
     tf.grid_transfer_day_c === tf.grid_transfer_night_c,
@@ -85,7 +87,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
   // undefined = price entity not in the loaded HA list; "" = entity has no unit.
   const detected = entities.find((e) => e.entity_id === form.home_assistant.price_entity)?.unit;
   const spotSell = tf.feedin_mode === "spot";
-  const needsNightHours = !sameTransfer || (isFixed && !sameFixed);
+  const needsNightHours = !sameTransfer || (hasFixedPrice && !sameFixed);
 
   const vatFactor = 1 + tf.vat_percent / 100;
   const saved = savedTariff ?? tf;
@@ -101,9 +103,10 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
   }
   const sampleSpotExVat = liveSpot ?? 5;
   const sellBase = sampleSpotExVat * (tf.feedin_includes_vat ? vatFactor : 1);
-  const sampleLabel = liveSpot == null
+  const labelFor = (live: number | null) => live == null
     ? (fi ? "Esimerkki" : "Example")
     : (fi ? "Nykyisellä pörssihinnalla" : "At current spot");
+  const sampleLabel = labelFor(liveSpot);
   const hour = Number(new Intl.DateTimeFormat("en-GB", {
     timeZone: validZone(form.site.timezone) ? form.site.timezone : "UTC", hour: "2-digit", hourCycle: "h23",
   }).format(new Date(currentPrice?.slot_start ?? Date.now())));
@@ -127,6 +130,12 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
       tf.supplier_margin_c +
       tf.grid_transfer_night_c +
       tf.electricity_tax_c;
+  // The month's average is known only when this contract is already in use.
+  const liveAverage = liveSpot == null ? null : currentPrice?.month_average_c_kwh ?? null;
+  const effectSpot = (liveAverage == null ? 5 : sampleSpotExVat) * vatFactor;
+  const effectAverage = (liveAverage == null ? 6 : liveAverage / originalFactor) * vatFactor;
+  const effectFixed = night ? fixedNightVat : fixedDayVat;
+  const effectTransfer = night ? tf.grid_transfer_night_c : tf.grid_transfer_day_c;
   const sampleSell = spotSell
     ? sellBase - tf.feedin_deduction_c
     : tf.feedin_fixed_c;
@@ -147,11 +156,32 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
       sub: t.settings.price.sourceFixedSub,
     },
     {
+      id: "consumption_effect",
+      title: t.settings.price.sourceEffect,
+      sub: t.settings.price.sourceEffectSub,
+    },
+    {
       id: "home_assistant",
       title: t.settings.price.sourceHa,
       sub: t.settings.price.sourceHaSub,
     },
   ];
+
+  const areaField = (
+    <Field {...t.fields.nordpoolArea}>
+      <select
+        value={tf.nordpool_area || "FI"}
+        className={inputCls}
+        onChange={(e) => patch("tariff", { nordpool_area: e.target.value })}
+      >
+        {NORDPOOL_AREAS.map((area) => (
+          <option key={area} value={area}>
+            {area}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
 
   const transfer = (
     <Card plain={wizard}
@@ -235,7 +265,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
       {/* 1. Contract type, VAT & buying margin */}
       <Card plain={wizard} title={t.settings.sections.price.title} purpose={t.settings.sections.price.purpose}>
         <Field label={t.fields.priceSource.label} help={wizard ? undefined : t.fields.priceSource.help}>
-          <div className="grid gap-2 sm:grid-cols-3" role="radiogroup">
+          <div className="grid gap-2 sm:grid-cols-2" role="radiogroup">
             {contractChoices.map((opt) => {
               const active = source === opt.id;
               return (
@@ -261,19 +291,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
 
         {isNordpool && (
           <div className="grid gap-4 sm:grid-cols-3">
-            <Field {...t.fields.nordpoolArea}>
-              <select
-                value={tf.nordpool_area || "FI"}
-                className={inputCls}
-                onChange={(e) => patch("tariff", { nordpool_area: e.target.value })}
-              >
-                {NORDPOOL_AREAS.map((area) => (
-                  <option key={area} value={area}>
-                    {area}
-                  </option>
-                ))}
-              </select>
-            </Field>
+            {areaField}
             <Field {...t.fields.vat}>
               <NumberField
                 step="0.1"
@@ -296,7 +314,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
           </div>
         )}
 
-        {isFixed && (
+        {hasFixedPrice && (
           <>
             <CheckField
               {...t.fields.fixedSameDayNight}
@@ -354,12 +372,16 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
                   className={inputCls}
                 />
               </Field>
+              {isEffect && areaField}
             </div>
             <CheckField
               {...t.fields.fixedIncludesVat}
               checked={tf.fixed_price_includes_vat !== false}
               onChange={(v) => patch("tariff", { fixed_price_includes_vat: v })}
             />
+            {isEffect && (
+              <p className="text-caption text-[var(--evcc-muted)]">{t.settings.price.effectHelp}</p>
+            )}
           </>
         )}
 
@@ -448,6 +470,16 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
                 </div>
               )}
             </div>
+          ) : isEffect ? (
+            <div>
+              {labelFor(liveAverage)} · {effectFixed.toFixed(2)} {fi ? "kiinteä" : "fixed"} + {effectSpot.toFixed(2)}{" "}
+              {fi ? "pörssi" : "spot"} − {effectAverage.toFixed(2)} {fi ? "kuukauden keskihinta" : "month's average"} +{" "}
+              {effectTransfer.toFixed(2)} {fi ? "siirto" : "transfer"} + {tf.electricity_tax_c.toFixed(2)}{" "}
+              {fi ? "vero" : "tax"} ={" "}
+              <strong className="text-[var(--evcc-text)]">
+                {(effectFixed + effectSpot - effectAverage + effectTransfer + tf.electricity_tax_c).toFixed(2)} {unit}
+              </strong>
+            </div>
           ) : (
             <div>
               {sampleLabel} · {sampleSpotExVat.toFixed(2)} {fi ? "ilman ALV:tä" : "excl. VAT"} →{" "}
@@ -465,7 +497,7 @@ export function PriceSection({ form, patch, entities, wizard, currentPrice, save
       </Card>
 
       {wizard ? (
-        <details className="evcc-inset rounded-xl px-4 py-3" open={isFixed && !sameFixed}>
+        <details className="evcc-inset rounded-xl px-4 py-3" open={hasFixedPrice && !sameFixed}>
           <summary className="cursor-pointer text-sm font-medium">{t.settings.price.transferTitle}
             <span className="mt-1 block text-xs font-normal text-[var(--evcc-muted)]">
               {sameTransfer ? tf.grid_transfer_day_c : (

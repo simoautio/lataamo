@@ -69,7 +69,7 @@ For scheduled charging, follow the five steps below. Select **Include grid meter
 
 1. **Welcome** — Confirm the site time zone. On standalone installations, enable Home Assistant if you need its entities. To explore first, select **Open demo dashboard**. Return through **Settings → Guided setup**.
 2. **Charger** — Choose the connection method above, name the charger and check current limits and phases. **Save and continue** applies each step immediately. Switching from Demo or Watch only to live control selects **Off**, which can pause the charger.
-3. **Price** — Choose Nord Pool and your area, a fixed contract or a Home Assistant price sensor. Check local taxes and fees.
+3. **Price** — Choose Nord Pool and your area, a fixed price, a fixed price with a [consumption effect](lataamo/DOCS.md#fixed-price-with-a-consumption-effect) or a Home Assistant price sensor. Check local taxes and fees.
 4. **Vehicle** — Set the car’s usable battery capacity and limit. With a battery percentage sensor, percentage plans follow the car. Otherwise enter the current level in the plan or choose a kWh target.
 5. **Review** — Edit any row to correct a setting. Open the dashboard, select the car and confirm that the cable state matches the charger. Try **Now** and then **Off** while watching the charger. Verify the actual power response before scheduling unattended charging.
 

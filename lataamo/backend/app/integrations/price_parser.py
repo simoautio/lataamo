@@ -7,7 +7,11 @@ from zoneinfo import ZoneInfo
 
 from app.core.models import PriceSlot, TariffSettings
 from app.core.planner import SLOT_MINUTES, floor_to_slot
-from app.core.pricing import _is_night_hour, compute_feedin_c_kwh, compute_fees_c_kwh
+from app.core.pricing import (
+    compute_feedin_c_kwh,
+    compute_fees_c_kwh,
+    fixed_energy_c_kwh,
+)
 
 
 def _unit_scale(unit_hint: str, tariff: TariffSettings, attrs: dict[str, Any]) -> float:
@@ -313,13 +317,9 @@ def generate_fixed_price_slots(
     cursor = start_local.astimezone(UTC)
     end_utc = end_local.astimezone(UTC)
     step = timedelta(minutes=SLOT_MINUTES)
-    vat_factor = 1.0 if tariff.fixed_price_includes_vat else 1.0 + (tariff.vat_percent / 100.0)
     slots: list[PriceSlot] = []
     while cursor < end_utc:
-        local_dt = cursor.astimezone(tz)
-        night = _is_night_hour(local_dt.hour, tariff.night_start_hour, tariff.night_end_hour)
-        raw_energy = tariff.fixed_price_night_c if night else tariff.fixed_price_day_c
-        energy_c = round(raw_energy * vat_factor, 3)
+        energy_c = fixed_energy_c_kwh(cursor, tariff, tz_name)
         # Fixed contracts bundle supplier margin into the fixed energy rate.
         fees = compute_fees_c_kwh(cursor, tariff, tz_name, include_margin=False)
         if tariff.feedin_mode == "fixed":

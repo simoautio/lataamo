@@ -87,6 +87,7 @@ class SessionSampleRow(Base):
     grid_kwh_delta: Mapped[float] = mapped_column(Float, default=0.0)
     spot_price_c_kwh: Mapped[float] = mapped_column(Float, default=0.0)
     total_price_c_kwh: Mapped[float] = mapped_column(Float, default=0.0)
+    month_average_c_kwh: Mapped[float | None] = mapped_column(Float)  # Only with a consumption effect
     cost_delta: Mapped[float] = mapped_column(Float, default=0.0)
     offered_current_a: Mapped[int] = mapped_column(Integer, default=0)
     mode: Mapped[str] = mapped_column(String(24), default="smart")

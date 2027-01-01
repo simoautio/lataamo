@@ -5,7 +5,7 @@
 
 const CARD_TAG = "lataamo-card";
 const EDITOR_TAG = "lataamo-card-editor";
-const CARD_VERSION = "0.35.1";
+const CARD_VERSION = "0.36.0";
 
 const PRIMARY_MODES = ["off", "smart", "pv", "now"];
 

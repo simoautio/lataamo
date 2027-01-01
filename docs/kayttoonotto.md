@@ -11,7 +11,7 @@ Kun avaat Lataamon ensimmäistä kertaa, näet ohjatun käyttöönoton. Voit tut
 
 1. **Tervetuloa**. Valitse kieli ja latauspaikan aikavyöhyke. Suomessa se on `Europe/Helsinki`. Jos käytät Home Assistantin laturia tai antureita, tarkista yhteys. Erillisessä Docker-asennuksessa syötä Home Assistantin osoite ja käyttöoikeustunnus.
 2. **Laturi**. Valitse yhteystapa alla olevasta taulukosta. Tarkista virran ala- ja yläraja sekä vaiheiden määrä omasta asennuksestasi. Kun vaihdat demosta tai seurannasta oikean laturin ohjaukseen, Lataamo valitsee **Pois**-tilan ja voi keskeyttää käynnissä olevan latauksen.
-3. **Hinta**. Valitse pörssisähkö, kiinteä hinta tai Home Assistantin hinta-anturi. Suomen Nord Pool -hinta-alue on **FI**. Avaa **Siirto ja sähkövero** ja tarkista hinnat omalta laskultasi.
+3. **Hinta**. Valitse pörssisähkö, kiinteä hinta, [kiinteä hinta kulutusvaikutuksella](#kiinteä-hinta-ja-kulutusvaikutus) tai Home Assistantin hinta-anturi. Suomen Nord Pool -hinta-alue on **FI**. Avaa **Siirto ja sähkövero** ja tarkista hinnat omalta laskultasi.
 4. **Auto**. Anna autolle nimi, akun käytettävissä oleva kapasiteetti ja latausraja. Jos valitset auton varaustason anturin, voit suunnitella latauksen prosentteina. Ilman varaustietoa käytä kilowattitunteja.
 5. **Yhteenveto**. Tarkista ensin varoitukset. **Muokkaa** vie suoraan haluamaasi vaiheeseen. Valitse lopuksi **Avaa kojelauta**.
 
@@ -102,9 +102,22 @@ Lataamo tarkastelee viimeisten 15 minuutin tuoreita tehomittauksia täydellä vi
 
 Kun tällä tahdilla jäisi enintään 30 minuuttia ylimääräistä aikaa ennen suunniteltua valmistumista, Lataamo käyttää keskiarvoa tilapäisesti prosentti- tai kWh-tavoitteen ajoituksessa. Näet sen **Tavoite**-rivin alla. Korjaus poistuu, kun teho on ollut kaksi minuuttia vähintään 95 % normaalista suunnittelutehosta tai viimeisestä vahvistetusta hidastumisesta on kulunut 15 minuuttia. Auton asetukset säilyvät ennallaan.
 
+## Kiinteä hinta ja kulutusvaikutus
+
+Jos sopimuksessasi on kiinteä hinta ja kulutusvaikutus, valitse **Asetukset → Sähkösopimus → Kiinteä + kulutusvaikutus**. Syötä sopimuksen kiinteä hinta ja tarkista Nord Pool -hinta-alue. Lataamo laskee jokaiselle kilowattitunnille hinnan näin:
+
+**kiinteä hinta + vartin pörssihinta − kalenterikuukauden keskimääräinen pörssihinta**
+
+Siirto ja sähkövero lisätään päälle tavalliseen tapaan. Kun kiinteä hinta on 8 snt ja kuukauden keskihinta 6 snt, energia maksaa 4 snt pörssihinnan ollessa 2 snt ja 16 snt sen ollessa 14 snt. Latauksen ajoittaminen kuukauden sisällä säästää siis yhtä paljon kuin pörssisähköllä.
+
+- Lataamo hakee kuukauden aiemmat Nord Pool -hinnat, kun otat sopimuksen käyttöön.
+- Keskihinta on arvio, kunnes kuukauden kaikki hinnat on julkaistu. Puuttuville päiville Lataamo käyttää viimeisten 28 päivän hintatasoa.
+- Lataamo korjaa kuluvan kuukauden kustannukset ja säästöt, kun keskihinta muuttuu. Ne ovat lopullisia, kun kuukauden viimeisen päivän hinnat ovat tiedossa. Yksittäisen latauksen hintakäyrään jäävät latauksen aikana tiedetyt hinnat.
+- Kulutusvaikutus lasketaan verollisista pörssihinnoista. Lataamo ei huomioi kulutusvaikutuksen kattoa eikä laskutettavan hinnan alarajaa. Tarkista ne sopimusehdoista.
+
 ## Puuttuvien hintojen käsittely
 
-Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkösopimus → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.
+Kun käytät Nord Poolia, kulutusvaikutusta tai Home Assistantin hinta-anturia, avaa **Asetukset → Sähkösopimus → Puuttuvien hintojen käsittely**. Valitse, miten älylataus vertaa verkkosähkön arvioituja ja vahvistettuja hintoja.
 
 | Valinta | Milloin sitä kannattaa käyttää? |
 | --- | --- |
@@ -114,7 +127,7 @@ Kun käytät Nord Poolia tai Home Assistantin hinta-anturia, avaa **Asetukset �
 
 Esimerkiksi jos vahvistettu iltahinta on 10 snt/kWh ja yön arvio on 8 snt/kWh, Tasapainoinen valitsee illan, kun epävarmuusvara on 3 snt/kWh ja muut olosuhteet ovat samat. Vara vaikuttaa vain ajankohtien vertailuun. Näytetty kustannusarvio käyttää yön hintana 8 snt/kWh.
 
-Ennuste käyttää enintään 28 päivän hintahistoriaa, paikallista kellonaikaa, viikonpäivää ja viime päivien hintatasoa. Lataamo lisää arvioituun pörssihintaan kyseisen vartin siirtomaksun, veron ja marginaalin. Jos historiaa ei vielä ole tarpeeksi, Lataamo hyödyntää yöhinnan vara-arvoa ja saatavilla olevia hintoja.
+Ennuste käyttää enintään 28 päivän hintahistoriaa, paikallista kellonaikaa, viikonpäivää ja viime päivien hintatasoa. Lataamo lisää arvioituun pörssihintaan kyseisen vartin siirtomaksun, veron ja marginaalin tai kulutusvaikutuksen ehdot. Jos historiaa ei vielä ole tarpeeksi, Lataamo hyödyntää yöhinnan vara-arvoa ja saatavilla olevia hintoja.
 
 Kaavion viivoitetut pylväät ovat arvioita. Katkoviiva erottaa ne vahvistetuista jaksoista. Alustava suunnitelma kertoo verkkolatauksen määrän kummassakin ryhmässä ja päivittyy hintojen vahvistuessa. **Aurinko**-tila käyttää edelleen mitattua ylijäämää. Aurinkoa suosivassa lähtösuunnitelmassa aurinko on etusijalla. Heti ja mahdollisimman myöhään ajoitetut suunnitelmat noudattavat edelleen valittua ajoitusta.
 

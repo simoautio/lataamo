@@ -12,7 +12,7 @@ export function setupSteps(includeEnergy: boolean): Step[] {
 const keywords = {
   charger: "lataus laturi charger max min ampere ocpp wallbox v2c trydan go-e home assistant vaiheet virta virtaraja teho current phases cable kaapeli demo varjotila shadow",
   grid: "teho kuormanhallinta anturi sulake verkko vaihevirrat virtaraja import export sensor power boost wallbox phase currents load management L1 L2 L3 ocpp",
-  price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin",
+  price: "puuttuvien hintojen käsittely suosi tunnettuja hintoja hintaennustetta tasapainoinen missing forecast prices balanced tariff contract sähkö hinta sähkövero pörssisähkö nord pool nordpool spot pörssi siirto vero marginaali kiinteä alv vat tax fixed transfer margin kulutusvaikutus consumption effect",
   vehicles: "soc varaustaso akku kapasiteetti ajomatka km battery capacity range suunnitteluteho latausteho maksimiteho opi enimmäislatausvirta maksimivirta learn maximum current planning power kW",
   solar: "pv paneelit ylijäämä kotiakku ennuste solar surplus forecast storage battery",
   general: "suomi english aika ulkoasu nimi tumma vaalea teema automaattinen light dark mode automatic theme export json kieli time zone",
@@ -107,6 +107,8 @@ export function setupRows(form: AppSettings, snapshot: LiveSnapshot | null, enti
   const priceProblem = missingPrice(form) ? r.priceMissing : tf.price_source === "home_assistant" ? haStatus : null;
   const price = tf.price_source === "fixed"
     ? [t.settings.price.sourceFixed, tf.fixed_price_day_c, t.energy.priceUnit].join(" ")
+    : tf.price_source === "consumption_effect"
+    ? [t.settings.price.sourceEffect, tf.fixed_price_day_c, t.energy.priceUnit, "·", tf.nordpool_area || "FI"].join(" ")
     : tf.price_source === "home_assistant" ? r.priceOk : "Nord Pool · " + (tf.nordpool_area || "FI");
   return [
     { key: "welcome", status: "ok", reason: form.site.timezone },
@@ -142,8 +144,10 @@ export function fieldResults(form: AppSettings, query: string, t: TranslationDic
   };
   if (form.charger.driver === "ocpp") fields.grid?.push("gridL1", "gridL2", "gridL3", "gridPhaseLimit");
   if (form.battery.enabled) fields.solar?.push("batteryPower", "batterySoc", "batteryCapacity", "batteryInverted");
-  if (form.tariff.price_source !== "fixed") fields.price?.push("supplierMargin", "fallbackNightPrice");
-  if (form.tariff.price_source === "nordpool") fields.price?.push("nordpoolArea");
+  const source = form.tariff.price_source;
+  if (source !== "fixed") fields.price?.push("fallbackNightPrice");
+  if (source === "nordpool" || source === "home_assistant") fields.price?.push("supplierMargin");
+  if (source === "nordpool" || source === "consumption_effect") fields.price?.push("nordpoolArea");
   return (Object.keys(fields) as Tab[]).flatMap(tab =>
     (fields[tab] ?? []).flatMap(key => {
       const field = t.fields[key];

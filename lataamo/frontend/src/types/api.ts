@@ -83,6 +83,9 @@ export interface PriceSlot {
   fees_c_kwh: number;
   total_price_c_kwh: number;
   feedin_price_c_kwh?: number;
+  /** Only with a consumption effect: the fees then include fixed price − month average. */
+  fixed_price_c_kwh?: number | null;
+  month_average_c_kwh?: number | null;
   effective_price_c_kwh?: number;
   known?: boolean;
   planned_w?: number;
@@ -450,7 +453,7 @@ export interface PricesResponse {
   solar_accuracy?: { current: SolarReport; ahead: SolarReport };
   currency: string;
   timezone: string;
-  price_source?: "nordpool" | "home_assistant" | "fixed";
+  price_source?: "nordpool" | "home_assistant" | "fixed" | "consumption_effect";
   solar_forecast_enabled?: boolean;
   today_solar_kwh: number;
   tomorrow_solar_kwh: number;
@@ -530,7 +533,7 @@ export interface AppSettings {
     poll_fallback_s: number;
   };
   tariff: {
-    price_source: "nordpool" | "home_assistant" | "fixed";
+    price_source: "nordpool" | "home_assistant" | "fixed" | "consumption_effect";
     nordpool_area: string;
     fixed_price_day_c: number;
     fixed_price_night_c: number;

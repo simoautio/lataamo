@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections import Counter
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from typing import Any, Literal
 from uuid import uuid4
 from zoneinfo import ZoneInfo
@@ -54,7 +55,14 @@ from app.core.planner import (
     resolve_departure_time,
 )
 from app.core.prediction import Profiles, estimate_efficiency, power_observation
-from app.core.pricing import HISTORY_DAYS, reprice
+from app.core.pricing import (
+    HISTORY_DAYS,
+    MonthAverage,
+    month_average,
+    month_bounds,
+    reprice,
+    with_effect,
+)
 from app.core.recent_power import RecentPower
 from app.core.schedule import schedule_state
 from app.core.soc import SocTracker, known_level, update_soc
@@ -63,7 +71,7 @@ from app.db.repository import Repository
 from app.drivers.base import ChargerDriver
 from app.drivers.mock import MockChargerDriver
 from app.integrations.ha_client import HomeAssistantClient
-from app.integrations.nordpool_client import NordPoolClient
+from app.integrations.nordpool_client import CET, NordPoolClient
 from app.integrations.price_parser import (
     generate_demo_price_slots,
     generate_fixed_price_slots,
@@ -127,6 +135,7 @@ class ChargingController:
             is_demo=lambda: self.demo,
             on_prices_updated=self._on_prices_updated,
             now_fn=self.clock.now,
+            history_gaps=self._missing_price_days,
         )
 
         self.profiles = Profiles()
@@ -145,6 +154,7 @@ class ChargingController:
         self._phone_question = ""  # Phone that still shows the battery level question
         self._price_slots: list[PriceSlot] = []
         self._spot_feedin_by_slot: dict[datetime, float] = {}
+        self._unsettled: list[MonthAverage] = []
         self._last_snapshot: LiveSnapshot | None = None
         self._active_session: SessionSummary | None = None
         self._soc_tracker: SocTracker | None = None
@@ -218,10 +228,62 @@ class ChargingController:
             logger.info("Prices known until %s", latest.astimezone(ZoneInfo(self.settings.site.timezone)))
         self.trigger_tick()
 
+    async def _month_averages(self, now: datetime) -> list[MonthAverage]:
+        """Average spot of the previous, current and next month from the stored Nord Pool prices."""
+        zone = self.settings.site.timezone
+        current = month_bounds(now, zone)
+        midnight = now.astimezone(ZoneInfo(zone)).replace(hour=0, minute=0, second=0, microsecond=0)
+        # Whole days only, so that the estimate changes once a day instead of at every update.
+        since = (midnight - timedelta(days=HISTORY_DAYS)).astimezone(UTC)
+        _, recent = await self.repo.mean_market_price(since, now + timedelta(days=3))
+        averages = []
+        for moment in (current[0] - timedelta(days=1), now, current[1]):
+            bounds = month_bounds(moment, zone)
+            average = month_average(bounds, *await self.repo.mean_market_price(*bounds), recent)
+            if average:
+                averages.append(average)
+        return averages
+
+    async def _settle_months(self) -> None:
+        """Update recorded costs to the latest monthly averages. A past month needs all its prices."""
+        averages, self._unsettled = self._unsettled, []
+        now = self.clock.now()
+        changed = [
+            await self.repo.reprice_month(average)
+            for average in averages if average.final or average.end > now
+        ]
+        if any(changed):
+            self._savings_cached_at = None
+            if self._active_session:
+                self._active_session = await self.repo.get_active_session()
+
+    async def _missing_price_days(self) -> list[date]:
+        """Earlier Nord Pool delivery days needed for the monthly average and the price forecast."""
+        if self.settings.tariff.price_source != "consumption_effect":
+            return []
+        now, zone = self.clock.now(), self.settings.site.timezone
+        since = min(month_bounds(now, zone)[0], now - timedelta(days=HISTORY_DAYS)).astimezone(CET)
+        day, days = since.date(), []
+        yesterday = now.astimezone(ZoneInfo(zone)).date() - timedelta(days=1)
+        midnight = since.replace(hour=0, minute=0, second=0, microsecond=0).astimezone(UTC)
+        known = Counter(t.astimezone(CET).date() for t in await self.repo.market_price_times(midnight, now))
+        while day < yesterday:
+            start, end = (datetime.combine(d, time(), CET).astimezone(UTC) for d in (day, day + timedelta(days=1)))
+            if known[day] < (end - start) // timedelta(minutes=15):
+                days.append(day)
+            day += timedelta(days=1)
+        return days
+
     async def _reload_price_cache(self) -> None:
         now = self.clock.now()
+        tariff, zone = self.settings.tariff, self.settings.site.timezone
+        effect = tariff.price_source == "consumption_effect"
+        self._unsettled = []
         if self.demo:
-            demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
+            demo = generate_demo_price_slots(now, tariff, zone)
+            if effect:
+                average = round(sum(s.spot_price_c_kwh for s in demo) / len(demo), 3)
+                demo = [with_effect(s, tariff, zone, average) for s in demo]
             self._price_slots = demo
             return
         if self.settings.tariff.price_source == "fixed":
@@ -235,6 +297,14 @@ class ChargingController:
         start = floor_to_slot(now) - timedelta(days=HISTORY_DAYS)
         end = floor_to_slot(now) + timedelta(hours=48)
         cached = await self.repo.get_price_slots(start, end)
+        if effect:
+            averages = await self._month_averages(now)
+            self._price_slots = [
+                with_effect(s, tariff, zone, next(a.value for a in averages if a.start <= s.slot_start < a.end))
+                for s in cached if s.source == "nordpool"
+            ]
+            self._unsettled = averages
+            return
         use_live = (
             self.settings.tariff.price_source == "nordpool"
             or self.settings.home_assistant.enabled
@@ -562,13 +632,7 @@ class ChargingController:
                 # Forecasts learn from the stored market prices, so keep them when only fees change.
                 await self.repo.update_price_slots(lambda slot: reprice(slot, old_settings, new_settings))
             await self._reload_price_cache()
-            if not self.demo and (
-                new_settings.tariff.price_source == "nordpool"
-                or (
-                    new_settings.tariff.price_source == "fixed"
-                    and new_settings.tariff.feedin_mode == "spot"
-                )
-            ):
+            if not self.demo and new_settings.tariff.needs_nordpool:
                 self.nordpool_client.trigger_refresh()
 
         self.trigger_tick()
@@ -1066,6 +1130,7 @@ class ChargingController:
                 if current_price
                 else self.settings.tariff.fallback_night_price_c
             ),
+            month_average_c_kwh=current_price.month_average_c_kwh if current_price else None,
             cost_delta=self._pending_cost,
             offered_current_a=charger.offered_current_a if charger else 0,
             mode=self.effective_mode.value,
@@ -1403,18 +1468,11 @@ class ChargingController:
                 )
 
             current_price = self._current_price_slot(now)
-            if current_price is None and self.demo:
-                demo = generate_demo_price_slots(now, self.settings.tariff, self.settings.site.timezone)
-                self._price_slots = demo
+            if current_price is None and (self.demo or self.settings.tariff.price_source == "fixed"):
+                await self._reload_price_cache()
                 current_price = self._current_price_slot(now)
-            elif current_price is None and self.settings.tariff.price_source == "fixed":
-                self._price_slots = generate_fixed_price_slots(
-                    now,
-                    self.settings.tariff,
-                    self.settings.site.timezone,
-                    self._spot_feedin_by_slot,
-                )
-                current_price = self._current_price_slot(now)
+            if self._unsettled:
+                await self._settle_months()
 
             session_kwh = self._session_kwh
 

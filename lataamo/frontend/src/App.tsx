@@ -426,7 +426,8 @@ export default function App() {
 
         {page === "sessions" && (
           <Suspense fallback={<p role="status">{fi ? "Ladataan…" : "Loading…"}</p>}>
-            <SessionHistory canEdit={admin} vehicles={settings?.vehicles} timeZone={settings?.site.timezone} />
+            <SessionHistory canEdit={admin} vehicles={settings?.vehicles} timeZone={settings?.site.timezone}
+              consumptionEffect={settings?.tariff.price_source === "consumption_effect"} />
           </Suspense>
         )}
 

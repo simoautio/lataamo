@@ -96,6 +96,8 @@ async def get_prices(request: Request) -> dict:
                 "fees_c_kwh": s.fees_c_kwh,
                 "total_price_c_kwh": s.total_price_c_kwh,
                 "feedin_price_c_kwh": s.feedin_price_c_kwh,
+                "fixed_price_c_kwh": s.fixed_price_c_kwh,
+                "month_average_c_kwh": s.month_average_c_kwh,
                 "effective_price_c_kwh": eff_price_c,
                 "predicted_solar_w": round(predicted_solar_w, 1),
                 "is_planned": bool(amps),

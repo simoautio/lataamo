@@ -404,7 +404,9 @@ export function LoadpointCard({
                   <PriceBreakdown fi={fi} prices={{ tariff: settings.tariff, price_source: settings.tariff.price_source }}
                     slot={{ known: true, spot: snapshot.current_price.spot_price_c_kwh,
                       fees: snapshot.current_price.fees_c_kwh, total: snapshot.current_price.total_price_c_kwh,
-                      feedin: snapshot.current_price.feedin_price_c_kwh ?? null }} />
+                      feedin: snapshot.current_price.feedin_price_c_kwh ?? null,
+                      fixed: snapshot.current_price.fixed_price_c_kwh,
+                      average: snapshot.current_price.month_average_c_kwh }} />
                 </div>
               )}
             </div>

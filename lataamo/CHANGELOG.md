@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.36.0
+- New contract type **Fixed + consumption effect** under **Settings → Electricity contract**, for fixed-price contracts that cost less or more depending on when you use electricity (*kulutusvaikutus*). Enter the contract's fixed price and your Nord Pool area. Lataamo downloads the earlier prices it needs.
+- Each kilowatt-hour costs the fixed price plus the spot price in that quarter minus the average spot price of the calendar month, plus grid transfer and electricity tax. Smart charging, the price chart, costs and savings all use this price.
+- The monthly average is an estimate until all prices for the month are published. Lataamo then corrects the costs and savings already recorded for that month.
+- A cap on the consumption effect and a lower limit for the billed price are not considered. The effect uses VAT-inclusive spot prices. Compare the result with your bill.
+- Lataamo keeps 42 days of prices instead of 29, so a whole month is always available.
+- Update the Lataamo app to 0.36.0. The Home Assistant integration has no functional changes in this version.
+
 ## 0.35.1
 - Home Assistant now downloads a finished Lataamo image. Earlier versions were compiled on your own device during every install and update, which could use up the memory of a small Raspberry Pi and make Home Assistant stop responding.
 - Every release image is built and started on both ARM (`aarch64`) and x86 (`amd64`) before it is published.

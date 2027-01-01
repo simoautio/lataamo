@@ -71,11 +71,14 @@ class NordPoolClient:
         is_demo: Callable[[], bool],
         on_prices_updated: Callable[[list[PriceSlot]], Awaitable[None]],
         now_fn: Callable[[], datetime] | None = None,
+        history_gaps: Callable[[], Awaitable[list[date]]] | None = None,
     ) -> None:
         self._get_settings = get_settings
         self._is_demo = is_demo
         self._on_prices_updated = on_prices_updated
         self._now = now_fn or (lambda: datetime.now(UTC))
+        self._history_gaps = history_gaps
+        self._history_checked: date | None = None
         self._http = httpx.AsyncClient(
             timeout=10.0,
             headers={"User-Agent": "Lataamo", "Accept": "application/json"},
@@ -106,6 +109,7 @@ class NordPoolClient:
 
     def trigger_refresh(self) -> None:
         self._last_slot_end = None
+        self._history_checked = None
         self._wake.set()
 
     async def fetch_day(
@@ -126,15 +130,9 @@ class NordPoolClient:
         resp.raise_for_status()
         return parse_nordpool_day_ahead(resp.json(), area, tariff, tz_name)
 
-    def _needs_nordpool(self, settings: AppSettings) -> bool:
-        return settings.tariff.price_source == "nordpool" or (
-            settings.tariff.price_source == "fixed"
-            and settings.tariff.feedin_mode == "spot"
-        )
-
     async def fetch_now(self) -> list[PriceSlot]:
         settings = self._get_settings()
-        if not self._needs_nordpool(settings) or self._is_demo():
+        if not settings.tariff.needs_nordpool or self._is_demo():
             return []
         now = self._now()
         tz = ZoneInfo(settings.site.timezone)
@@ -174,7 +172,30 @@ class NordPoolClient:
             )
         elif had_error:
             self.last_error = had_error
+        if ordered and self._history_gaps and self._history_checked != local_today:
+            await self._fetch_history(settings, local_today)
         return ordered
+
+    async def _fetch_history(self, settings: AppSettings, today: date) -> None:
+        """Fetch earlier days that a monthly average needs. Current prices are already in use."""
+        tariff, zone = settings.tariff, settings.site.timezone
+        found: list[PriceSlot] = []
+        checked: date | None = today
+        for day in await self._history_gaps():
+            try:
+                slots = await self.fetch_day(day, tariff.nordpool_area, tariff.currency, tariff, zone)
+            except Exception as exc:
+                logger.warning("Nord Pool history fetch failed for %s: %s", day, exc)
+                checked = None  # Continue from here after the next price update
+                break
+            latest = self._get_settings()
+            if latest.tariff != tariff or latest.site.timezone != zone:
+                return
+            found += slots
+        self._history_checked = checked  # Before storing: a settings change meanwhile must reset it
+        if found:
+            await self._on_prices_updated(found)
+            logger.info("Loaded %d earlier Nord Pool price slots for the monthly average", len(found))
 
     def _next_delay_s(self) -> float:
         now = self._now()
@@ -200,7 +221,7 @@ class NordPoolClient:
         while not self._stop.is_set():
             self._wake.clear()
             settings = self._get_settings()
-            if self._needs_nordpool(settings) and not self._is_demo():
+            if settings.tariff.needs_nordpool and not self._is_demo():
                 try:
                     await self.fetch_now()
                 except asyncio.CancelledError:

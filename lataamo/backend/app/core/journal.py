@@ -157,6 +157,10 @@ def settings_summary(settings: AppSettings) -> list[str]:
     ha, control, car = settings.home_assistant, settings.control, settings.get_active_vehicle()
     days = "Mon Tue Wed Thu Fri Sat Sun".split()
     margin = "automatic" if smart.planner_auto_margin else f"{smart.planner_departure_margin_min} min"
+    fixed = (
+        f" · fixed day/night {tariff.fixed_price_day_c:g}/{tariff.fixed_price_night_c:g} c"
+        if tariff.price_source in ("fixed", "consumption_effect") else ""
+    )
     lines = [
         f"Smart: missing prices {smart.missing_price_policy} · efficiency {smart.charging_efficiency:g}"
         f" · solar forecast {'on' if smart.solar_forecast_enabled else 'off'}"
@@ -180,7 +184,7 @@ def settings_summary(settings: AppSettings) -> list[str]:
         f" · adaptive {car.adaptive_charging} · predict power {car.predict_charging_power}",
         f"Charger: {charger.min_current_a}–{charger.max_current_a} A · phases {charger.phases_configured or 'auto'}"
         f" (default {charger.default_phases}) · meter interval {charger.ocpp_meter_interval_s} s",
-        f"Tariff: {tariff.price_source} {tariff.nordpool_area} · VAT {tariff.vat_percent:g} %"
+        f"Tariff: {tariff.price_source} {tariff.nordpool_area}{fixed} · VAT {tariff.vat_percent:g} %"
         f" · transfer day/night {tariff.grid_transfer_day_c:g}/{tariff.grid_transfer_night_c:g} c"
         f" (night {tariff.night_start_hour}–{tariff.night_end_hour}) · tax {tariff.electricity_tax_c:g} c"
         f" · margin {tariff.supplier_margin_c:g} c · fallback night {tariff.fallback_night_price_c:g} c",

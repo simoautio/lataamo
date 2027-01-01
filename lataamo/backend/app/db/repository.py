@@ -9,7 +9,7 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from pydantic import ValidationError
-from sqlalchemy import case, delete, desc, func, select
+from sqlalchemy import case, delete, desc, func, select, update
 from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 
 from app.core.models import (
@@ -20,7 +20,7 @@ from app.core.models import (
     PriceSlot,
     SessionSummary,
 )
-from app.core.pricing import HISTORY_DAYS
+from app.core.pricing import KEEP_DAYS, MonthAverage
 from app.db.database import Database
 from app.db.models import (
     ChargingSessionRow,
@@ -276,7 +276,7 @@ class Repository:
         )
         async with self.db.session_factory() as session:
             await session.execute(stmt)
-            cutoff = now - timedelta(days=HISTORY_DAYS + 1)
+            cutoff = _ensure_utc(max(s.slot_end for s in slots)) - timedelta(days=KEEP_DAYS)
             await session.execute(delete(PriceSlotRow).where(PriceSlotRow.slot_start < cutoff))
             await session.commit()
 
@@ -291,6 +291,55 @@ class Repository:
                 for key in ("spot_price_c_kwh", "fees_c_kwh", "total_price_c_kwh", "feedin_price_c_kwh"):
                     setattr(row, key, getattr(slot, key))
             await session.commit()
+
+    async def mean_market_price(self, start: datetime, end: datetime) -> tuple[int, float | None]:
+        """Number of stored Nord Pool quarters and their mean spot price."""
+        async with self.db.session_factory() as session:
+            row = (await session.execute(
+                select(func.count(), func.avg(PriceSlotRow.spot_price_c_kwh)).where(
+                    PriceSlotRow.slot_start >= start, PriceSlotRow.slot_start < end,
+                    PriceSlotRow.source == "nordpool",
+                )
+            )).one()
+            return row[0], row[1]
+
+    async def market_price_times(self, start: datetime, end: datetime) -> list[datetime]:
+        async with self.db.session_factory() as session:
+            rows = await session.scalars(select(PriceSlotRow.slot_start).where(
+                PriceSlotRow.slot_start >= start, PriceSlotRow.slot_start < end,
+                PriceSlotRow.source == "nordpool",
+            ))
+            return [_ensure_utc(stamp) for stamp in rows]
+
+    async def reprice_month(self, average: MonthAverage) -> bool:
+        """Correct the month's charging costs when its average spot price changes."""
+        rise = SessionSampleRow.month_average_c_kwh - average.value
+        changed = (
+            SessionSampleRow.timestamp >= average.start, SessionSampleRow.timestamp < average.end,
+            func.abs(rise) > 0.0005,  # Skips energy bought with another contract: its average is null
+        )
+        async with self.db.session_factory() as session:
+            totals = (await session.execute(
+                select(
+                    SessionSampleRow.session_id,
+                    func.sum(SessionSampleRow.grid_kwh_delta * rise) / 100,
+                    func.sum(SessionSampleRow.ev_kwh_delta * rise) / 100,
+                ).where(*changed).group_by(SessionSampleRow.session_id)
+            )).all()
+            if not totals:
+                return False
+            for session_id, cost, baseline in totals:
+                await session.execute(update(ChargingSessionRow).where(ChargingSessionRow.id == session_id).values(
+                    total_cost=ChargingSessionRow.total_cost + cost,
+                    baseline_immediate_cost=ChargingSessionRow.baseline_immediate_cost + baseline,
+                ))
+            await session.execute(update(SessionSampleRow).where(*changed).values(
+                total_price_c_kwh=SessionSampleRow.total_price_c_kwh + rise,
+                cost_delta=SessionSampleRow.cost_delta + SessionSampleRow.grid_kwh_delta * rise / 100,
+                month_average_c_kwh=average.value,
+            ).execution_options(synchronize_session=False))
+            await session.commit()
+            return True
 
     async def get_price_slots(self, start_utc: datetime, end_utc: datetime) -> list[PriceSlot]:
         async with self.db.session_factory() as session:
@@ -449,6 +498,7 @@ class Repository:
         baseline_immediate_cost: float,
         end_soc_pct: float | None = None,
         soc_tracker_json: str | None = None,
+        month_average_c_kwh: float | None = None,
     ) -> SessionSummary | None:
         async with self.db.session_factory() as session:
             row = await session.get(ChargingSessionRow, session_id)
@@ -477,6 +527,7 @@ class Repository:
                         grid_kwh_delta=grid_kwh_delta,
                         spot_price_c_kwh=spot_price_c_kwh,
                         total_price_c_kwh=total_price_c_kwh,
+                        month_average_c_kwh=month_average_c_kwh,
                         cost_delta=cost_delta,
                         offered_current_a=offered_current_a,
                         mode=mode,

@@ -25,6 +25,7 @@ _ADDITIVE_MIGRATIONS: list[tuple[str, str, str]] = [
     ("charging_sessions", "planned_kwh", "FLOAT"),
     ("charging_sessions", "forecast_json", "TEXT"),
     ("charging_sessions", "soc_tracker_json", "TEXT"),
+    ("session_samples", "month_average_c_kwh", "FLOAT"),
     ("price_slots", "feedin_price_c_kwh", "FLOAT DEFAULT 0.0"),
 ]
 

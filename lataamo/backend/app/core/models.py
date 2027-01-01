@@ -272,7 +272,8 @@ class HomeAssistantSettings(BaseModel):
 
 
 class TariffSettings(BaseModel):
-    price_source: Literal["nordpool", "home_assistant", "fixed"] = "nordpool"
+    # consumption_effect: fixed price + spot in the quarter − the month's average spot (kulutusvaikutus)
+    price_source: Literal["nordpool", "home_assistant", "fixed", "consumption_effect"] = "nordpool"
     nordpool_area: str = Field(default="FI", pattern=r"^[A-Z0-9-]{2,8}$")
     fixed_price_day_c: float = Field(default=8.0, ge=-50.0, le=500.0)
     fixed_price_night_c: float = Field(default=8.0, ge=-50.0, le=500.0)
@@ -296,6 +297,12 @@ class TariffSettings(BaseModel):
         default=0.30, ge=0.0, le=20.0
     )  # Seller commission + export transfer
     smart_feedin_negative_price: bool = True  # Charge EV from solar/grid if spot sell price < 0
+
+    @property
+    def needs_nordpool(self) -> bool:
+        return self.price_source in ("nordpool", "consumption_effect") or (
+            self.price_source == "fixed" and self.feedin_mode == "spot"
+        )
 
 
 class SiteSettings(BaseModel):
@@ -507,6 +514,9 @@ class PriceSlot(BaseModel):
     fees_c_kwh: float
     total_price_c_kwh: float
     feedin_price_c_kwh: float = 0.0
+    # Only for a contract with a consumption effect. The fees then include fixed price − month average.
+    fixed_price_c_kwh: float | None = None
+    month_average_c_kwh: float | None = None
     source: str = "manual"
 
 

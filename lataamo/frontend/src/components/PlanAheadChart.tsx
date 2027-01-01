@@ -14,6 +14,9 @@ export interface TimelineBucket {
   spot: number;
   fees: number;
   feedin: number | null;
+  /** Parts of a contract with a consumption effect. */
+  fixed?: number | null;
+  average?: number | null;
   known: boolean;
   planned: boolean;
   current: boolean;
@@ -28,23 +31,32 @@ export interface TimelineBucket {
 
 export function PriceBreakdown({ prices, slot, fi }: {
   prices: Pick<PricesResponse, "tariff" | "price_source">;
-  slot: Pick<TimelineBucket, "known" | "fees" | "spot" | "total" | "feedin">;
+  slot: Pick<TimelineBucket, "known" | "fees" | "spot" | "total" | "feedin" | "fixed" | "average">;
   fi: boolean;
 }) {
   const tariff = prices.tariff;
   if (!tariff || !slot.known) return null;
-  const fixed = prices.price_source === "fixed";
-  const margin = fixed ? 0 : tariff.supplier_margin_c;
+  const effect = slot.fixed != null && slot.average != null ? { fixed: slot.fixed, average: slot.average } : null;
+  const margin = effect ? effect.fixed - effect.average
+    : prices.price_source === "fixed" ? 0 : tariff.supplier_margin_c;
   const transfer = slot.fees - tariff.electricity_tax_c - margin;
-  const buy: [string, number][] = [
+  const signed = (value: number) => (value < 0 ? "−" : "+") + Math.abs(value).toFixed(2);
+  const energy: [string, number | string][] = effect ? [
+    [fi ? "Kiinteä hinta" : "Fixed price", effect.fixed],
+    [fi ? "Pörssihinta" : "Spot price", signed(slot.spot)],
+    [fi ? "Kuukauden keskihinta (arvio)" : "Month's average (estimate)", signed(-effect.average)],
+  ] : [
     [fi ? "Energia ilman ALV:tä" : "Energy excl. VAT", slot.spot / (1 + tariff.vat_percent / 100)],
     [fi ? "Energia sis. ALV" : "Energy incl. VAT", slot.spot],
     [fi ? "Ostomarginaali" : "Buying margin", margin],
+  ];
+  const buy: [string, number | string][] = [
+    ...energy,
     [fi ? "Sähkönsiirto" : "Grid transfer", transfer],
     [fi ? "Sähkövero" : "Electricity tax", tariff.electricity_tax_c],
     [fi ? "Ostohinta" : "Buy price", slot.total],
   ];
-  const sell: [string, number][] = [];
+  const sell: [string, number | string][] = [];
   if (slot.feedin != null) {
     if (tariff.feedin_mode === "spot") {
       const basis = tariff.feedin_includes_vat
@@ -58,7 +70,7 @@ export function PriceBreakdown({ prices, slot, fi }: {
     {[buy, sell].map((rows, i) => <dl key={i} className="space-y-1">
       {rows.map(([name, value], j) => (
         <div key={name} className={`flex justify-between gap-2 ${j === rows.length - 1 ? "font-bold" : ""}`}>
-          <dt>{name}</dt><dd>{value.toFixed(2)}</dd>
+          <dt>{name}</dt><dd>{typeof value === "number" ? value.toFixed(2) : value}</dd>
         </div>
       ))}
     </dl>)}
@@ -120,6 +132,8 @@ export function buildHourlyBuckets(slots: PriceSlot[]): TimelineBucket[] {
         spot: mean(items, (s) => s.spot_price_c_kwh),
         fees: mean(items, (s) => s.fees_c_kwh),
         feedin: meanOpt(items, (s) => s.feedin_price_c_kwh),
+        fixed: meanOpt(items, (s) => s.fixed_price_c_kwh),
+        average: meanOpt(items, (s) => s.month_average_c_kwh),
         known: items.every((s) => s.known !== false),
         planned: items.some((s) => Boolean(s.is_planned)),
         current: items.some((s) => Boolean(s.is_current)),
@@ -147,6 +161,8 @@ export function buildQuarterBuckets(slots: PriceSlot[]): TimelineBucket[] {
       spot: s.spot_price_c_kwh,
       fees: s.fees_c_kwh,
       feedin: typeof s.feedin_price_c_kwh === "number" ? s.feedin_price_c_kwh : null,
+      fixed: s.fixed_price_c_kwh,
+      average: s.month_average_c_kwh,
       known: s.known !== false,
       planned: Boolean(s.is_planned),
       current: Boolean(s.is_current),
@@ -361,6 +377,8 @@ export function PlanAheadChart({
   );
   const index = Math.min(picked ?? currentIndex, bars.length - 1);
   const shown = bars[index];
+  // A consumption effect belongs to the energy price, not to the network fees.
+  const shownEffect = shown?.fixed != null && shown.average != null ? shown.fixed - shown.average : 0;
 
   const cheapest = known.length
     ? known.reduce((best, b) => (b.total < best.total ? b : best))
@@ -601,7 +619,9 @@ export function PlanAheadChart({
               {shown.known && (
                 <>
                   {" "}
-                  · {prices.price_source === "fixed" ? (fi ? "energia" : "energy") : (fi ? "pörssi" : "spot")} {shown.spot.toFixed(1)} + {shown.fees.toFixed(1)}
+                  · {prices.price_source === "fixed" || shown.average != null
+                    ? (fi ? "energia" : "energy") : (fi ? "pörssi" : "spot")}{" "}
+                  {(shown.spot + shownEffect).toFixed(1)} + {(shown.fees - shownEffect).toFixed(1)}
                 </>
               )}
               {hasFeedin && shown.feedin !== null && (

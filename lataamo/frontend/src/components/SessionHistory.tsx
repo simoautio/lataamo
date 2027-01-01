@@ -11,8 +11,11 @@ export function SessionHistory({
   canEdit,
   vehicles = [],
   timeZone,
+  consumptionEffect = false,
 }: {
   canEdit: boolean;
+  /** The contract's price depends on the month's average, so this month's costs still change. */
+  consumptionEffect?: boolean;
   vehicles?: VehicleProfile[];
   timeZone?: string;
 }) {
@@ -197,6 +200,10 @@ export function SessionHistory({
           </div>
         </div>
       </div>
+
+      {consumptionEffect && (
+        <p className="text-caption text-[var(--evcc-muted)]">{t.sessions.monthEstimate}</p>
+      )}
 
       {stats && stats.session_count > 0 && (
         <details className="evcc-card rounded-2xl p-4 text-xs tabular-nums">

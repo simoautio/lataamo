@@ -12,7 +12,7 @@ export function SavingsModal({
   snapshot: LiveSnapshot;
   onClose: () => void;
 }) {
-  const { lang } = useI18n();
+  const { t, lang } = useI18n();
   const fi = lang === "fi";
   const [period, setPeriod] = useState<PeriodKey>("30d");
 
@@ -148,6 +148,9 @@ export function SavingsModal({
             </div>
           </div>
         </div>
+        {snapshot.current_price?.month_average_c_kwh != null && (
+          <p className="text-caption text-[var(--evcc-muted)]">{t.sessions.monthEstimate}</p>
+        )}
       </div>
     </ModalShell>
   );
